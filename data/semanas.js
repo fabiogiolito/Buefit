@@ -396,7 +396,7 @@ const WEEKS = {
       'Arroz com salsa, bifinhos de peru com natas e cogunelos  ',
       'Espaguete a bolonhesa ',
       'Arroz com cenoura , feijão manteiga,frango acebolado',
-      'Penne ao molno napolitano(tomate e manjeticão), frango em cubos ',
+      'Penne ao molho napolitano(tomate e manjericão), frango em cubos ',
       'Batata à murro,cogumelos e espinafre, frango desfiado ',
       'Arroz com Brócolis,caril de frango ao molho de coco ',
       'Purê de batata, couve mineira, fígado acebolado',
