@@ -429,8 +429,28 @@ const WEEKS = {
     sumos: [],
   },
 
- // ↑ Duplique a semana anterior e faça alterações
-  // ===================================
-   
+  '2026-48': {
+    marmitas: [
+      'Arroz com salsa, chilli de carne com feijão encarnado',
+      'Arroz branco, cenouras, peixe ao molho de coco',
+      'Penne com pesto de manjericão, carne picada',
+      'Purê de abóbora,feijão verde refogado, frango desfiado ',
+      'Massa à camponesa (chouriço em cubos, tomate cherry, ervilha e manjericão)',
+      'Arroz chau chau, mix de repolho e cenoura, frango xadrez ',
+      'Cuscuz colorido, cogumelos e espinafre, peru acebolado',
+      'Arroz com cenoura, batata doce assada, tofu agridoce',
+      'Quiche de ricota e espinafre, mix de folha',
+      'Salada de grão de bico (pimentos,cebola roxa, coentros e azeitona preta) atum e ovos cozidos',
+    ],
+    sopas: [
+      [ 'Sopa de Legumes ',       0.0 ],
+      [ 'Sopa de Ervilha com bacon ',  0.0 ],
+    ],
+    sumos: [],
+  },
+
+    // ↑ Duplique a semana anterior e faça alterações
+  // ==============================================
+     
    };
 
