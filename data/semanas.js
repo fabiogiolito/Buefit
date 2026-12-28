@@ -448,9 +448,28 @@ const WEEKS = {
     ],
     sumos: [],
   },
+   
+  '2026-48': {
+    marmitas: [
+      'Arroz com brócolis,frango desfiado cremoso com alho francês  ',
+      'Panqueca à brasileira,muzzarella,carne picada ',
+      'Baião de dois, picadinho à brasileira',
+      'Cuscuz com amêndoas,legumes salteados, peixe ao sugo',
+      'Tagliatelle trufada com cogumelo portobello e lascas de grana padano',
+      'Escondidinho de batata doce, mozzarella, carne picada  ',
+      'Arroz branco, carne de porco à portuguesa ',
+      'Quinoa refogada, cogumelos e espinafre, frango grelhado',
+      'Arroz de tomate, grelos refogados no alho, peixe panado',
+      'Arroz com ervilha, cenouras, bifanas aceboladas ',
+    ],
+    sopas: [
+      [ 'Sopa de Espinafre ',       0.0 ],
+      [ 'Sopa de Cenoura ',  0.0 ],
+    ],
+    sumos: [],
+  },  
 
-    // ↑ Duplique a semana anterior e faça alterações
+       // ↑ Duplique a semana anterior e faça alterações
   // ==============================================
-     
    };
 
