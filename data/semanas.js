@@ -456,7 +456,7 @@ const WEEKS = {
       'Baião de dois, picadinho à brasileira',
       'Cuscuz com amêndoas,legumes salteados, peixe ao sugo',
       'Tagliatelle trufada com cogumelo portobello e lascas de grana padano',
-      'Escondidinho de batata doce, mozzarella, carne picada  ',
+      'Escondidinho de batata doce, muzzarella, carne picada  ',
       'Arroz branco, carne de porco à portuguesa ',
       'Quinoa refogada, cogumelos e espinafre, frango grelhado',
       'Arroz de tomate, grelos refogados no alho, peixe panado',
