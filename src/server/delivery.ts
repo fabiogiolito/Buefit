@@ -1,0 +1,25 @@
+import "server-only";
+import { and, count, gte, ne, sql } from "drizzle-orm";
+import { db, type Db, type Tx } from "@/db";
+import { deliveryExceptions, deliveryRules, orders } from "@/db/schema";
+import { lisbonNow } from "@/lib/dates";
+import { deliveryDays } from "@/lib/delivery";
+
+/* Dias de entrega desde hoje até ao horizonte. Sem cache: a capacidade muda a cada pedido.
+   Ao criar um pedido, chamar lockDeliveryDate(tx, data) e só depois getDeliveryDays(tx), na mesma transação. */
+export async function getDeliveryDays(source: Db | Tx = db) {
+  // A hora vem da base de dados: o Next não deixa ler o relógio antes de haver uma leitura dinâmica.
+  const [row] = await source.select({ rules: deliveryRules, now: sql<string>`now()` }).from(deliveryRules);
+  if (!row) return [];
+  const now = new Date(row.now);
+  const today = lisbonNow(now).date;
+  const exceptions = await source.select().from(deliveryExceptions).where(gte(deliveryExceptions.date, today));
+  const booked = await source.select({ date: orders.deliveryDate, total: count() }).from(orders)
+    .where(and(gte(orders.deliveryDate, today), ne(orders.status, "arquivado"))).groupBy(orders.deliveryDate);
+  return deliveryDays({ rules: row.rules, now, exceptions, booked: Object.fromEntries(booked.map((b) => [b.date, b.total])) });
+}
+
+/* Dois pedidos simultâneos para o mesmo dia passam um de cada vez, para não ultrapassar a capacidade. */
+export async function lockDeliveryDate(tx: Tx, date: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`buefit:entrega:${date}`}))`);
+}
