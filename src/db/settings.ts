@@ -1,0 +1,78 @@
+/* Definições do site guardadas na tabela `settings`, uma linha por chave.
+   Estes são os valores iniciais (importados pelo seed) e a rede de segurança quando se acrescenta
+   um campo novo a uma chave que já existe na base de dados. O que conta é o que está na base de dados:
+   lê com getSettings() e grava com saveSettings(), de src/server. */
+
+export const defaultSettings = {
+  contacts: {
+    whatsapp: "", // importado de data/mensagens.js
+    instagramHandle: "@buefit_",
+    instagramUrl: "https://www.instagram.com/buefit_/",
+  },
+  /* Marcadores disponíveis: {numero} {nome} {link} {data} {total} — ver fillTemplate() */
+  messages: {
+    order: "*Encomenda Bué FIT! {numero}*\n{link}",
+    reminder: "Olá {nome}! A tua encomenda Bué FIT! {numero} chega {data}.",
+  },
+  poke: {
+    includedIngredients: 5,
+    extraIngredientCents: 150,
+  },
+  homepage: {
+    heroTitle: "Comida a sério, pronta para a tua semana.",
+    heroLead: "Marmitas e poke bowls por encomenda, entregues em tua casa.",
+    heroCta: "Encomendar agora",
+    heroMenuCta: "Ver menu da semana",
+    heroMedia: [
+      "/images/galeria/04.jpg", "/images/galeria/13.mp4", "/images/galeria/02.jpg",
+      "/images/galeria/05.mp4", "/images/galeria/10.jpg", "/images/galeria/06.jpg",
+      "/images/galeria/01.jpg", "/images/galeria/11.jpg", "/images/galeria/12.jpg",
+    ],
+    productsTitle: "Escolhe o que te apetece",
+    products: [
+      { title: "Menu da semana", cta: "Ver menu", imageUrl: "/images/galeria/12.jpg", imageAlt: "Marmita de arroz com brócolos e frango com molho cremoso" },
+      { title: "Poke bowls", cta: "Montar poke", imageUrl: "/images/galeria/06.jpg", imageAlt: "Três poke bowls de salmão e frango com manga, abacate e edamame" },
+      { title: "Monta a tua", cta: "Montar marmita", imageUrl: "/images/galeria/10.jpg", imageAlt: "Marmita com puré, cenoura e carne picada, ao lado do mesmo prato servido" },
+    ],
+    steps: [
+      { title: "Escolhe", text: "Monta a tua encomenda no site." },
+      { title: "Envia no WhatsApp", text: "Confirmamos contigo e combinamos a entrega." },
+      { title: "Recebe em casa", text: "É só aquecer e aproveitar, sem cozinhar nem lavar tachos." },
+    ],
+    pricesTitle: "Preços e pacotes",
+    pricesLead: "Encomenda para a semana, para a família ou para a equipa e paga menos por cada uma.",
+    storyTitle: "Take me away to better days.",
+    storyText: "Menu novo todas as semanas, cozinhado por encomenda.",
+    storyCta: "Quero a minha",
+    storyVideoUrl: "/images/galeria/03.mp4",
+    storyVideoAlt: "A escrever o menu da semana no quadro da cozinha",
+    storyImageUrl: "/images/galeria/08.jpg",
+    storyImageAlt: "Saco Bué FIT entregue à janela do carro",
+    menuTitle: "Menu desta semana",
+    menuImageUrl: "/images/galeria/02.jpg",
+    menuImageAlt: "Marmitas Bué FIT com frango, batata assada e esparguete com almôndegas",
+    galleryText: "O nosso dia a dia, no Instagram.",
+    closingTitle: "Pronto para comer bem esta semana?",
+    closingWhatsappCta: "Falar no WhatsApp",
+  },
+  /* Textos da página de encomenda */
+  shop: {
+    tagline: "Marmitas saudáveis · entregues em tua casa",
+    weekLead: "Sugestões de marmitas, renovadas todas as semanas.",
+    dessertsLead: "O toque final da tua encomenda.",
+    packsLead: "Quantas mais marmitas, menor o preço por unidade. O desconto é aplicado automaticamente na encomenda.",
+    packsNote: "Os pacotes contam marmitas do mesmo grupo e tamanho. Alguns ingredientes têm valor acrescido, essa diferença não é afetada pelo desconto.",
+    emptyCart: "Escolhe os itens do menu e monta o teu pedido",
+    confirmNote: "A confirmação do pedido é feita por WhatsApp. Informa as tuas restrições alimentares ao enviar o pedido.",
+  },
+  seo: {
+    homeTitle: "Bué FIT! — Marmitas saudáveis, entregues em tua casa",
+    shopTitle: "Bué FIT! — Encomendar",
+    orderTitle: "Bué FIT! — O teu pedido",
+    description: "Marmitas saudáveis por encomenda, entregues em tua casa. Menu renovado toda a semana.",
+    shareImageUrl: "/images/og.jpg", // 1200×630
+  },
+};
+
+export type Settings = typeof defaultSettings;
+export type SettingsKey = keyof Settings;

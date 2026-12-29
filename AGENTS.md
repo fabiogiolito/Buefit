@@ -1,0 +1,107 @@
+# Bué FIT!
+
+Loja de marmitas por encomenda (buefit.com): loja, pedidos, agenda de entregas e estatísticas. Âmbito: `public/proposta.html`.
+Next.js (App Router, Cache Components), Postgres com Drizzle, uizg. Código em inglês; comentários, textos e valores de domínio em português de Portugal.
+
+## Regras
+
+- A branch de base é `admin`. Nunca fazer merge nem push para `main`, deploy, nem criar recursos na Vercel ou na Neon.
+- Fora do âmbito: pagamentos online, envio automático de WhatsApp, apps nativas.
+- Conteúdo e regras de negócio (preços, pacotes, tamanhos, ingredientes, zonas, mensagens, textos, capacidade) vêm da base de dados e editam-se no admin. Nunca fixos no código.
+- Preços, totais e disponibilidade são recalculados e validados no servidor. Nunca confiar no que o browser envia.
+- O repositório é público: nada de segredos nem dados de clientes no git.
+- Preços "7,60 €" e datas em Europe/Lisbon: usar sempre `src/lib/format.ts` e `src/lib/dates.ts`.
+- Nunca usar o emoji da caixa bento. O carrinho vazio é só texto, sem emojis.
+- Funciona bem a 390px e 1280px, com teclado e leitor de ecrã.
+- Poucas dependências, sem abstrações especulativas. Lógica não trivial leva um teste pequeno com `node:test`.
+- Não editar `data/*.js`: a equipa ainda o edita em `main` e esses commits vão ser trazidos para aqui.
+
+## Arrancar
+
+```sh
+npm install
+cp .env.example .env.local   # DATABASE_URL com uma base de dados própria da task, ex. buefit_loja
+npm run db:setup             # cria a base de dados, migra e importa data/*.js; pode repetir-se
+npm run user:create -- email@exemplo.pt "Nome"   # pede a palavra-passe; repetir muda-a
+npm run dev
+```
+
+Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run build` (precisa da base de dados) e o fluxo num browser.
+
+## Estrutura
+
+| Pasta | O que tem |
+|---|---|
+| `src/app/` | Páginas. `page.tsx` é provisória |
+| `src/app/admin/(painel)/<secção>/` | Uma pasta por secção, com os seus componentes e `actions.ts`. A navegação está em `admin-shell.tsx` |
+| `src/app/dev/tema` | Componentes com o tema, só em desenvolvimento |
+| `src/lib/` | Lógica pura, usada no browser, no servidor e nos testes: preços, datas, entregas, formatos, telemóvel |
+| `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`) |
+| `src/server/` | Só servidor: `auth`, `cache`, `catalog`, `settings`, `delivery` |
+| `scripts/` | Migrar, importar, criar utilizador |
+| `index.html`, `encomendar.html`, `pedido.html`, `javascript/`, `styles/` | Site antigo, só referência. Apagar o que se substituir, menos `javascript/funcoes.js`, que os testes de preços usam até ao lançamento |
+
+`src/lib`, `src/db` e `scripts/` também correm diretamente no Node: aí os imports são relativos e com `.ts`, sem `@/` nem `server-only`. No resto usa-se `@/`.
+
+## Base de dados
+
+- Dinheiro em cêntimos inteiros (`…Cents`). Datas de calendário são texto `AAAA-MM-DD`; instantes são `Date`.
+- Mudar o esquema: editar `schema.ts`, `npm run db:generate -- --name o_que_muda`, `npm run db:migrate`. Nunca editar uma migração já entregue. O esquema cobre a proposta toda, por isso confirmar primeiro que é mesmo preciso.
+- Itens usados arquivam-se (`active = false`). O Postgres recusa apagar o que já está num pedido, por isso editar um menu ou uma lista é atualizar as linhas, não apagar e voltar a inserir.
+- `violates` são as dietas que o item não respeita: `[]` respeita todas, `null` está por classificar. Pokes, sobremesas e menus importados estão a `null`: a loja tem de o dizer e nunca os mostrar como seguros.
+- Preço de um item = patamar de quantidade 1 da categoria (e do tamanho, nas marmitas) + `extraCents`. Sem esse patamar ativo, o grupo não está à venda.
+- `orders.id` é o número do pedido (`orderNumber(42)` dá `#0042`). O link público usa sempre `orders.token` (`randomBytes(16).toString("base64url")`), nunca o id, e não mostra notas internas.
+- `order_items` e `order_item_components` copiam textos e preços do momento; os ids são só para estatísticas.
+- Mudar o estado de um pedido grava também uma linha em `order_status_history`, na mesma transação. `paymentStatus = 'pago'` exige `paidAt`.
+- Criar um pedido: numa transação, `lockDeliveryDate(tx, data)`, depois `getDeliveryDays(tx)`, recalcular os preços com `src/lib/pricing.ts` e gravar.
+- `legacyCode` e `weekly_menus.legacyKey` guardam os códigos do site antigo, para ler links `pedido.html?c=…`. A chave antiga repete-se entre semanas.
+
+## Ler e publicar
+
+- Loja: `getCatalog()`, `getActiveMenu()` (o publicado mais recente), `getSettings()`, `getZones()`, `getPaymentMethods()`, `getGallery()`. Têm `"use cache"`, uma tag e só trazem o que está ativo.
+- Admin: ler diretamente com `db`, sem cache, depois de `requireUser()`.
+- Quem grava chama `publish(área)` de `src/server/cache.ts` no fim da server action, com `catalogo`, `menu`, `loja` ou `site`. O site muda no pedido seguinte. `saveSettings()` já o faz.
+- Uma leitura nova com cache leva `"use cache"`, `cacheTag(tags.x)` e `cacheLife("hours")`. Nada de dados de clientes em cache.
+- Com Cache Components, `cookies()`, leituras sem cache e `params` têm de estar dentro de `<Suspense>` (no admin, `(painel)/loading.tsx` já trata disso). `new Date()` numa página só depois de uma leitura dinâmica.
+
+## Autorização
+
+`await requireUser()` é a primeira linha de todas as páginas, server actions e route handlers do admin, exportações incluídas. O layout não chega. As server actions são endereços públicos: validar sempre os campos recebidos.
+
+```ts
+"use server";
+export async function saveZone(form: FormData) {
+  await requireUser();
+  const feeCents = parseEuro(String(form.get("fee")));
+  if (feeCents === null) return { error: "Taxa inválida." };
+  await db.update(zones).set({ feeCents }).where(eq(zones.id, Number(form.get("id"))));
+  publish("loja");
+}
+```
+
+Ao desativar alguém ou mudar uma palavra-passe, apagar também as `sessions` dessa pessoa.
+
+## Interface
+
+- Procurar primeiro no uizg (https://uizengarden.vercel.app/, lista em `node_modules/uizg/src/components/index.ts`). O uizg não se edita aqui: se faltar algo, dizê-lo no resumo da task.
+- Estilos com os tokens CSS (`var(--space-4)`, `var(--color-text-muted)`…). O tema está em `src/app/theme.css`: só tema claro, títulos em `var(--font-heading)`, contraste AA. Ver em `/dev/tema`.
+- Alguns componentes do uizg têm textos em inglês fixos (`PasswordInput`, recolher do `SideNav`…). Verificar as etiquetas e passar as nossas quando houver prop.
+- `toast()` e `confirm()` já funcionam em todo o admin.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

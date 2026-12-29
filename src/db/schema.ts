@@ -1,0 +1,341 @@
+/* Esquema da base de dados. Dinheiro sempre em cêntimos inteiros (…Cents).
+   As chaves estrangeiras para o catálogo não têm `on delete`: o Postgres recusa apagar
+   o que já foi usado num pedido. Itens usados arquivam-se com `active = false`. */
+import { sql } from "drizzle-orm";
+import {
+  boolean, check, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, time, timestamp, uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+const id = () => integer().primaryKey().generatedAlwaysAsIdentity();
+const at = () => timestamp({ withTimezone: true });
+const createdAt = () => at().notNull().defaultNow();
+const updatedAt = () => at().notNull().defaultNow().$onUpdate(() => new Date());
+const position = () => integer().notNull().default(0);
+const active = () => boolean().notNull().default(true);
+/* Código do ficheiro antigo ('B12', 'K1', 'E3'…): serve para ler links antigos e para a importação. */
+const legacyCode = () => text();
+/* Chaves de `diets` que o item NÃO respeita. `[]` = respeita todas. `null` = por classificar:
+   a loja nunca pode apresentar um item por classificar como seguro para uma restrição. */
+const violates = () => text().array();
+
+/* ---------- Equipa ---------- */
+
+export const users = pgTable("users", {
+  id: id(),
+  email: text().notNull().unique(), // sempre em minúsculas
+  name: text().notNull(),
+  passwordHash: text().notNull(),
+  active: active(),
+  lastLoginAt: at(),
+  createdAt: createdAt(),
+}, (t) => [check("users_email_lower", sql`${t.email} = lower(${t.email})`)]);
+
+export const sessions = pgTable("sessions", {
+  tokenHash: text().primaryKey(), // sha256 do token que está no cookie
+  userId: integer().notNull().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: at().notNull(),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.userId)]);
+
+/* Tentativas de login falhadas (as que acertam apagam-se). */
+export const loginAttempts = pgTable("login_attempts", {
+  id: id(),
+  email: text().notNull(),
+  ip: text().notNull(),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.createdAt)]);
+
+/* ---------- Catálogo ---------- */
+
+export const diets = pgTable("diets", {
+  key: text().primaryKey(), // 'gluten', 'vegan'… usada em `violates`; nunca muda
+  name: text().notNull(), // 'Sem glúten'
+  type: text({ enum: ["alergeneo", "dieta"] }).notNull(),
+  position: position(),
+  active: active(),
+});
+
+export const mealSizes = pgTable("meal_sizes", {
+  id: id(),
+  code: text().notNull().unique(), // 'M', é o que se mostra
+  weightGrams: integer(),
+  position: position(),
+  active: active(),
+});
+
+/* Grupos da loja, que são também os grupos de preços/pacotes.
+   semanal, propria e poke existem uma vez; as categorias que a equipa cria são 'simples'. */
+export const categoryKind = pgEnum("category_kind", ["semanal", "propria", "poke", "simples"]);
+export const categories = pgTable("categories", {
+  id: id(),
+  slug: text().notNull().unique(),
+  kind: categoryKind().notNull(),
+  name: text().notNull(), // 'Sobremesas'
+  description: text(),
+  /* true: os itens vêm do menu da semana (sopas, sumos); false: vêm de `products` */
+  weekly: boolean().notNull().default(false),
+  position: position(),
+  active: active(),
+}, (t) => [uniqueIndex("categories_single_kind").on(t.kind).where(sql`${t.kind} <> 'simples'`)]);
+
+/* Preço por quantidade. quantity = 1 é o preço unitário e tem de existir para o grupo se vender;
+   as outras são pacotes de valor fechado. sizeId só nas marmitas. */
+export const priceTiers = pgTable("price_tiers", {
+  id: id(),
+  categoryId: integer().notNull().references(() => categories.id),
+  sizeId: integer().references(() => mealSizes.id),
+  quantity: integer().notNull(),
+  priceCents: integer().notNull(),
+  active: active(),
+}, (t) => [
+  uniqueIndex("price_tiers_sized").on(t.categoryId, t.sizeId, t.quantity).where(sql`${t.sizeId} is not null`),
+  uniqueIndex("price_tiers_unsized").on(t.categoryId, t.quantity).where(sql`${t.sizeId} is null`),
+  check("price_tiers_valid", sql`${t.quantity} >= 1 and ${t.priceCents} >= 0`),
+]);
+
+/* Marmita personalizada: categorias (Base, Acompanhamento, Proteína), grupos (Arrozes, Purés…) e ingredientes. */
+export const ingredientCategories = pgTable("ingredient_categories", {
+  id: id(),
+  code: text().notNull().unique(), // 'B', 'A', 'P'
+  name: text().notNull(),
+  position: position(),
+  active: active(),
+});
+
+export const ingredientGroups = pgTable("ingredient_groups", {
+  id: id(),
+  categoryId: integer().notNull().references(() => ingredientCategories.id),
+  name: text().notNull(),
+  position: position(),
+}, (t) => [uniqueIndex().on(t.categoryId, t.name)]);
+
+export const ingredients = pgTable("ingredients", {
+  id: id(),
+  categoryId: integer().notNull().references(() => ingredientCategories.id),
+  groupId: integer().references(() => ingredientGroups.id),
+  legacyCode: legacyCode().unique(),
+  name: text().notNull(),
+  extraCents: integer().notNull().default(0),
+  icon: text(), // textura da ilustração, ex. 'f-rice'
+  color: text(), // '#RRGGBB'
+  violates: violates(),
+  position: position(),
+  active: active(),
+});
+
+export const pokeOptionKind = pgEnum("poke_option_kind", ["tipo", "base", "ingrediente"]);
+export const pokeOptions = pgTable("poke_options", {
+  id: id(),
+  kind: pokeOptionKind().notNull(),
+  legacyCode: legacyCode(), // 'K1' tipo, 'B1' base, 'I1' ingrediente
+  name: text().notNull(),
+  extraCents: integer().notNull().default(0),
+  color: text(),
+  violates: violates(),
+  position: position(),
+  active: active(),
+}, (t) => [uniqueIndex().on(t.kind, t.legacyCode)]);
+
+/* Produtos fixos das categorias simples. Preço = preço unitário da categoria + extra. */
+export const products = pgTable("products", {
+  id: id(),
+  categoryId: integer().notNull().references(() => categories.id),
+  legacyCode: legacyCode().unique(), // 'D1'
+  name: text().notNull(),
+  description: text(),
+  imageUrl: text(),
+  extraCents: integer().notNull().default(0),
+  violates: violates(),
+  position: position(),
+  active: active(),
+}, (t) => [index().on(t.categoryId)]);
+
+/* ---------- Menu da semana ---------- */
+
+export const weeklyMenus = pgTable("weekly_menus", {
+  id: id(),
+  year: smallint().notNull(), // ano ISO
+  week: smallint().notNull(), // semana ISO
+  status: text({ enum: ["rascunho", "publicado"] }).notNull().default("rascunho"),
+  legacyKey: text(), // chave escrita em semanas.js, que pode estar errada e repetida
+  publishedAt: at(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex().on(t.year, t.week), check("weekly_menus_week", sql`${t.week} between 1 and 53`)]);
+
+export const weeklyMenuItems = pgTable("weekly_menu_items", {
+  id: id(),
+  menuId: integer().notNull().references(() => weeklyMenus.id, { onDelete: "cascade" }),
+  categoryId: integer().notNull().references(() => categories.id), // semanal, sopas, sumos…
+  legacyCode: legacyCode(), // 'S4', 'Z1', 'U1' dentro do menu
+  name: text().notNull(),
+  extraCents: integer().notNull().default(0),
+  violates: violates(),
+  position: position(),
+  active: active(), // false = esgotado ou retirado
+}, (t) => [index().on(t.menuId)]);
+
+/* ---------- Entregas ---------- */
+
+export const zones = pgTable("zones", {
+  id: id(),
+  legacyCode: legacyCode().unique(), // 'E1'
+  name: text().notNull(),
+  feeCents: integer().notNull(),
+  position: position(),
+  active: active(),
+}, (t) => [check("zones_fee", sql`${t.feeCents} >= 0`)]);
+
+/* Regras gerais de entrega: uma única linha (id = 1). */
+export const deliveryRules = pgTable("delivery_rules", {
+  id: integer().primaryKey().default(1),
+  weekdays: smallint().array().notNull(), // 1 = segunda … 7 = domingo
+  dailyCapacity: integer().notNull(), // encomendas por dia
+  minDays: smallint().notNull(), // antecedência mínima em dias
+  cutoffTime: time().notNull(), // passada esta hora (Lisboa), conta mais um dia
+  horizonDays: smallint().notNull(), // até quantos dias à frente se pode escolher
+}, (t) => [
+  check("delivery_rules_single", sql`${t.id} = 1`),
+  check("delivery_rules_valid", sql`${t.dailyCapacity} >= 0 and ${t.minDays} >= 0 and ${t.horizonDays} >= 0`),
+]);
+
+/* Exceções por data. closed = false abre o dia, mesmo que o dia da semana não esteja disponível. */
+export const deliveryExceptions = pgTable("delivery_exceptions", {
+  date: date().primaryKey(),
+  closed: boolean().notNull(),
+  capacity: integer(), // null = capacidade por omissão
+  note: text(), // 'Feriado', interna
+}, (t) => [check("delivery_exceptions_capacity", sql`${t.capacity} >= 0`)]);
+
+/* ---------- Clientes e pedidos ---------- */
+
+export const customers = pgTable("customers", {
+  id: id(),
+  phone: text().notNull().unique(), // E.164, ver src/lib/phone.ts
+  name: text(),
+  notes: text(), // internas da equipa, nunca mostrar na loja
+  lastZoneId: integer().references(() => zones.id),
+  lastAddress: text(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [check("customers_phone_e164", sql`${t.phone} ~ '^\\+[1-9][0-9]{7,14}$'`)]);
+
+export const paymentMethods = pgTable("payment_methods", {
+  id: id(),
+  name: text().notNull().unique(),
+  position: position(),
+  active: active(),
+});
+
+export const orderStatus = pgEnum("order_status", ["criado", "recebido", "aprovado", "em_preparacao", "entregue", "arquivado"]);
+export const paymentStatus = pgEnum("payment_status", ["por_combinar", "a_cobrar", "pago"]);
+
+export type AppliedPack = { label: string; packs: number[]; quantity: number; savingCents: number };
+
+export const orders = pgTable("orders", {
+  id: id(), // é também o número do pedido: orderNumber(42) → '#0042'
+  token: text().notNull().unique(), // aleatório, para o link público (nunca usar o id)
+  status: orderStatus().notNull().default("criado"),
+  customerId: integer().notNull().references(() => customers.id),
+  customerName: text(), // como foi indicado neste pedido
+  customerPhone: text().notNull(),
+  zoneId: integer().notNull().references(() => zones.id),
+  zoneName: text().notNull(),
+  address: text().notNull(),
+  notes: text(), // do cliente
+  internalNotes: text(), // da equipa, nunca mostrar no link público
+  deliveryDate: date().notNull(),
+  routePosition: integer(), // ordem na rota do dia; null = por ordenar
+  paymentMethodId: integer().references(() => paymentMethods.id),
+  paymentStatus: paymentStatus().notNull().default("por_combinar"),
+  paidAt: at(),
+  subtotalCents: integer().notNull(),
+  discountCents: integer().notNull(),
+  deliveryFeeCents: integer().notNull(),
+  totalCents: integer().notNull(),
+  packs: jsonb().$type<AppliedPack[]>().notNull().default([]), // pacotes aplicados, para mostrar
+  reminderSentAt: at(), // último lembrete aberto no WhatsApp pela equipa
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index().on(t.deliveryDate, t.status),
+  index().on(t.customerId),
+  index().on(t.createdAt),
+  check("orders_total", sql`${t.totalCents} = ${t.subtotalCents} - ${t.discountCents} + ${t.deliveryFeeCents}`),
+  check("orders_amounts", sql`${t.subtotalCents} >= 0 and ${t.discountCents} between 0 and ${t.subtotalCents} and ${t.deliveryFeeCents} >= 0`),
+  check("orders_paid_at", sql`(${t.paymentStatus} = 'pago') = (${t.paidAt} is not null)`),
+]);
+
+export const orderStatusHistory = pgTable("order_status_history", {
+  id: id(),
+  orderId: integer().notNull().references(() => orders.id, { onDelete: "cascade" }),
+  fromStatus: orderStatus(), // null na criação
+  toStatus: orderStatus().notNull(),
+  userId: integer().references(() => users.id), // null = cliente, na loja
+  createdAt: createdAt(),
+}, (t) => [index().on(t.orderId)]);
+
+/* Cópia do que foi pedido. Os textos e preços são os do momento; os ids servem só para estatísticas. */
+export const orderItems = pgTable("order_items", {
+  id: id(),
+  orderId: integer().notNull().references(() => orders.id, { onDelete: "cascade" }),
+  position: position(),
+  kind: categoryKind().notNull(),
+  categoryId: integer().notNull().references(() => categories.id),
+  categoryName: text().notNull(),
+  sizeId: integer().references(() => mealSizes.id),
+  sizeName: text(), // código do tamanho, 'M'
+  menuItemId: integer().references(() => weeklyMenuItems.id),
+  productId: integer().references(() => products.id),
+  name: text().notNull(),
+  description: text(),
+  unitPriceCents: integer().notNull(), // inclui extraCents
+  extraCents: integer().notNull().default(0),
+  quantity: integer().notNull(),
+}, (t) => [
+  index().on(t.orderId),
+  index().on(t.menuItemId),
+  index().on(t.productId),
+  check("order_items_valid", sql`${t.quantity} > 0 and ${t.extraCents} >= 0 and ${t.unitPriceCents} >= ${t.extraCents}`),
+]);
+
+/* Ingredientes de uma marmita personalizada ou poke, um por linha (repetidos contam duas vezes). */
+export const orderItemComponents = pgTable("order_item_components", {
+  orderItemId: integer().notNull().references(() => orderItems.id, { onDelete: "cascade" }),
+  position: smallint().notNull(),
+  ingredientId: integer().references(() => ingredients.id),
+  pokeOptionId: integer().references(() => pokeOptions.id),
+  role: text().notNull(), // 'Base', 'Proteína', 'Ingrediente'… no momento
+  name: text().notNull(),
+  extraCents: integer().notNull().default(0),
+}, (t) => [
+  primaryKey({ columns: [t.orderItemId, t.position] }),
+  index().on(t.ingredientId),
+  index().on(t.pokeOptionId),
+]);
+
+/* ---------- Site ---------- */
+
+/* Textos e regras soltas, por chave. Tipos e valores iniciais em src/db/settings.ts. */
+export const settings = pgTable("settings", {
+  key: text().primaryKey(),
+  value: jsonb().$type<Record<string, unknown>>().notNull(),
+  updatedAt: updatedAt(),
+});
+
+export const galleryItems = pgTable("gallery_items", {
+  id: id(),
+  url: text().notNull(), // '/images/galeria/04.jpg' ou URL completo
+  posterUrl: text(), // capa, só nos vídeos
+  alt: text().notNull(),
+  linkUrl: text(), // null = perfil do Instagram
+  position: position(),
+  active: active(),
+});
+
+/* O que a importação dos ficheiros antigos já trouxe. Cada chave entra uma única vez,
+   por isso o que for editado ou apagado no admin nunca é reposto. */
+export const legacyImports = pgTable("legacy_imports", {
+  key: text().primaryKey(),
+  createdAt: createdAt(),
+});
