@@ -10,8 +10,11 @@ import {
 import { parseEuro } from "../lib/format.ts";
 import { normalizePhone } from "../lib/phone.ts";
 import { readCatalog, readSettings } from "./catalog.ts";
+import { customerByPhone, findOrCreateCustomer, lockCustomers } from "./customers.ts";
 import type { Db, Tx } from "./index.ts";
+import { neverReceived } from "./revenue.ts";
 import * as t from "./schema.ts";
+import { digitsOf, plain, plainSql } from "./search.ts";
 
 type Source = Db | Tx;
 type OrderRow = typeof t.orders.$inferSelect;
@@ -130,7 +133,8 @@ export async function resolveDraft(db: Source, draft: OrderDraft, saved: Saved |
   if (amounts.subtotalCents > 1e8) errors.items ??= "O valor do pedido é demasiado alto.";
 
   const phone = normalizePhone(draft.phone);
-  if (!phone) errors.phone = "Número inválido. Fora de Portugal, começa pelo indicativo.";
+  const erased = saved?.row.customerId === null;
+  if (!phone && !erased) errors.phone = "Número inválido. Fora de Portugal, começa pelo indicativo.";
   if (!saved && !draft.name) errors.name = "Falta o nome.";
   if (!isDate(draft.deliveryDate) || !/^20/.test(draft.deliveryDate)) errors.deliveryDate = "Escolhe o dia de entrega.";
   if (!zone || !(zone.active || zone.id === saved?.row.zoneId)) errors.zoneId = "Escolhe a zona.";
@@ -152,10 +156,10 @@ export async function previewDraft(db: Source, orderId: number | null, draft: Or
   const [row] = orderId ? await db.select().from(t.orders).where(eq(t.orders.id, orderId)) : [];
   const { errors, lines, amounts, phone } = await resolveDraft(db, draft, row ? await loadSaved(db, row) : null);
   // Só interessa quando o número é outro: a ficha a que o pedido vai ficar ligado.
-  const [customer] = phone && phone !== row?.customerPhone
-    ? await db.select({ name: t.customers.name, zoneId: t.customers.lastZoneId, address: t.customers.lastAddress }).from(t.customers).where(eq(t.customers.phone, phone))
-    : [];
-  return { errors, lines: lines.map(viewLine), amounts, customer: customer ?? null, savedDate: row && row.status !== "arquivado" ? row.deliveryDate : null };
+  const customer = phone && phone !== row?.customerPhone ? await customerByPhone(db, phone) : undefined;
+  return { errors, lines: lines.map(viewLine), amounts,
+    customer: customer ? { name: customer.name, zoneId: customer.lastZoneId, address: customer.lastAddress } : null,
+    savedDate: row && row.status !== "arquivado" ? row.deliveryDate : null };
 }
 
 /* ---------- Gravar ---------- */
@@ -168,14 +172,6 @@ const amountColumns = (a: OrderAmounts) => ({
   totalCents: a.totalCents,
   packs: a.packs,
 });
-
-/* Cliente com este telemóvel, criado se não existir. Uma ficha que já existe não muda. */
-async function customerFor(tx: Tx, phone: string, details: { name: string | null; zoneId: number; address: string }) {
-  const [created] = await tx.insert(t.customers)
-    .values({ phone, name: details.name, lastZoneId: details.zoneId, lastAddress: details.address || null })
-    .onConflictDoNothing().returning();
-  return created ?? (await tx.select().from(t.customers).where(eq(t.customers.phone, phone)))[0];
-}
 
 export async function insertLine(tx: Tx, orderId: number, line: OrderLine, position: number) {
   const { components, categoryId, categoryName, kind, sizeId, sizeName, menuItemId, productId, name, description, unitPriceCents, extraCents, quantity } = line;
@@ -192,7 +188,7 @@ export async function insertLine(tx: Tx, orderId: number, line: OrderLine, posit
 export async function createOrder(tx: Tx, draft: OrderDraft, token: string, userId: number): Promise<{ id: number } | { errors: DraftErrors }> {
   const { errors, lines, amounts, phone, zone } = await resolveDraft(tx, draft, null);
   if (Object.keys(errors).length || !phone || !zone) return { errors };
-  const customer = await customerFor(tx, phone, { name: draft.name, zoneId: zone.id, address: draft.address });
+  const customer = await findOrCreateCustomer(tx, phone, { name: draft.name, zoneId: zone.id, address: draft.address });
   const [order] = await tx.insert(t.orders).values({
     token, status: "recebido", customerId: customer.id, customerName: draft.name, customerPhone: phone,
     zoneId: zone.id, zoneName: zone.name, address: draft.address, notes: draft.notes || null, internalNotes: draft.internalNotes || null,
@@ -211,19 +207,24 @@ export async function createOrder(tx: Tx, draft: OrderDraft, token: string, user
 export type UpdateResult = { ok: true } | { ok: false; reason: "missing" | "conflict" } | { ok: false; reason: "invalid"; errors: DraftErrors };
 
 export async function updateOrder(tx: Tx, id: number, version: string, draft: OrderDraft): Promise<UpdateResult> {
+  await lockCustomers(tx, "partilhado"); // antes da linha do pedido, pela ordem de quem apaga ou junta clientes
   const [row] = await tx.select().from(t.orders).where(eq(t.orders.id, id)).for("update");
   if (!row) return { ok: false, reason: "missing" };
   if (versionOf(row) !== version) return { ok: false, reason: "conflict" };
   const saved = await loadSaved(tx, row);
   const { errors, lines, amounts, phone, zone } = await resolveDraft(tx, draft, saved);
-  if (Object.keys(errors).length || !phone || !zone) return { ok: false, reason: "invalid", errors };
+  if (Object.keys(errors).length || !zone) return { ok: false, reason: "invalid", errors };
 
   const name = draft.name || null;
-  const customerId = phone === row.customerPhone ? row.customerId : (await customerFor(tx, phone, { name, zoneId: zone.id, address: draft.address })).id;
+  // Um pedido de um cliente apagado nunca volta a ter dados pessoais, venha o que vier do browser.
+  const erased = row.customerId === null || !phone;
+  const customerId = erased ? null : phone === row.customerPhone ? row.customerId : (await findOrCreateCustomer(tx, phone, { name, zoneId: zone.id, address: draft.address })).id;
   await tx.update(t.orders).set({
-    customerId, customerName: name, customerPhone: phone,
+    ...(erased ? {} : {
+      customerId, customerName: name, customerPhone: phone,
+      address: draft.address, notes: draft.notes || null, internalNotes: draft.internalNotes || null,
+    }),
     zoneId: zone.id, zoneName: zone.id === row.zoneId ? row.zoneName : zone.name,
-    address: draft.address, notes: draft.notes || null, internalNotes: draft.internalNotes || null,
     deliveryDate: draft.deliveryDate,
     routePosition: draft.deliveryDate === row.deliveryDate ? row.routePosition : null, // a ordem na rota é de cada dia
     ...amountColumns(amounts),
@@ -284,10 +285,8 @@ export async function savePayment(db: Source, id: number, patch: PaymentPatch): 
 /* ---------- Ler ---------- */
 
 export async function getOrder(db: Source, id: number) {
-  const [found] = await db.select({ order: t.orders, customerName: t.customers.name }).from(t.orders)
-    .innerJoin(t.customers, eq(t.customers.id, t.orders.customerId)).where(eq(t.orders.id, id));
-  if (!found) return null;
-  const { order: row, customerName } = found;
+  const [row] = await db.select().from(t.orders).where(eq(t.orders.id, id));
+  if (!row) return null;
   const { lines } = await loadSaved(db, row);
   const history = await db.select({ id: t.orderStatusHistory.id, from: t.orderStatusHistory.fromStatus, to: t.orderStatusHistory.toStatus, at: t.orderStatusHistory.createdAt, by: t.users.name })
     .from(t.orderStatusHistory).leftJoin(t.users, eq(t.users.id, t.orderStatusHistory.userId))
@@ -295,7 +294,7 @@ export async function getOrder(db: Source, id: number) {
   return {
     id: row.id, token: row.token, version: versionOf(row), status: row.status, createdAt: row.createdAt,
     paymentStatus: row.paymentStatus, paymentMethodId: row.paymentMethodId, paidOn: row.paidAt && lisbonNow(row.paidAt).date,
-    name: row.customerName ?? "", customerName, phone: row.customerPhone,
+    erased: row.customerId === null, name: row.customerName ?? "", phone: row.customerPhone ?? "",
     zoneId: row.zoneId, zoneName: row.zoneName, address: row.address, notes: row.notes ?? "", internalNotes: row.internalNotes ?? "",
     deliveryDate: row.deliveryDate, lines: lines.map(viewLine),
     amounts: {
@@ -338,22 +337,16 @@ export function parseFilters(params: Record<string, string | string[] | undefine
 }
 
 const { orders, customers } = t;
-/* Minúsculas e sem acentos: separa as letras dos acentos e deita estes fora. */
-const plainSql = (value: SQL) => sql`lower(regexp_replace(normalize(${value}, NFD), '[\\u0300-\\u036f]', '', 'g'))`;
-const plain = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-
 /* '#0042' é só o número do pedido; '42' também procura no telemóvel a partir de 3 algarismos; o resto é nome. */
 function searchCondition(search: string): SQL {
-  const digits = search.replace(/\D/g, "").replace(/^00/, "");
-  const number = Number(digits);
-  const byId = digits && digits.length <= 9 ? sql`${orders.id} = ${number}` : sql`false`;
+  const digits = digitsOf(search.replace(/^#/, ""));
+  const byId = digits && digits.length <= 9 ? sql`${orders.id} = ${Number(digits)}` : sql`false`;
   if (/^#\s*\d+$/.test(search)) return byId;
-  if (/^[+\d\s().-]+$/.test(search) && digits) return digits.length >= 3 ? sql`(${byId} or strpos(${orders.customerPhone}, ${digits}) > 0)` : byId;
+  if (digits) return digits.length >= 3 ? sql`(${byId} or strpos(${orders.customerPhone}, ${digits}) > 0)` : byId;
   const name = plainSql(sql`coalesce(${orders.customerName}, '') || ' ' || coalesce(${customers.name}, '')`);
   return sql`(${sql.join(plain(search).split(/\s+/).map((word) => sql`strpos(${name}, ${word}) > 0`), sql` and `)})`;
 }
 
-const neverReceived = eq(orders.status, "criado");
 const leftOpen = (today: string) => and(lt(orders.deliveryDate, today), notInArray(orders.status, ["entregue", "arquivado"]));
 
 export async function listOrders(db: Source, filters: OrderFilters, today: string) {
@@ -382,11 +375,11 @@ export async function listOrders(db: Source, filters: OrderFilters, today: strin
 
   const rows = await db.select({
     id: orders.id, status: orders.status, paymentStatus: orders.paymentStatus, createdAt: orders.createdAt, deliveryDate: orders.deliveryDate,
-    name: sql<string | null>`coalesce(${orders.customerName}, ${customers.name})`, phone: orders.customerPhone,
+    erased: sql<boolean>`${orders.customerId} is null`, name: sql<string | null>`coalesce(${orders.customerName}, ${customers.name})`, phone: orders.customerPhone,
     zoneName: orders.zoneName, address: orders.address, totalCents: orders.totalCents,
     dayCount: sql<number>`(count(*) over (partition by ${orders.deliveryDate}))::int`, // do dia inteiro, não só desta página
     total: sql<number>`(count(*) over ())::int`,
-  }).from(orders).innerJoin(customers, eq(customers.id, orders.customerId)).where(and(...where))
+  }).from(orders).leftJoin(customers, eq(customers.id, orders.customerId)).where(and(...where))
     .orderBy(newestFirst ? desc(orders.deliveryDate) : asc(orders.deliveryDate), asc(orders.id))
     .limit(PAGE_SIZE).offset((filters.page - 1) * PAGE_SIZE);
 
