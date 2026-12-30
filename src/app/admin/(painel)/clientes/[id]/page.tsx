@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { asc, eq, or } from "drizzle-orm";
+import { asc, eq, inArray, or } from "drizzle-orm";
 import { Badge, Button, Card, EmptyState, Text } from "uizg";
 import { db } from "@/db";
 import { listMovements } from "@/db/credits";
@@ -15,6 +15,7 @@ import { getPaymentMethods } from "@/server/settings";
 import { PaymentBadge, StatusBadge, WhatsAppButton } from "../../pedidos/badges";
 import css from "../clientes.module.css";
 import { frequency, inactiveLabel, waitingLabel } from "../query";
+import { Addresses } from "./addresses";
 import { Credits } from "./credits";
 import { CustomerForm } from "./customer-form";
 import { EraseCustomer } from "./erase";
@@ -28,7 +29,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   await requireUser();
   const customer = await loadCustomer((await params).id);
   const zoneRows = await db.select({ id: zones.id, name: zones.name }).from(zones)
-    .where(or(eq(zones.active, true), customer.zoneId ? eq(zones.id, customer.zoneId) : undefined)).orderBy(asc(zones.position), asc(zones.id));
+    .where(or(eq(zones.active, true), inArray(zones.id, customer.addresses.flatMap((a) => a.zoneId ?? [])))).orderBy(asc(zones.position), asc(zones.id));
   const [movements, methods] = await Promise.all([listMovements(db, customer.id), getPaymentMethods()]);
   const { history } = customer;
   const day = (date: string | null) => (date ? formatDate(date, "numeric") : "—");
@@ -87,8 +88,9 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             methods={methods.map(({ id, name }) => ({ id, name }))} today={lisbonNow().date} />
           <ShopAccess id={customer.id} lastLoginAt={customer.lastLoginAt} accessCodeAt={customer.accessCodeAt} sessions={customer.sessions} />
           <CustomerNotices id={customer.id} phone={customer.phone} {...customer.notices} />
-          <CustomerForm sessions={customer.sessions} hasCode={!!customer.accessCodeAt} id={customer.id} version={customer.version} zones={zoneRows} oldPhones={customer.oldPhones.map(formatPhone)}
-            saved={{ name: customer.name ?? "", phone: formatPhone(customer.phone), address: customer.address, zoneId: customer.zoneId ? String(customer.zoneId) : "", notes: customer.notes, companyName: customer.companyName ?? "", discountPercent: customer.discountPercent ? String(customer.discountPercent) : "" }} />
+          <Addresses id={customer.id} addresses={customer.addresses} zones={zoneRows} />
+          <CustomerForm sessions={customer.sessions} hasCode={!!customer.accessCodeAt} id={customer.id} version={customer.version} oldPhones={customer.oldPhones.map(formatPhone)}
+            saved={{ name: customer.name ?? "", phone: formatPhone(customer.phone), notes: customer.notes, companyName: customer.companyName ?? "", discountPercent: customer.discountPercent ? String(customer.discountPercent) : "" }} />
           <EraseCustomer id={customer.id} balanceCents={customer.balanceCents} name={customer.name || "este cliente"}
             undelivered={history.filter((o) => o.status !== "arquivado" && o.status !== "entregue").map(({ id, reference }) => ({ id, reference }))}
             unpaid={history.filter((o) => o.status === "entregue" && o.paymentStatus !== "pago").map(({ id, reference }) => ({ id, reference }))} />

@@ -31,14 +31,17 @@ const shop: ShopData = {
 };
 const line = (ref: CartRef, quantity = 1) => ({ ref, quantity, seen: { name: "x", unitPriceCents: 1 } });
 
-test("dias de entrega: o menu só limita quem tem itens dele", () => {
-  const days = ["2026-12-31", "2027-01-01", "2027-01-03", "2027-01-04"].map((date) => ({ date, available: date !== "2027-01-01" }));
-  const dates = (weekly: boolean, menu: ShopData["menu"]) => openDays(days, weekly, menu).map((d) => d.date);
-  assert.deepEqual(dates(false, shop.menu), ["2026-12-31", "2027-01-03", "2027-01-04"]);
-  assert.deepEqual(dates(true, shop.menu), ["2026-12-31", "2027-01-03"]);
-  assert.deepEqual(dates(true, { startsOn: "2026-12-28", endsOn: "2026-12-30" }), []);
-  assert.deepEqual(dates(true, null), []);
-  assert.deepEqual(dates(false, null).length, 3);
+test("dias de entrega: os do menu; sem nenhum, os da primeira semana com dias, menos para itens do menu", () => {
+  // 31 de dezembro é quinta: a semana seguinte começa a 4 de janeiro.
+  const days = ["2026-12-31", "2027-01-01", "2027-01-03", "2027-01-04", "2027-01-06", "2027-01-11"].map((date) => ({ date, available: date !== "2027-01-01" }));
+  const dates = (weekly: boolean, menu: ShopData["menu"], from = "2026-12-01") => openDays(days.filter((d) => d.date >= from), weekly, menu).map((d) => d.date);
+  assert.deepEqual([dates(false, shop.menu), dates(true, shop.menu)], [["2026-12-31", "2027-01-03"], ["2026-12-31", "2027-01-03"]]);
+  assert.deepEqual(dates(false, { startsOn: "2027-01-03", endsOn: "2027-01-04" }), ["2027-01-03", "2027-01-04"]); // o menu pode apanhar duas semanas
+  assert.deepEqual([dates(false, null), dates(true, null)], [["2026-12-31", "2027-01-03"], []]);
+  const over = { startsOn: "2026-12-21", endsOn: "2026-12-30" };
+  assert.deepEqual([dates(false, over), dates(true, over)], [["2026-12-31", "2027-01-03"], []]);
+  assert.deepEqual(dates(false, null, "2027-01-04"), ["2027-01-04", "2027-01-06"]);
+  assert.deepEqual([dates(false, null, "2027-01-11"), dates(false, null, "2027-02-01")], [["2027-01-11"], []]);
 });
 
 test("resolve todos os tipos de linha", () => {

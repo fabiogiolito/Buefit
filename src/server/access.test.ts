@@ -9,6 +9,7 @@ const PUBLIC = {
   actions: [
     "src/app/admin/actions.ts login", "src/app/admin/actions.ts logout",
     "src/app/encomendar/finalizar/actions.ts submitOrder", // validado e com limites em createOrder()
+    ...["saveMyAddress", "changeMyAddress"].map((name) => `src/app/encomendar/finalizar/address-actions.ts ${name}`), // só mexem nas moradas de quem tem a sessão
     ...["requestCode", "confirmCode", "enterWithCode", "leave"].map((name) => `src/app/encomendar/login-actions.ts ${name}`),
   ],
   routes: ["src/app/api/versao/route.ts GET", "src/app/api/whatsapp/route.ts GET", "src/app/api/whatsapp/route.ts POST"],

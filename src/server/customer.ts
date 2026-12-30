@@ -2,6 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { db } from "@/db";
+import { listAddresses } from "@/db/addresses";
 import { balanceOf } from "@/db/credits";
 import { customerBySession } from "@/db/customer-login";
 
@@ -24,7 +25,8 @@ export const currentCustomer = cache(async () => {
   const token = await sessionToken();
   const customer = token && await customerBySession(db, token);
   if (!customer) return null;
-  const { id, publicId, name, phone, address, zoneId, companyName, discountPercent } = customer;
-  return { id: publicId, name, phone, address: address ?? "", zoneId, companyName, discountPercent, balanceCents: (await balanceOf(db, id)).totalCents };
+  const { id, publicId, name, phone, companyName, discountPercent } = customer;
+  const saved = await listAddresses(db, id);
+  return { id: publicId, name, phone, zoneId: saved[0]?.zoneId ?? null, addresses: saved.filter((a) => a.address), companyName, discountPercent, balanceCents: (await balanceOf(db, id)).totalCents };
 });
 export type Me = NonNullable<Awaited<ReturnType<typeof currentCustomer>>>;

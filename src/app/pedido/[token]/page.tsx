@@ -23,11 +23,14 @@ const STATUS: Record<Exclude<PublicOrder["status"], "arquivado">, string> = {
   criado: "Registado", recebido: "Recebido", aprovado: "Aprovado", em_preparacao: "Em preparação", entregue: "Entregue",
 };
 
+/* Como o cliente escolheu pagar. null nos pedidos sem método, por exemplo os antigos. */
+const paymentText = (order: PublicOrder) => [order.useCredits && "Créditos Bué FIT!", order.methodName].filter(Boolean).join(" + ") || null;
+
 /* Só o que esta página já mostra: quem tiver o link vê a mensagem. */
 function orderMessage(order: PublicOrder, template: string, token: string) {
   const day = formatDate(order.deliveryDate);
   return fillTemplate(template, {
-    numero: orderNumber(order.reference), nome: order.firstName, dia: day, data: day, zona: order.zoneName, total: formatEuro(order.totalCents - order.creditCents),
+    numero: orderNumber(order.reference), nome: order.firstName, dia: day, data: day, zona: order.zoneName, pagamento: paymentText(order) ?? "por combinar", total: formatEuro(order.totalCents - order.creditCents),
     link: `${siteUrl}/pedido/${token}`,
     itens: order.items.map((i) => `- ${i.quantity}x ${i.name}${i.sizeName ? ` (${i.sizeName})` : ""}${i.description ? `: ${i.description}` : ""}`).join("\n"),
   });
@@ -65,6 +68,7 @@ async function Order({ params, searchParams }: PageProps<"/pedido/[token]">) {
           {order.firstName && <><dt>Nome</dt><dd>{order.firstName}</dd></>}
           <dt>Entrega</dt><dd>{formatDate(order.deliveryDate)}{!isConfirmed(order.status) && <Text size="sm" tone="muted">O dia ainda vai ser confirmado por nós.</Text>}</dd>
           <dt>Zona</dt><dd>{order.zoneName}</dd>
+          {paymentText(order) && <><dt>Pagamento</dt><dd>{paymentText(order)}</dd></>}
         </dl>
       </section>
       <section className={styles.box}>

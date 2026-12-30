@@ -2,24 +2,26 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { and, asc, count, eq, gt, lt, sql } from "drizzle-orm";
 import { db, type Db, type Tx } from "@/db";
+import { rememberAddress } from "@/db/addresses";
+import { balanceOf } from "@/db/credits";
 import { customerBySession } from "@/db/customer-login";
 import { findOrCreateCustomer, lockCustomers } from "@/db/customers";
 import { isStopped } from "@/db/notices";
 import { freeReference } from "@/db/orders";
-import { customers, orderAttempts, orderItemComponents, orderItems, orders, orderStatusHistory } from "@/db/schema";
+import { customers, orderAttempts, orderItemComponents, orderItems, orders, orderStatusHistory, paymentMethods } from "@/db/schema";
 import { isWeekly, MAX_LINES, openDays, parseEntry, resolveCart, shopData, type CartEntry, type ShopData, type ShopZone } from "@/lib/cart";
 import { isDate } from "@/lib/dates";
 import type { DeliveryDay } from "@/lib/delivery";
 import { normalizePhone } from "@/lib/phone";
 import { readActiveMenu, readCatalog } from "./catalog";
 import { getDeliveryDays, lockDeliveryDate } from "./delivery";
-import { readSettings, readZones } from "./settings";
+import { readPaymentMethods, readSettings, readZones } from "./settings";
 import { asksCode } from "./whatsapp";
 
 /* Pedidos por hora. O do IP é mais alto porque os operadores móveis partilham o mesmo IP por muitos clientes. */
 const LIMITS = { phone: 5, ip: 30 };
 
-export const FIELD_LIMITS = { name: 80, address: 200, notes: 500 };
+export const FIELD_LIMITS = { name: 80, address: 500, notes: 500 };
 
 /* O que o browser envia: referências e quantidades, nunca preços. seenTotalCents é o total que o cliente
    viu e só serve para recusar o pedido se for diferente do que o servidor calcula. */
@@ -33,11 +35,14 @@ export type OrderInput = {
   address: string;
   zoneId: number;
   notes: string;
+  methodId: number | null; // null só quando os créditos pagam tudo
   useCredits: boolean; // só conta com sessão
   seenCustomerId: string | null; // o cliente que a página mostrava (publicId); null = sem sessão
   seenTotalCents: number;
   notices: boolean; // a página mostrou a frase dos avisos por WhatsApp
 };
+
+export type Method = { id: number; name: string };
 
 export type OrderResult =
   | { ok: true; token: string }
@@ -45,7 +50,8 @@ export type OrderResult =
   | { ok: false; reason: "confirmar" } // a loja passou a pedir para confirmar o número
   | { ok: false; reason: "cliente" } // a sessão já não é a que a página mostrava
   | { ok: false; reason: "catalogo"; shop: ShopData; zones: ShopZone[] } // itens, preços ou zona mudaram
-  | { ok: false; reason: "dia"; days: DeliveryDay[]; shop: ShopData }; // shop.menu: o intervalo pode ter mudado
+  | { ok: false; reason: "dia"; days: DeliveryDay[]; shop: ShopData } // shop.menu: o intervalo pode ter mudado
+  | { ok: false; reason: "pagamento"; methods: Method[]; balanceCents: number | null }; // o método já não existe ou os créditos já não chegam; o saldo só com sessão
 
 function parseOrder(input: unknown): OrderInput | null {
   if (typeof input !== "object" || input === null) return null;
@@ -59,11 +65,12 @@ function parseOrder(input: unknown): OrderInput | null {
   const date = typeof raw.date === "string" && isDate(raw.date) ? raw.date : null;
   if (!key || !name || !address || notes === null || !phone || !date) return null;
   if (!Number.isInteger(raw.zoneId) || !Number.isInteger(raw.seenTotalCents)) return null;
+  if (raw.methodId !== null && !Number.isInteger(raw.methodId)) return null;
   if (!Array.isArray(raw.entries) || !raw.entries.length || raw.entries.length > MAX_LINES) return null;
   const entries = raw.entries.map(parseEntry).filter((e) => e !== null);
   if (entries.length !== raw.entries.length) return null;
   const seenCustomerId = typeof raw.seenCustomerId === "string" ? raw.seenCustomerId : null;
-  return { key, entries, date, name, phone, address, zoneId: raw.zoneId as number, notes, unconfirmed: raw.unconfirmed === true, useCredits: raw.useCredits === true, seenCustomerId, seenTotalCents: raw.seenTotalCents as number, notices: raw.notices === true };
+  return { key, entries, date, name, phone, address, zoneId: raw.zoneId as number, notes, unconfirmed: raw.unconfirmed === true, methodId: raw.methodId as number | null, useCredits: raw.useCredits === true, seenCustomerId, seenTotalCents: raw.seenTotalCents as number, notices: raw.notices === true };
 }
 
 const findByKey = async (source: Db | Tx, key: string) =>
@@ -122,17 +129,21 @@ async function insertOrder(tx: Tx, order: OrderInput, sessionToken: string | nul
   const days = await getDeliveryDays(tx);
   if (!openDays(days, order.entries.some((e) => isWeekly(e.ref)), shop.menu).some((d) => d.date === order.date)) return { ok: false, reason: "dia", days, shop };
 
-  const details = { name: order.name, lastZoneId: zone.id, lastAddress: order.address };
+  /* Sem método só passa quem paga tudo com créditos. Os créditos só se descontam ao aprovar. */
+  const methods = (await readPaymentMethods(tx)).map(({ id, name }) => ({ id, name }));
+  const balanceCents = session ? (await balanceOf(tx, session.id)).totalCents : null;
+  const covered = order.useCredits && balanceCents !== null && balanceCents >= order.seenTotalCents;
+  if (order.methodId === null ? methods.length && !covered : !methods.some((m) => m.id === order.methodId)) return { ok: false, reason: "pagamento", methods, balanceCents };
+
   let customerId = session?.id;
-  if (customerId) await tx.update(customers).set(details).where(eq(customers.id, customerId));
+  if (customerId) await tx.update(customers).set({ name: order.name }).where(eq(customers.id, customerId));
   else {
     /* Sem confirmação só se preenche o que falta: a ficha mostra-se a quem entra, e um estranho podia pôr lá outra morada. */
-    const found = await findOrCreateCustomer(tx, phone, { name: order.name, zoneId: zone.id, address: order.address });
+    const found = await findOrCreateCustomer(tx, phone, order.name);
     customerId = found.id;
-    if (!found.name || !found.lastZoneId || !found.lastAddress) await tx.update(customers).set({
-      name: found.name || details.name, lastZoneId: found.lastZoneId ?? details.lastZoneId, lastAddress: found.lastAddress || details.lastAddress,
-    }).where(eq(customers.id, customerId));
+    if (!found.name) await tx.update(customers).set({ name: order.name }).where(eq(customers.id, customerId));
   }
+  await rememberAddress(tx, customerId, { address: order.address, zoneId: zone.id }, !session);
 
   /* Sem sessão nunca se diz que o número pediu para parar: vê-se só ao enviar. */
   const noticesConsent = order.notices && (settings.notices.confirmed || settings.notices.onTheWay) && !(session && await isStopped(tx, phone));
@@ -140,7 +151,7 @@ async function insertOrder(tx: Tx, order: OrderInput, sessionToken: string | nul
   const [created] = await tx.insert(orders).values({
     reference: await freeReference(tx), token: randomBytes(16).toString("base64url"), idempotencyKey: order.key,
     customerId, customerName: order.name, customerPhone: phone, phoneVerified: !!session, noticesConsent,
-    zoneId: zone.id, zoneName: zone.name, address: order.address, notes: order.notes || null, deliveryDate: order.date, useCredits: !!session && order.useCredits,
+    zoneId: zone.id, zoneName: zone.name, address: order.address, notes: order.notes || null, deliveryDate: order.date, paymentMethodId: order.methodId, useCredits: !!session && order.useCredits,
     subtotalCents: totals.subtotalCents, discountCents: totals.discountCents, customerDiscountPercent: shop.discountPercent, customerDiscountCents: totals.customerDiscountCents,
     deliveryFeeCents: zone.feeCents, totalCents: totals.totalCents + zone.feeCents,
     packs: totals.packs.map(({ label, packs, quantity, savingCents }) => ({ label, packs, quantity, savingCents })),
@@ -158,7 +169,7 @@ async function insertOrder(tx: Tx, order: OrderInput, sessionToken: string | nul
   return { ok: true, token: created.token };
 }
 
-/* O que a página pública mostra. Os ids do pedido e dos itens, que diriam quantos há, telemóvel, morada, notas, pagamento e o saldo de créditos não saem desta consulta,
+/* O que a página pública mostra. Os ids do pedido e dos itens, que diriam quantos há, telemóvel, morada, notas, estado do pagamento e o saldo de créditos não saem desta consulta,
    e do nome sai só o primeiro. */
 export async function getPublicOrder(token: string) {
   const [row] = await db.select({
@@ -166,8 +177,8 @@ export async function getPublicOrder(token: string) {
     zoneName: orders.zoneName, deliveryDate: orders.deliveryDate, packs: orders.packs,
     subtotalCents: orders.subtotalCents, discountCents: orders.discountCents, manualDiscountCents: orders.manualDiscountCents, customerDiscountCents: orders.customerDiscountCents,
     deliveryFeeCents: orders.deliveryFeeCents, totalCents: orders.totalCents,
-    useCredits: orders.useCredits, creditCents: orders.creditCents, dispatchedAt: orders.dispatchedAt,
-  }).from(orders).where(eq(orders.token, token));
+    useCredits: orders.useCredits, creditCents: orders.creditCents, dispatchedAt: orders.dispatchedAt, methodName: paymentMethods.name,
+  }).from(orders).leftJoin(paymentMethods, eq(paymentMethods.id, orders.paymentMethodId)).where(eq(orders.token, token));
   if (!row) return null;
   const { id: orderId, ...order } = row;
   const items = await db.select({

@@ -23,13 +23,14 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
   const t = await import("@/db/schema");
   const login = await import("@/db/customer-login");
   const { createCustomer, eraseCustomer, getCustomer, mergeCustomers, updateCustomer } = await import("@/db/customers");
+  const { listAddresses, MAX_ADDRESSES, removeAddress, saveAddress, setDefaultAddress } = await import("@/db/addresses");
   const { addMovement, balanceOf } = await import("@/db/credits");
   const { changeStatus, freeReference, getOrder, listOrders, parseDraft, parseFilters, updateOrder } = await import("@/db/orders");
   const { setStopped } = await import("@/db/notices");
   const { createOrder, getPublicOrder } = await import("./orders");
   const { readActiveMenu, readCatalog } = await import("./catalog");
   const { getDeliveryDays } = await import("./delivery");
-  const { readSettings, readZones } = await import("./settings");
+  const { readPaymentMethods, readSettings, readZones } = await import("./settings");
 
   let order: Omit<OrderInput, "key" | "phone" | "date">;
   let days: string[];
@@ -83,7 +84,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
       { ref: { kind: "simples", productId: dessert.items[0].id }, quantity: 1 },
     ];
     order = {
-      entries, name: "Maria Teste Apelido", address: "Rua Secreta 12", notes: "Campainha avariada", zoneId: zone.id, unconfirmed: false, useCredits: false, seenCustomerId: null, notices: false,
+      entries, name: "Maria Teste Apelido", address: "Rua Secreta 12", notes: "Campainha avariada", zoneId: zone.id, unconfirmed: false, methodId: (await readPaymentMethods(db))[0].id, useCredits: false, seenCustomerId: null, notices: false,
       seenTotalCents: resolveCart(entries, shop).totals.totalCents + zone.feeCents,
     };
   });
@@ -295,7 +296,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
       assert.ok(result.ok);
       secrets.push(challenge, code, result.token);
       results.push(result);
-      assert.deepEqual(Object.keys((await login.customerBySession(db, result.token))!), ["id", "publicId", "name", "phone", "address", "zoneId", "companyName", "discountPercent"]); // sem notas
+      assert.deepEqual(Object.keys((await login.customerBySession(db, result.token))!), ["id", "publicId", "name", "phone", "companyName", "discountPercent"]); // sem notas
     }
     assert.deepEqual(...results.map((r) => Object.keys(r)) as [string[], string[]]);
     const hashes = [...await db.select({ a: t.loginCodes.challengeHash, b: t.loginCodes.codeHash }).from(t.loginCodes), ...await db.select({ a: t.customerSessions.tokenHash }).from(t.customerSessions)].flatMap((r) => Object.values(r));
@@ -309,13 +310,13 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     const mine = { seenCustomerId: publicId, useCredits: true };
     const own = await orderRow(await send({ ...mine, date: days[20], phone: "917999999", name: "Maria Dona", address: "Rua da Dona" }, undefined, token));
     assert.deepEqual([own.customerId, own.customerPhone, own.phoneVerified, own.useCredits], [id, "+351917000020", true, true]);
-    assert.equal((await row(id)).lastAddress, "Rua da Dona");
+    assert.deepEqual((await listAddresses(db, id)).map((a) => [a.address, a.zoneId, a.isDefault]), [["Rua da Dona", order.zoneId, true]]);
 
     const results: OrderResult[] = [];
     for (let i = 0; i < 4; i++) results.push(await send({ phone: "917000020", date: days[21 + i], name: "Estranho", address: "Outra", useCredits: true }));
     const stranger = await orderRow(results[0]);
     assert.deepEqual([stranger.customerId, stranger.phoneVerified, stranger.useCredits, stranger.address], [id, false, false, "Outra"]);
-    assert.deepEqual([(await row(id)).name, (await row(id)).lastAddress], ["Maria Dona", "Rua da Dona"]);
+    assert.deepEqual([(await row(id)).name, (await listAddresses(db, id)).map((a) => a.address)], ["Maria Dona", ["Rua da Dona"]]);
     // O limite de quem não confirmou não bloqueia o dono do número.
     assert.deepEqual(reasons([await send({ phone: "917000020", date: days[25] })]), ["limite"]);
     assert.equal((await send({ ...mine, date: days[25] }, undefined, token)).ok, true);
@@ -349,7 +350,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     await login.endSession(db, again.token);
     assert.deepEqual([await session(again.token), (await session(a.token))?.id], [null, a.id]);
 
-    const edit = { name: "Ana", companyName: null, discountPercent: 0, address: null, zoneId: null, notes: null };
+    const edit = { name: "Ana", companyName: null, discountPercent: 0, notes: null };
     const version = async () => (await row(a.id)).updatedAt.toISOString();
     await db.transaction(async (tx) => updateCustomer(tx, a.id, await version(), { ...edit, phone: "+351917000040" }));
     assert.ok(await session(a.token)); // só o nome mudou
@@ -407,7 +408,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
 
   const setCode = (id: number, had: boolean, create = true) => db.transaction((tx) => login.setCustomerCode(tx, id, had, create));
   const enterCode = (code: string, ip = `ip-${ips++}`, now?: Date) => db.transaction((tx) => login.redeemCustomerCode(tx, code, ip, now));
-  const newCustomer = (phone: string, name: string | null = null) => db.transaction((tx) => createCustomer(tx, { phone, name, companyName: null, discountPercent: 0, address: null, zoneId: null, notes: null }));
+  const newCustomer = (phone: string, name: string | null = null) => db.transaction((tx) => createCustomer(tx, { phone, name, companyName: null, discountPercent: 0, address: "", zoneId: null, notes: null }));
   const wrongCode = "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA";
 
   test("código de cliente: serve sempre e de várias formas, até ser trocado ou anulado, e só o hash fica gravado", async () => {
@@ -495,7 +496,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     assert.equal(await owner(a.code), c.id);
     assert.equal((await row(a.id)).accessCodeHash, null);
 
-    const edit = { name: "Cê", companyName: null, discountPercent: 0, address: null, zoneId: null, notes: null };
+    const edit = { name: "Cê", companyName: null, discountPercent: 0, notes: null };
     const save = async (phone: string) => db.transaction(async (tx) => updateCustomer(tx, c.id, (await row(c.id)).updatedAt.toISOString(), { ...edit, phone }));
     await save("+351919000013");
     assert.equal(await owner(a.code), c.id); // só o nome mudou
@@ -621,6 +622,103 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     }), undo);
   });
 
+  /* ---------- Moradas ---------- */
+
+  const edit = (address: string) => ({ address, zoneId: order.zoneId });
+  const save = (customerId: number, address: string, id: string | null = null) => db.transaction((tx) => saveAddress(tx, customerId, id, edit(address)));
+  const saved = async (customerId: number) => (await listAddresses(db, customerId)).map((a) => [a.address, a.isDefault]);
+  const idOf = async (customerId: number, address: string) => (await listAddresses(db, customerId)).find((a) => a.address === address)!.id;
+
+  test("moradas: uma só padrão, sem repetir, com limite, e remover a padrão passa a outra", async () => {
+    const { id } = await newCustomer("+351919700001");
+    assert.ok((await save(id, "Rua A 1")).ok);
+    assert.ok((await save(id, "Rua B 2")).ok);
+    assert.ok((await save(id, "Rua C 3")).ok);
+    assert.deepEqual(await save(id, " rua  a 1"), { ok: false, reason: "repetida" });
+    assert.deepEqual(await saved(id), [["Rua A 1", true], ["Rua B 2", false], ["Rua C 3", false]]);
+    await assert.rejects(db.update(t.customerAddresses).set({ isDefault: true }).where(eq(t.customerAddresses.customerId, id)), (e: { cause?: { code?: string } }) => e.cause?.code === "23505");
+
+    const [b, c] = [await idOf(id, "Rua B 2"), await idOf(id, "Rua C 3")];
+    await Promise.all([b, c, b, c].map((x) => db.transaction((tx) => setDefaultAddress(tx, id, x))));
+    assert.equal((await saved(id)).filter(([, isDefault]) => isDefault).length, 1);
+    await db.transaction((tx) => setDefaultAddress(tx, id, c));
+    assert.equal(await db.transaction((tx) => removeAddress(tx, id, c)), true);
+    assert.deepEqual(await saved(id), [["Rua A 1", true], ["Rua B 2", false]]);
+    assert.ok((await save(id, "Rua B 22", b)).ok);
+
+    const more = await Promise.all(Array.from({ length: MAX_ADDRESSES + 2 }, (_, i) => save(id, `Travessa ${i}`)));
+    assert.equal(more.filter((r) => !r.ok && r.reason === "limite").length, 4);
+    assert.equal((await saved(id)).length, MAX_ADDRESSES);
+  });
+
+  test("moradas: ninguém mexe nas de outro cliente", async () => {
+    const [mine, other] = [await newCustomer("+351919700011"), await newCustomer("+351919700012")];
+    await save(other.id, "Rua do Outro");
+    const target = await idOf(other.id, "Rua do Outro");
+    assert.deepEqual(await save(mine.id, "Trocada", target), { ok: false, reason: "missing" });
+    assert.equal(await db.transaction((tx) => removeAddress(tx, mine.id, target)), false);
+    assert.equal(await db.transaction((tx) => setDefaultAddress(tx, mine.id, target)), false);
+    assert.deepEqual([await saved(mine.id), await saved(other.id)], [[], [["Rua do Outro", true]]]);
+  });
+
+  test("moradas: um pedido com sessão guarda uma nova; sem sessão só a primeira, e os pedidos feitos não mudam", async () => {
+    await freeDays();
+    const { token, id, publicId } = await enter("+351919700021");
+    const place = (address: string, date: string) => send({ seenCustomerId: publicId, address, date }, undefined, token);
+    const first = await orderRow(await place("Rua Um", days[1]));
+    await place("rua um", days[1]);
+    await place("Rua Dois", days[1]);
+    assert.deepEqual(await saved(id), [["Rua Um", true], ["Rua Dois", false]]);
+    await db.transaction(async (tx) => removeAddress(tx, id, await idOf(id, "Rua Um")));
+    assert.equal((await db.select().from(t.orders).where(eq(t.orders.id, first.id)))[0].address, "Rua Um");
+
+    await send({ phone: "919700021", address: "Rua do Estranho", date: days[2] });
+    assert.deepEqual(await saved(id), [["Rua Dois", true]]);
+    const stranger = await orderRow(await send({ phone: "919700022", address: "Primeira", date: days[2] }));
+    assert.deepEqual(await saved(stranger.customerId!), [["Primeira", true]]);
+  });
+
+  test("moradas: juntar clientes não repete e apagar tira-as", async () => {
+    const [keep, remove] = [await newCustomer("+351919700031"), await newCustomer("+351919700032")];
+    for (const address of ["Casa", "Trabalho"]) await save(keep.id, address);
+    for (const address of ["Praia", "casa"]) await save(remove.id, address);
+    await db.transaction((tx) => mergeCustomers(tx, keep.id, remove.id));
+    assert.deepEqual([await saved(keep.id), await saved(remove.id)], [[["Casa", true], ["Trabalho", false], ["Praia", false]], []]);
+    assert.deepEqual(await db.transaction((tx) => eraseCustomer(tx, keep.id)), { ok: true });
+    assert.equal(await db.$count(t.customerAddresses, eq(t.customerAddresses.customerId, keep.id)), 0);
+  });
+
+  /* ---------- Pagamento ---------- */
+
+  test("pagamento: o método tem de existir e estar ativo, e só os créditos que chegam o dispensam", async () => {
+    await freeDays();
+    const methods = (await readPaymentMethods(db)).map(({ id, name }) => ({ id, name }));
+    const [method, other] = methods;
+    const count = await total();
+    const refusal = (balanceCents: number | null, list = methods) => ({ ok: false, reason: "pagamento", methods: list, balanceCents });
+    for (const methodId of [null, 999999]) assert.deepEqual(await send({ methodId }), refusal(null));
+    assert.deepEqual(await send({ methodId: null, useCredits: true }), refusal(null)); // sem sessão os créditos não contam
+    assert.deepEqual(await send({ methodId: "1" as never }), { ok: false, reason: "invalido" });
+    await db.update(t.paymentMethods).set({ active: false }).where(eq(t.paymentMethods.id, method.id));
+    try {
+      assert.deepEqual(await send({ methodId: method.id }), refusal(null, methods.slice(1)));
+    } finally {
+      await db.update(t.paymentMethods).set({ active: true }).where(eq(t.paymentMethods.id, method.id));
+    }
+
+    const { token, id, publicId } = await enter("+351919700041");
+    const pay = (methodId: number | null, date: string) => send({ seenCustomerId: publicId, useCredits: true, methodId, date }, undefined, token);
+    const grant = (amountCents: number) => db.transaction((tx) => addMovement(tx, { customerId: id, kind: "atribuicao", source: "troca", amountCents, paid: null, note: null, key: randomUUID(), userId: null }));
+    await grant(500);
+    assert.deepEqual(await pay(null, days[3]), refusal(500));
+    assert.equal(await total(), count);
+    const both = await pay(other.id, days[3]);
+    assert.deepEqual([(await orderRow(both)).paymentMethodId, (await orderRow(both)).useCredits, (await orderRow(both)).paymentStatus, (await orderRow(both)).creditCents], [other.id, true, "por_combinar", 0]);
+    assert.equal((await getPublicOrder(both.ok ? both.token : ""))!.methodName, other.name);
+    await grant(order.seenTotalCents);
+    assert.deepEqual([(await orderRow(await pay(null, days[3]))).paymentMethodId], [null]);
+  });
+
   /* Só a sobremesa do pedido de exemplo, com o total certo. */
   const dessertOnly = async () => {
     const shop = shopData(await readCatalog(db), null, (await readSettings(db)).poke);
@@ -629,18 +727,20 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     return { entries, seenTotalCents: resolveCart(entries, shop).totals.totalCents + fee };
   };
 
-  test("o menu limita o dia de entrega só a quem tem itens dele", async () => {
+  test("só se entrega nos dias do menu e, sem nenhum, na primeira semana com dias; os itens do menu só nos dele", async () => {
     try {
       await setMenu(today, days[12]);
       const outside = await send({ date: days[13] });
       assert.equal(!outside.ok && outside.reason, "dia");
       assert.deepEqual(!outside.ok && outside.reason === "dia" && outside.shop.menu, { startsOn: today, endsOn: days[12] });
-      assert.equal((await send({ date: days[13], ...await dessertOnly() })).ok, true);
+      assert.deepEqual(reasons([await send({ date: days[13], ...await dessertOnly() })]), ["dia"]);
       assert.equal((await send({ date: days[12] })).ok, true); // o último dia conta
 
       await setMenu(today, today); // sem antecedência possível, já não sobra nenhum dia
       assert.deepEqual(reasons(await Promise.all(days.slice(12, 15).map((date) => send({ date })))), ["dia", "dia", "dia"]);
-      assert.equal((await send({ date: days[14], ...await dessertOnly() })).ok, true);
+      const free = (await getDeliveryDays()).filter((d) => d.available).map((d) => d.date);
+      assert.equal((await send({ date: free[0], ...await dessertOnly() })).ok, true);
+      assert.deepEqual(reasons([await send({ date: addDays(free[0], 7), ...await dessertOnly() })]), ["dia"]);
     } finally {
       await allDays();
     }
@@ -651,9 +751,10 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
       for (const [from, to] of [[-9, -1], [1, 9]]) { // terminou ontem; abre amanhã
         await setMenu(addDays(today, from), addDays(today, to));
         assert.equal(await readActiveMenu(db, new Date()), null);
-        const refused = await send({ date: days[15] });
+        const [free] = (await getDeliveryDays()).filter((d) => d.available);
+        const refused = await send({ date: free.date });
         assert.equal(!refused.ok && refused.reason, "catalogo");
-        assert.equal((await send({ date: days[15], ...await dessertOnly() })).ok, true);
+        assert.equal((await send({ date: free.date, ...await dessertOnly() })).ok, true);
       }
     } finally {
       await allDays();

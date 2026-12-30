@@ -57,5 +57,9 @@ export async function getPaymentMethods() {
   "use cache";
   cacheTag(tags.loja);
   cacheLife("hours");
-  return db.select().from(t.paymentMethods).where(eq(t.paymentMethods.active, true)).orderBy(asc(t.paymentMethods.position), asc(t.paymentMethods.id));
+  return readPaymentMethods(db);
+}
+
+export async function readPaymentMethods(source: Db | Tx) {
+  return source.select().from(t.paymentMethods).where(eq(t.paymentMethods.active, true)).orderBy(asc(t.paymentMethods.position), asc(t.paymentMethods.id));
 }

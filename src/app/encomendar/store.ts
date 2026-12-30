@@ -49,7 +49,7 @@ export const cart = stored<CartLine[]>("buefit-carrinho-v3", (raw) => parseLines
 
 export const customer = stored("buefit-cliente-v1", (raw) => {
   const saved = record(raw);
-  return { name: text(saved.name, 80), phone: text(saved.phone, 20), address: text(saved.address, 200) };
+  return { name: text(saved.name, 80), phone: text(saved.phone, 20), address: text(saved.address, 500) };
 }, { name: "", phone: "", address: "" });
 
 export const lastOrder = stored<{ lines: CartLine[] } | null>("buefit-ultima-v1", (raw) => {
@@ -82,11 +82,12 @@ export function attemptKey(content: string): string {
 }
 export const clearAttempt = () => attempt.set(null);
 
-/* O que se está a preencher ao finalizar e não é da ficha: sobrevive a recarregar a página. */
+/* O que se está a preencher ao finalizar e não é da ficha: sobrevive a recarregar a página.
+   address: o id da morada guardada. method: o id do método ou "creditos". rest: o método para o que os créditos não pagam. */
 export const checkoutDraft = stored("buefit-finalizar-v1", (raw) => {
   const saved = record(raw);
-  return { date: text(saved.date, 10) || null, notes: text(saved.notes, 500) };
-}, { date: null as string | null, notes: "" });
+  return { date: text(saved.date, 10) || null, notes: text(saved.notes, 500), address: text(saved.address, 36), method: text(saved.method, 10), rest: text(saved.rest, 10) };
+}, { date: null as string | null, notes: "", address: "", method: "", rest: "" });
 
 /* O código à espera de ser escrito, para retomar depois de ir ao WhatsApp. Deixa de servir ao fim de 10 minutos. */
 export const CODE_LIFE = 10 * 6e4;

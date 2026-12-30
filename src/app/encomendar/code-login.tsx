@@ -17,12 +17,13 @@ const texts = {
 
 type Props = {
   whatsapp: string;
+  optional?: boolean; // ao finalizar, onde é um campo entre outros
   initial?: string; // o código que veio no link: usa-se logo
   onEntered: () => void; // código certo: a página já vem a caminho com o cliente
 };
 
 /* O código que a equipa enviou ao cliente, em /login e ao finalizar. Não tem <form>: vive dentro do de finalizar. */
-export function CodeLogin({ whatsapp, initial = "", onEntered }: Props) {
+export function CodeLogin({ whatsapp, optional, initial = "", onEntered }: Props) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ text: string; contact: boolean; until: number } | null>(null);
@@ -65,7 +66,7 @@ export function CodeLogin({ whatsapp, initial = "", onEntered }: Props) {
   return (
     <div ref={root} className={styles.login}>
       <div className={styles.codeField} onKeyDown={(e) => { if (isEnter(e)) enter(code); }}>
-        <Field label="Código de cliente" error={!!message} hint={message ?? "Está na mensagem que te enviámos. Também podes colar o link inteiro."}>
+        <Field label={optional ? "Código de cliente (opcional)" : "Código de cliente"} error={!!message} hint={message ?? (optional ? "Preenchemos o resto por ti." : "Está na mensagem que te enviámos. Também podes colar o link inteiro.")}>
           <Input autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={2000} value={code} onChange={(e) => { setCode(e.target.value); if (!wait) setFailure(null); }} />
         </Field>
       </div>

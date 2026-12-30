@@ -1,14 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Banner, Button, Card, Field, Input, Select, Text, Textarea, toast } from "uizg";
+import { Banner, Button, Card, Field, Input, Text, Textarea, toast } from "uizg";
 import { SaveBar, run, useDraft, useErrorFocus } from "../../components/save";
 import { saveCustomer, type CustomerForm as Fields, type SavedCustomer } from "../actions";
 import css from "../clientes.module.css";
 
-type Props = { id: number; version: string; saved: Fields; zones: { id: number; name: string }[]; oldPhones: string[]; sessions: number; hasCode: boolean };
+type Props = { id: number; version: string; saved: Fields; oldPhones: string[]; sessions: number; hasCode: boolean };
 
-export function CustomerForm({ id, version, saved, zones, oldPhones, sessions, hasCode }: Props) {
+export function CustomerForm({ id, version, saved, oldPhones, sessions, hasCode }: Props) {
   const draft = useDraft(saved, version);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -47,10 +47,6 @@ export function CustomerForm({ id, version, saved, zones, oldPhones, sessions, h
               actionsPosition="bottom" actions={<Button href={`/admin/clientes/${id}/juntar?com=${other.id}`}>Juntar os dois registos</Button>} />
           )}
           {oldPhones.length > 0 && <Text size="sm" tone="muted">Também reconhecido por {oldPhones.join(", ")}.</Text>}
-          <Field label="Morada" hint={errors.address} error={!!errors.address}><Input autoComplete="off" maxLength={500} {...field("address")} /></Field>
-          <Field label="Zona" hint={errors.zoneId} error={!!errors.zoneId}>
-            <Select options={[{ value: "", label: "Por indicar" }, ...zones.map((z) => ({ value: String(z.id), label: z.name }))]} {...field("zoneId")} />
-          </Field>
         </div>
       </Card>
       <Card title="Preços" description="Mudar o desconto não altera os pedidos já feitos.">

@@ -27,7 +27,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   if (other && other.id !== customer.id) {
     const zoneRows = await db.select({ id: zones.id, name: zones.name }).from(zones).orderBy(asc(zones.id));
     const side = (c: CustomerView): Side => ({
-      id: c.id, name: c.name ?? "", company: c.companyName ?? "", discountPercent: c.discountPercent, phones: [c.phone, ...c.oldPhones].map(formatPhone), address: c.address, zone: zoneRows.find((z) => z.id === c.zoneId)?.name ?? "", notes: c.notes, orders: c.history.length, balanceCents: c.balanceCents, hasCode: !!c.accessCodeAt,
+      id: c.id, name: c.name ?? "", company: c.companyName ?? "", discountPercent: c.discountPercent, phones: [c.phone, ...c.oldPhones].map(formatPhone), addresses: c.addresses.map((a) => [a.address, zoneRows.find((z) => z.id === a.zoneId)?.name].filter(Boolean).join(" · ")), notes: c.notes, orders: c.history.length, balanceCents: c.balanceCents, hasCode: !!c.accessCodeAt,
     });
     return (
       <div className={css.page}>

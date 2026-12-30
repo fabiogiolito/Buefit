@@ -3,6 +3,7 @@
 import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { db, type Tx } from "@/db";
+import { MAX_ADDRESSES, removeAddress, saveAddress, setDefaultAddress, type AddressEdit } from "@/db/addresses";
 import { addMovement, type NewMovement } from "@/db/credits";
 import { readSettings } from "@/db/catalog";
 import { endSessions, setCustomerCode } from "@/db/customer-login";
@@ -20,6 +21,7 @@ import { requireUser } from "@/server/auth";
 import { publish } from "@/server/cache";
 import { saveSettingsIfUnchanged } from "@/server/settings";
 
+const ADDRESS_GONE = "Esta morada já não existe. Recarrega a página.";
 const GONE = "Este cliente já não existe. Recarrega a página.";
 
 /* Texto opcional: vazio grava-se como null. */
@@ -29,17 +31,22 @@ function optional(value: unknown, field: string, max: number): string | null {
   return text || null;
 }
 
-export type CustomerForm = { name: string; phone: string; address: string; zoneId: string; notes: string; companyName: string; discountPercent: string };
+export type CustomerForm = { name: string; phone: string; notes: string; companyName: string; discountPercent: string };
+export type AddressForm = { address: string; zoneId: string };
 /* `other`: o telemóvel já é deste cliente. Nada foi gravado, e o ecrã propõe juntar os dois. */
 export type SavedCustomer = { other: { id: number; name: string | null } | null };
 
 async function readCustomer(input: CustomerForm): Promise<CustomerEdit> {
   const phone = normalizePhone(String(input?.phone ?? "").slice(0, 40));
   if (!phone) throw new ActionError("Número inválido.", { phone: "Número inválido. Fora de Portugal, começa pelo indicativo." });
-  const zoneId = input.zoneId ? readInt(Number(input.zoneId), "zoneId", "Escolhe uma zona da lista.", 1, 2 ** 31 - 1) : null;
-  if (zoneId && !(await db.$count(zones, eq(zones.id, zoneId)))) throw new ActionError("Escolhe uma zona da lista.", { zoneId: "Escolhe uma zona da lista." });
   const discountPercent = readInt(Number(input.discountPercent || 0), "discountPercent", "Escreve um número inteiro de 0 a 100.", 0, 100);
-  return { name: optional(input.name, "name", 120), companyName: optional(input.companyName, "companyName", 120), discountPercent, phone, address: optional(input.address, "address", 500), zoneId, notes: optional(input.notes, "notes", 10_000) };
+  return { name: optional(input.name, "name", 120), companyName: optional(input.companyName, "companyName", 120), discountPercent, phone, notes: optional(input.notes, "notes", 10_000) };
+}
+
+async function readAddress(input: AddressForm): Promise<AddressEdit> {
+  const zoneId = input?.zoneId ? readInt(Number(input.zoneId), "zoneId", "Escolhe uma zona da lista.", 1, 2 ** 31 - 1) : null;
+  if (zoneId && !(await db.$count(zones, eq(zones.id, zoneId)))) throw new ActionError("Escolhe uma zona da lista.", { zoneId: "Escolhe uma zona da lista." });
+  return { address: optional(input?.address, "address", 500) ?? "", zoneId };
 }
 
 export async function saveCustomer(id: number, version: string, input: CustomerForm): Promise<Result<SavedCustomer>> {
@@ -53,6 +60,35 @@ export async function saveCustomer(id: number, version: string, input: CustomerF
     }
     refresh();
     return { other: null };
+  });
+}
+
+/* ---------- Moradas ---------- */
+
+/* `addressId` null cria uma nova. */
+export async function saveCustomerAddress(id: number, addressId: string | null, input: AddressForm): Promise<Result> {
+  await requireUser();
+  return attempt(async () => {
+    const edit = await readAddress(input);
+    if (!edit.address) throw new ActionError("Escreve a morada.", { address: "Escreve a morada." });
+    if (!edit.zoneId) throw new ActionError("Escolhe a zona.", { zoneId: "Escolhe a zona." });
+    const result = await db.transaction((tx) => saveAddress(tx, readId(id), addressId === null ? null : String(addressId), edit));
+    if (!result.ok) {
+      if (result.reason === "repetida") throw new ActionError("Esta morada já está na lista.", { address: "Esta morada já está na lista." });
+      throw new ActionError(result.reason === "limite" ? `Cada cliente pode ter até ${MAX_ADDRESSES} moradas. Remove uma primeiro.` : ADDRESS_GONE);
+    }
+    refresh();
+    return undefined;
+  });
+}
+
+export async function changeCustomerAddress(id: number, addressId: string, change: "padrao" | "remover"): Promise<Result> {
+  await requireUser();
+  return attempt(async () => {
+    const work = change === "remover" ? removeAddress : setDefaultAddress;
+    if (!(await db.transaction((tx) => work(tx, readId(id), String(addressId))))) throw new ActionError(ADDRESS_GONE);
+    refresh();
+    return undefined;
   });
 }
 
@@ -70,10 +106,10 @@ async function newEntryLink(tx: Tx, customerId: number, had: boolean): Promise<E
 }
 
 /* Um cliente novo nasce logo com link. Se o número já tiver ficha, `entry` é null e nada muda. */
-export async function addCustomer(input: CustomerForm): Promise<Result<{ id: number; entry: EntryLink | null }>> {
+export async function addCustomer(input: CustomerForm & AddressForm): Promise<Result<{ id: number; entry: EntryLink | null }>> {
   await requireUser();
   return attempt(async () => {
-    const fields = await readCustomer(input);
+    const fields = { ...await readCustomer(input), ...await readAddress(input) };
     const data = await db.transaction(async (tx) => {
       const { id, created } = await createCustomer(tx, fields);
       return { id, entry: created ? await newEntryLink(tx, id, false) : null };
@@ -158,7 +194,7 @@ export async function grantCredits(contact: { phone: string; name: string }, inp
     const name = optional(contact.name, "name", 120);
     const movement = await readMovement("atribuicao", input);
     const customer = await db.transaction(async (tx) => {
-      const found = await findOrCreateCustomer(tx, phone, { name, zoneId: null, address: "" });
+      const found = await findOrCreateCustomer(tx, phone, name);
       await writeMovement(tx, { ...movement, customerId: found.id, userId: user.id });
       return found;
     });

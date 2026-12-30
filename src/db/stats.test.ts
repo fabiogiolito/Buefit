@@ -6,6 +6,7 @@ import { eq, sql } from "drizzle-orm";
 import type { OrderStatus, PaymentStatus } from "../lib/orders.ts";
 import type { Tx } from "./index.ts";
 import { isLocalDatabase } from "./local.ts";
+import { listAddresses } from "./addresses.ts";
 import * as t from "./schema.ts";
 
 const options = { skip: !isLocalDatabase() && "sem base de dados local" };
@@ -44,8 +45,9 @@ async function fixture(tx: Tx) {
   const [b1, p5] = ["B1", "P5"].map((code) => ingredients.find((i) => i.legacyCode === code)!);
   const [salmon] = await tx.select().from(t.pokeOptions).where(eq(t.pokeOptions.legacyCode, "K1"));
   const [ana, bruno] = await tx.insert(t.customers).values([
-    { phone: "+351900000901", name: "Ana Sigilosa", lastAddress: "Rua Reservada 1", notes: "Nota interna da Ana" }, { phone: "+351900000902", name: "Bruno Ávila" },
+    { phone: "+351900000901", name: "Ana Sigilosa", notes: "Nota interna da Ana" }, { phone: "+351900000902", name: "Bruno Ávila" },
   ]).returning();
+  await tx.insert(t.customerAddresses).values({ customerId: ana.id, address: "Rua Reservada 1", isDefault: true });
 
   const add = async (customer: typeof ana, deliveryDate: string, zone: string, status: OrderStatus, paymentStatus: PaymentStatus, paymentMethodId: number | null, items: Item[], fee: number, discount = 0) => {
     const { id: zoneId, name: zoneName } = zones.find((z) => z.name === zone)!;
@@ -245,8 +247,8 @@ test("clientes: por zona e com créditos, nas contagens, na lista e nas páginas
   const { ana, bruno, mbway } = await fixture(tx);
   const zones = await tx.select().from(t.zones);
   const zone = (name: string) => zones.find((z) => z.name === name)!.id;
-  await tx.update(t.customers).set({ lastZoneId: zone("Lisboa") }).where(eq(t.customers.id, ana.id));
-  await tx.update(t.customers).set({ lastZoneId: zone("Sintra") }).where(eq(t.customers.id, bruno.id));
+  await tx.update(t.customerAddresses).set({ zoneId: zone("Lisboa") }).where(eq(t.customerAddresses.customerId, ana.id));
+  await tx.insert(t.customerAddresses).values({ customerId: bruno.id, address: "Rua B", zoneId: zone("Sintra"), isDefault: true });
   await tx.insert(t.creditMovements).values({ customerId: ana.id, amountCents: 500, kind: "atribuicao", source: "pago_antes", paymentMethodId: mbway.id, receivedOn: "2026-10-03", key: crypto.randomUUID() });
   const late = "2026-12-01";
   const found = async (patch: object) => { const { counts, customers } = await list(tx, patch, late); return [counts.all, counts.inactive, customers.map((c) => c.id)]; };
@@ -256,7 +258,8 @@ test("clientes: por zona e com créditos, nas contagens, na lista e nas páginas
   assert.deepEqual(await found({ credits: true, only: "inativos", zoneId: zone("Lisboa"), search: "ana" }), [1, 1, [ana.id]]);
   assert.deepEqual(await found({ credits: true, zoneId: zone("Sintra") }), [0, 0, []]);
 
-  await tx.insert(t.customers).values(Array.from({ length: 51 }, (_, i) => ({ phone: `+3519000010${String(i).padStart(2, "0")}`, lastZoneId: zone("Sintra") })));
+  const many = await tx.insert(t.customers).values(Array.from({ length: 51 }, (_, i) => ({ phone: `+3519000010${String(i).padStart(2, "0")}` }))).returning();
+  await tx.insert(t.customerAddresses).values(many.map((c) => ({ customerId: c.id, address: "Rua C", zoneId: zone("Sintra"), isDefault: true })));
   const second = await list(tx, { zoneId: zone("Sintra"), page: 2 });
   assert.deepEqual([second.counts.all, second.customers.length], [52, 2]);
 }));
@@ -286,12 +289,12 @@ test("juntar: pedidos movidos, somas iguais e o telemóvel antigo vai para o reg
   const { customers } = await list(tx);
   assert.deepEqual(customers.map((c) => [c.id, c.orders, c.totalCents]), [[bruno.id, 4, 13740]]);
   const [kept] = await tx.select().from(t.customers).where(eq(t.customers.id, bruno.id));
-  assert.deepEqual([kept.name, kept.lastAddress, kept.notes], ["Bruno Ávila", "Rua Reservada 1", "Nota interna da Ana"]);
+  assert.deepEqual([kept.name, (await listAddresses(tx, bruno.id)).map((a) => a.address).join(), kept.notes], ["Bruno Ávila", "Rua Reservada 1", "Nota interna da Ana"]);
   assert.deepEqual(await getCustomer(tx, ana.id, today, 45), { mergedInto: bruno.id });
   assert.deepEqual((await list(tx, { search: "900000901" })).customers.map((c) => c.id), [bruno.id]);
 
   // Sem cadeias: o telemóvel de um registo já junto a este também segue para o final.
-  for (const phone of [ana.phone, old.phone]) assert.equal((await findOrCreateCustomer(tx, phone, { name: "Outra vez", zoneId: 1, address: "" })).id, bruno.id);
+  for (const phone of [ana.phone, old.phone]) assert.equal((await findOrCreateCustomer(tx, phone, "Outra vez")).id, bruno.id);
   assert.equal(await tx.$count(t.customers), 3);
 
   // Um pedido editado para o telemóvel antigo também fica no registo final.
@@ -312,7 +315,7 @@ test("editar: telemóvel de outro propõe juntar, o antigo do próprio troca, e 
 
   await mergeCustomers(tx, ana.id, bruno.id);
   assert.deepEqual(await updateCustomer(tx, ana.id, await version(), { ...edit, phone: bruno.phone }), { ok: true });
-  assert.equal((await findOrCreateCustomer(tx, ana.phone, { name: null, zoneId: 1, address: "" })).id, ana.id);
+  assert.equal((await findOrCreateCustomer(tx, ana.phone, null)).id, ana.id);
 }));
 
 test("apagar: bloqueia com entregas por fazer, não deixa dados em nenhuma tabela e a receita não muda", options, inTransaction(async (tx) => {

@@ -203,15 +203,9 @@ li.faded { background: var(--color-bg); }
 /* ---------- Finalizar e página do pedido ---------- */
 .checkout { max-width: 1040px; margin: 0 auto; padding: var(--space-4) clamp(var(--space-4), 4vw, var(--space-12)) var(--space-12); }
 .checkout h1 { font-size: 30px; margin: var(--space-2) 0 var(--space-6); }
-.columns { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--space-8); align-items: start; }
-.form { display: grid; gap: var(--space-6); }
 .box { display: grid; gap: var(--space-4); padding: var(--space-4); background: var(--color-raised); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
 .box h2 { font-size: 20px; margin: 0; }
-.day { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-2); min-width: 0; }
-.day legend { font-weight: 700; padding: 0; margin-bottom: var(--space-2); }
-.day p { margin: 0; }
 .error { color: var(--color-danger); font-size: var(--font-size-sm); }
-.submit { display: grid; gap: var(--space-3); }
 .login { display: grid; justify-items: start; gap: var(--space-3); }
 .login > :global(.field), .codeField { width: 100%; }
 .confirmed p { margin: 0; border-radius: var(--radius); }
@@ -227,11 +221,6 @@ li.faded { background: var(--color-bg); }
 .facts dt { color: var(--color-text-muted); }
 .facts dd { margin: 0; font-weight: 600; }
 .skeleton { height: 420px; border-radius: var(--radius-lg); background: var(--color-surface); }
-@media (max-width: 900px) {
-  .columns { grid-template-columns: minmax(0, 1fr); }
-  /* O total acompanha sempre o botão */
-  .submit { position: sticky; bottom: 0; z-index: 2; margin-inline: calc(var(--space-4) * -1); padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom)); background: var(--color-raised); border-top: 1px solid var(--color-border); }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .pane, .bowlFood i, .dots .done, .fixedNudge, .unlocked ~ .totals .discount, .marmita :global(.food-rise), .marmita :global(.hint.on .hint-shape) { animation: none; }

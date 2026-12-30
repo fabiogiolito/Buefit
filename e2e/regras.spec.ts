@@ -31,7 +31,7 @@ test("6. um dia cheio fecha na loja", async ({ page, browser }) => {
 
   await late.getByRole("button", { name: "Confirmar pedido" }).click();
   await expect(late.getByText("Esse dia acabou de ficar cheio. Escolhe outro.").first()).toBeVisible();
-  await expect(late.locator(`[data-date="${day.replace(/-0/g, "-")}"]`)).toBeDisabled();
+  await expect(late.locator(`[data-date="${day}"]`)).toHaveCount(0);
   await openDays(late).first().click();
   expect((await confirmOrder(late)).deliveryDate > day).toBe(true);
   await late.context().close();
@@ -73,7 +73,6 @@ test("8. o desconto do cliente entra ao usar o código, já a finalizar", async 
   const before = cents(await totals(page).locator("div").last().innerText());
   const [{ fee }] = await query<{ fee: number }>("select fee_cents as fee from zones where name = $1", [(await zoneField(page).locator("option:checked").innerText()).split(" — ")[0]]);
 
-  await page.getByRole("button", { name: "Tens um código de cliente?" }).click();
   await page.getByLabel("Código de cliente").fill(code);
   await page.getByRole("button", { name: "Usar código" }).click();
   const after = fee + (before - fee) - Math.round((before - fee) * 0.1);
@@ -87,7 +86,6 @@ test("9. três códigos errados bloqueiam, mas dá para encomendar sem entrar", 
   await newIp(page);
   await addDessert(page);
   await page.goto("/encomendar/finalizar");
-  await page.getByRole("button", { name: "Tens um código de cliente?" }).click();
   for (let i = 0; i < 3; i++) {
     await page.getByLabel("Código de cliente").fill(randomCustomerCode());
     await page.getByRole("button", { name: "Usar código" }).click();
