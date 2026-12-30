@@ -5,7 +5,7 @@ import { and, eq, gte, lte, sql } from "drizzle-orm";
 import { db, type Tx } from "../src/db/index.ts";
 import * as t from "../src/db/schema.ts";
 import { defaultSettings } from "../src/db/settings.ts";
-import { addWeeks } from "../src/lib/dates.ts";
+import { addDays, addWeeks, lisbonInstant } from "../src/lib/dates.ts";
 import { menuLabel, weekPeriod } from "../src/lib/menu.ts";
 import { evaluate, parsePrices, parseWeeks, readLegacy } from "./legacy.ts";
 
@@ -111,11 +111,11 @@ await db.transaction(async (tx) => {
   for (const [i, block] of weeks.entries()) {
     const { year, week } = addWeeks(FIRST_WEEK.year, FIRST_WEEK.week, i);
     await once(tx, `semana:${year}-${week}`, async () => {
-      const period = weekPeriod({ year, week });
+      const period = weekPeriod({ year, week }); // aceita encomendas desde a quinta-feira anterior, às 18:00
       const [other] = await tx.select().from(t.weeklyMenus)
         .where(and(eq(t.weeklyMenus.status, "publicado"), lte(t.weeklyMenus.startsOn, period.endsOn), gte(t.weeklyMenus.endsOn, period.startsOn))).limit(1);
       const [menu] = await tx.insert(t.weeklyMenus)
-        .values({ year, week, ...period, legacyKey: block.key, ...(other ? { status: "rascunho" } : { status: "publicado", publishedAt: new Date(period.startsOn) }) })
+        .values({ year, week, ...period, legacyKey: block.key, ordersFrom: lisbonInstant(addDays(period.startsOn, -4), "18:00"), ...(other ? { status: "rascunho" } : { status: "publicado", publishedAt: new Date(period.startsOn) }) })
         .onConflictDoNothing().returning();
       if (!menu) return console.warn(`Semana ${year}-${week}: já existe um menu feito no admin, não foi importada.`);
       if (other) console.warn(`Semana ${year}-${week}: tem dias em comum com o menu "${menuLabel(other)}", ficou em rascunho.`);

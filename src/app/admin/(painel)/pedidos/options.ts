@@ -3,8 +3,7 @@ import { asc, desc, eq, or } from "drizzle-orm";
 import { db } from "@/db";
 import { readCatalog, readSettings } from "@/db/catalog";
 import { weeklyMenus, zones } from "@/db/schema";
-import { lisbonNow } from "@/lib/dates";
-import { menuState } from "@/lib/menu";
+import { activeMenu } from "@/lib/menu";
 import { menuItems } from "./actions";
 
 /* O que o formulário precisa do catálogo, só com os campos que mostra. A zona de um pedido antigo
@@ -18,8 +17,7 @@ export async function formOptions(currentZoneId: number | null = null) {
     db.select().from(weeklyMenus)
       .where(eq(weeklyMenus.status, "publicado")).orderBy(desc(weeklyMenus.year), desc(weeklyMenus.week)),
   ]);
-  const today = lisbonNow().date;
-  const live = menus.find((m) => menuState(m, today) === "no-site");
+  const live = activeMenu(menus, new Date());
   const firstMenu = live ?? menus[0]; // o que abre na gaveta
   const option = (o: { id: number; name: string; extraCents: number }) => ({ id: o.id, name: o.name, extraCents: o.extraCents });
   return {

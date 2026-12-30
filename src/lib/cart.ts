@@ -1,6 +1,8 @@
 /* Carrinho: puro, igual no browser (o que se mostra) e no servidor (o que se grava).
    Uma linha guarda só referências ao catálogo; nome, preço e componentes resolvem-se sempre
    contra o catálogo atual. É isso que garante que o total mostrado é o total gravado. */
+import { datesText, formatDate } from "./dates.ts";
+import type { DeliveryDay } from "./delivery.ts";
 import { inPeriod, type Period } from "./menu.ts";
 import { groupKey, orderTotals, pokePrice, unitPrice, type CategoryKind, type PriceGroup } from "./pricing.ts";
 
@@ -34,7 +36,7 @@ export type ShopData = {
   ingredientCategories: { id: number; name: string; groups: { id: number; name: string }[]; ingredients: ShopIngredient[] }[];
   poke: { types: ShopPokeOption[]; bases: ShopPokeOption[]; ingredients: ShopPokeOption[]; includedIngredients: number; extraIngredientCents: number };
   priceGroups: PriceGroup[];
-  menu: Period | null; // intervalo do menu ativo
+  menu: Period | null; // dias de entrega do menu que está no site
 };
 
 export type ShopZone = { id: number; name: string; feeCents: number };
@@ -228,9 +230,21 @@ export function resolveCart<T extends CartEntry>(entries: T[], shop: ShopData) {
 /* Marmitas, sopas e sumos do menu da semana. */
 export const isWeekly = (ref: CartRef) => "itemId" in ref;
 
-/* Dias que se podem escolher. Com algum item do menu da semana, só os que caem no intervalo desse menu. */
+/* Dias que se podem escolher. Com algum item do menu da semana, só os que são dias de entrega desse menu. */
 export const openDays = <D extends { date: string; available: boolean }>(days: D[], weekly: boolean, menu: Period | null): D[] =>
   days.filter((d) => d.available && (!weekly || (menu !== null && inPeriod(d.date, menu))));
+
+/* Os dias em que o menu ainda se entrega, dos que a loja mostra. Um dia cheio conta; um sem entregas tem capacidade 0. */
+export const menuDays = (days: DeliveryDay[], menu: Period | null): string[] =>
+  days.filter((d) => menu !== null && d.capacity > 0 && inPeriod(d.date, menu)).map((d) => d.date);
+
+/* 'Entregas de segunda, 4 a sexta, 8 de janeiro' antes da primeira entrega; depois, 'Entregas até sexta-feira, 8 de janeiro'.
+   `days` começa sempre em hoje. */
+export function menuDaysText(days: DeliveryDay[], menu: Period | null): string | null {
+  const dates = menuDays(days, menu);
+  if (!dates.length) return null;
+  return `Entregas ${dates[0] > days[0].date ? datesText(dates) : `até ${formatDate(dates.at(-1)!)}`}`;
+}
 
 /* Zona guardada no browser: o id, ou o nome (como o site antigo guardava). */
 export const findZone = (saved: string, zones: ShopZone[]) => zones.find((z) => String(z.id) === saved || z.name === saved) ?? null;

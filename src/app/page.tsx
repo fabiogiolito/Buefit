@@ -248,7 +248,7 @@ export default async function Page() {
   );
 }
 
-/* O menu depende do dia, por isso é a única parte da página que se faz em cada visita. */
+/* O menu depende da hora, por isso é a única parte da página que se faz em cada visita. */
 async function WeekMenu({ categories, texts }: { categories: Catalog["categories"]; texts: { menuCta: string; heroCta: string; menuEmptyText: string } }) {
   const menu = await getActiveMenu();
   const dishes = categories

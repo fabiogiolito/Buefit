@@ -2,7 +2,6 @@
 
 import { Banner, Button, Text } from "uizg";
 import type { ShopData, CartRef } from "@/lib/cart";
-import { formatDate } from "@/lib/dates";
 import { formatEuro } from "@/lib/format";
 import { groupKey, unitPrice } from "@/lib/pricing";
 import { DietNote, fadedClass } from "./diet-filter";
@@ -55,8 +54,8 @@ export function SimpleSection({ category, shop, active, add, closed }: PanelProp
   );
 }
 
-/* closed: já não há nenhum dia de entrega dentro do intervalo deste menu. */
-export function WeekPanel({ shop, active, add, lead, emptyText, closed, onBuild }: PanelProps & { lead: string; emptyText: string; closed: boolean; onBuild: (() => void) | null }) {
+/* closed: já não há nenhum dia de entrega para este menu. */
+export function WeekPanel({ shop, active, add, lead, emptyText, closed, deliveries, onBuild }: PanelProps & { lead: string; emptyText: string; closed: boolean; deliveries: string | null; onBuild: (() => void) | null }) {
   const week = shop.categories.find((c) => c.kind === "semanal");
   const sizes = sizesOf(shop, week);
   return (
@@ -66,10 +65,10 @@ export function WeekPanel({ shop, active, add, lead, emptyText, closed, onBuild 
           <h2 className="visually-hidden">{week.name}</h2>
           <div className={styles.weekHead}>
             <p className={styles.lead}>{lead}</p>
-            {shop.menu && !closed && <Text>Este menu entrega-se até <b>{formatDate(shop.menu.endsOn)}</b>.</Text>}
+            {deliveries && !closed && <Text weight="medium">{deliveries}</Text>}
             <Text size="sm" tone="muted">{sizes.map((s, i) => <span key={s.id}>{i > 0 && " · "}<b>{s.code}</b> {weight(s)}: {formatEuro(s.priceCents)}</span>)}</Text>
           </div>
-          {closed && <MenuClosed endsOn={shop.menu?.endsOn} />}
+          {closed && <MenuClosed />}
           <ol className={styles.week}>
             {week.items.map((item, i) => (
               <li key={item.id} className={fadedClass(item.violates, active)}>
@@ -99,10 +98,10 @@ export function WeekPanel({ shop, active, add, lead, emptyText, closed, onBuild 
 }
 
 /* O mesmo aviso no separador do menu, no carrinho e ao finalizar. */
-export function MenuClosed({ endsOn, actions }: { endsOn?: string; actions?: React.ReactNode }) {
+export function MenuClosed({ actions }: { actions?: React.ReactNode }) {
   return (
     <Banner color="warning" title="Já não há dias de entrega para o menu da semana" actionsPosition="bottom" actions={actions}
-      description={`${endsOn ? `Este menu só se entrega até ${formatDate(endsOn)}, e já não há dias livres até lá. ` : ""}O resto da loja continua disponível.`} />
+      description="Os dias que faltam estão cheios ou já não dão tempo. O resto da loja continua disponível." />
   );
 }
 

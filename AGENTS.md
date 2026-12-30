@@ -54,7 +54,8 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 ## Base de dados
 
 - Dinheiro em cêntimos inteiros (`…Cents`). Datas de calendário são texto `AAAA-MM-DD`; instantes são `Date`.
-- Um menu da semana tem `startsOn` e `endsOn` (incluídos): são os dias em que está no site e os únicos em que os seus itens se entregam (`openDays()`, em `src/lib/cart.ts`). O ativo é o publicado que contém o dia de hoje em Lisboa, nunca o mais recente. A restrição `weekly_menus_no_overlap`, escrita à mão na migração, impede dois publicados com dias em comum. No admin, um dia fora do intervalo só avisa.
+- Um menu da semana tem `startsOn` e `endsOn` (incluídos), que são só os dias de entrega (`openDays()`, em `src/lib/cart.ts`), e `ordersFrom`, o instante em que começa a aceitar encomendas. No site está um de cada vez, escolhido por `activeMenu()` (`src/lib/menu.ts`): dos publicados que já aceitam encomendas e ainda não acabaram, o que tem as entregas mais tarde. Nunca perguntar de outra forma qual é o menu ativo. A restrição `weekly_menus_no_overlap`, escrita à mão na migração, impede dois publicados com dias em comum. No admin, um dia fora do intervalo só avisa.
+- `ordersFrom` vem preenchido com o fim do prazo da última entrega antes de `startsOn` (`previousCutoff()`, em `src/lib/delivery.ts`) e acompanha `startsOn` enquanto `ordersFromEdited` for `false`. Mudar as regras ou os dias especiais não mexe nos menus já gravados: `/admin/menu` avisa se ficar um período sem encomendas (`orderGaps()`).
 - Mudar o esquema: editar `schema.ts`, `npm run db:generate -- --name o_que_muda`, `npm run db:migrate`. Nunca editar uma migração já entregue. O esquema cobre a proposta toda, por isso confirmar primeiro que é mesmo preciso.
 - Itens usados arquivam-se: `active = false` esconde, `archivedAt` arquiva (e implica `active = false`). O Postgres recusa apagar o que já está num pedido, por isso editar um menu ou uma lista é atualizar as linhas, não apagar e voltar a inserir.
 - `violates` são as dietas que o item não respeita: `[]` respeita todas, `null` está por classificar. Pokes, sobremesas e menus importados estão a `null`: a loja tem de o dizer e nunca os mostrar como seguros.
@@ -68,20 +69,16 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 - `order_items` e `order_item_components` copiam textos e preços do momento; os ids são só para estatísticas.
 - Mudar o estado de um pedido grava também uma linha em `order_status_history`, na mesma transação. `paymentStatus = 'pago'` exige `paidAt`.
 - Criar um pedido: numa transação, `lockDeliveryDate(tx, data)`, depois `getDeliveryDays(tx)`, recalcular os preços com `src/lib/pricing.ts` e gravar.
-<<<<<<< HEAD
-- `src/lib/cart.ts` transforma referências e catálogo em linhas com preço, igual no browser e no servidor. `readCatalog(tx)`, `readActiveMenu(tx, hoje)`, `readSettings(tx)` e `readZones(tx)` leem sem cache, dentro da transação.
-=======
 - `src/lib/delivery.ts` é o único sítio que decide se um dia tem entregas. Quem muda regras ou dias especiais passa por `changeAvailability()` (agenda), que chama `lockAvailability(tx)` e devolve os pedidos que ficariam num dia fechado.
 - `routePosition` e o lembrete são do dia: mudar a data de um pedido limpa-os. Gravam-se sem mexer em `updatedAt`, para não dar conflito a quem tem o pedido aberto.
-- `src/lib/cart.ts` transforma referências e catálogo em linhas com preço, igual no browser e no servidor. `readCatalog(tx)`, `readActiveMenu(tx)`, `readSettings(tx)` e `readZones(tx)` leem sem cache, dentro da transação.
->>>>>>> admin
+- `src/lib/cart.ts` transforma referências e catálogo em linhas com preço, igual no browser e no servidor. `readCatalog(tx)`, `readActiveMenu(tx, agora)`, `readSettings(tx)` e `readZones(tx)` leem sem cache, dentro da transação.
 - Os testes de `src/server/orders.test.ts` criam e limpam `<base de dados>_test`, e só correm com o Postgres local.
 - `legacyCode` e `weekly_menus.legacyKey` guardam os códigos do site antigo, para ler links `pedido.html?c=…`. A chave antiga repete-se entre semanas.
 
 ## Ler e publicar
 
-- Loja: `getCatalog()`, `getActiveMenu()` (o que está no site hoje), `getSettings()`, `getZones()`, `getPaymentMethods()`, `getGallery()`. Têm `"use cache"`, uma tag e só trazem o que está ativo.
-- `getActiveMenu()` lê a data em cada visita e usa-a na chave da cache, para o menu trocar à meia-noite de Lisboa: chamar sempre dentro de `<Suspense>`.
+- Loja: `getCatalog()`, `getActiveMenu()` (o que está no site agora), `getSettings()`, `getZones()`, `getPaymentMethods()`, `getGallery()`. Têm `"use cache"`, uma tag e só trazem o que está ativo.
+- `getActiveMenu()` guarda em cache as datas e os pratos dos menus, mas escolhe o ativo em cada visita, com a hora real, para trocar no minuto certo: chamar sempre dentro de `<Suspense>`.
 - Admin: ler diretamente com `db`, sem cache, depois de `requireUser()`.
 - Quem grava chama `publish(área)` de `src/server/cache.ts` no fim da server action, com `catalogo`, `menu`, `loja` ou `site`. O site muda no pedido seguinte. `saveSettings()` já o faz.
 - Nos formulários do admin, gravar definições com `saveSettingsIfUnchanged()`: recusa se outra pessoa gravou entretanto. Menus e tabelas de preços têm a mesma proteção.

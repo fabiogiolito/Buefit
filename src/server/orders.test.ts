@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import test, { after, before, describe } from "node:test";
 import { eq, sql } from "drizzle-orm";
-import { addDays, lisbonNow } from "@/lib/dates";
+import { addDays, lisbonInstant, lisbonNow } from "@/lib/dates";
 import { euroInput } from "@/lib/format";
 import { resolveCart, shopData, type CartEntry } from "@/lib/cart";
 import type { OrderInput, OrderResult } from "./orders";
@@ -33,7 +33,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     createOrder({ ...order, date: days[0], key: randomUUID(), phone: String(phones++), ...changes }, ip);
   const today = lisbonNow().date;
   let menuId: number;
-  const setMenu = (startsOn: string, endsOn: string) => db.update(t.weeklyMenus).set({ startsOn, endsOn }).where(eq(t.weeklyMenus.id, menuId));
+  const setMenu = (startsOn: string, endsOn: string) => db.update(t.weeklyMenus).set({ startsOn, endsOn, ordersFrom: lisbonInstant(startsOn, "00:00") }).where(eq(t.weeklyMenus.id, menuId));
   const allDays = () => setMenu(addDays(today, -1), addDays(today, 60));
   const reasons = (results: OrderResult[]) => results.map((r) => (r.ok ? "ok" : r.reason)).sort();
   const total = async () => db.$count(t.orders);
@@ -51,7 +51,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     await allDays();
     await db.update(t.weeklyMenus).set({ status: "publicado" }).where(eq(t.weeklyMenus.id, menuId));
 
-    const shop = shopData(await readCatalog(db), await readActiveMenu(db, today), (await readSettings(db)).poke);
+    const shop = shopData(await readCatalog(db), await readActiveMenu(db, new Date()), (await readSettings(db)).poke);
     const [zone] = await readZones(db);
     const [size] = shop.sizes;
     const [week, dessert] = [shop.categories.find((c) => c.kind === "semanal")!, shop.categories.find((c) => c.kind === "simples" && !c.weekly)!];
@@ -198,11 +198,11 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     }
   });
 
-  test("sem menu para hoje recusam-se os itens dele e o resto vende-se", async () => {
+  test("sem menu no site recusam-se os itens dele e o resto vende-se", async () => {
     try {
-      for (const [from, to] of [[-9, -1], [1, 9]]) { // terminou ontem; entra amanhã
+      for (const [from, to] of [[-9, -1], [1, 9]]) { // terminou ontem; abre amanhã
         await setMenu(addDays(today, from), addDays(today, to));
-        assert.equal(await readActiveMenu(db, today), null);
+        assert.equal(await readActiveMenu(db, new Date()), null);
         const refused = await send({ date: days[15] });
         assert.equal(!refused.ok && refused.reason, "catalogo");
         assert.equal((await send({ date: days[15], ...await dessertOnly() })).ok, true);
@@ -212,16 +212,40 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     }
   });
 
+  test("na hora marcada, sem ninguém gravar nada, o servidor passa a recusar o menu anterior e a aceitar o seguinte", async () => {
+    const [next] = await db.select().from(t.weeklyMenus).where(eq(t.weeklyMenus.status, "rascunho")).limit(1);
+    const [dish] = await db.select().from(t.weeklyMenuItems).where(eq(t.weeklyMenuItems.menuId, next.id)).limit(1);
+    try {
+      await setMenu(addDays(today, -1), days[16]);
+      const opens = new Date(Date.now() + 1500);
+      await db.update(t.weeklyMenus).set({ startsOn: days[17], endsOn: addDays(days[17], 6), ordersFrom: opens, status: "publicado" }).where(eq(t.weeklyMenus.id, next.id));
+      const entries = order.entries.map((e) => (e.ref.kind === "semanal" ? { ...e, ref: { ...e.ref, itemId: dish.id } } : e));
+      assert.deepEqual(reasons([await send({ date: days[16] }), await send({ date: days[17], entries })]), ["catalogo", "ok"]);
+
+      await new Promise((done) => setTimeout(done, opens.getTime() - Date.now() + 50));
+      const old = await send({ date: days[16] });
+      assert.equal(!old.ok && old.reason === "catalogo" && old.shop.menu?.startsOn, days[17]);
+      assert.equal((await send({ date: days[17], entries })).ok, true);
+      const early = await send({ date: days[16], entries }); // já se encomenda, mas não para antes do primeiro dia
+      assert.equal(!early.ok && early.reason, "dia");
+    } finally {
+      await db.update(t.weeklyMenus).set({ status: "rascunho" }).where(eq(t.weeklyMenus.id, next.id));
+      await allDays();
+    }
+  });
+
   test("troca de menu, e dois publicados nunca têm dias em comum, nem ao mesmo tempo", async () => {
     const drafts = (await db.select().from(t.weeklyMenus).where(eq(t.weeklyMenus.status, "rascunho"))).slice(0, 2).map((m) => m.id);
-    const publish = (id: number, startsOn: string, endsOn: string) => db.update(t.weeklyMenus).set({ startsOn, endsOn, status: "publicado" }).where(eq(t.weeklyMenus.id, id));
+    const publish = (id: number, startsOn: string, endsOn: string) => db.update(t.weeklyMenus).set({ startsOn, endsOn, ordersFrom: lisbonInstant(startsOn, "00:00"), status: "publicado" }).where(eq(t.weeklyMenus.id, id));
     try {
       await setMenu("2027-01-02", "2027-01-08");
       await publish(drafts[0], "2027-01-09", "2027-01-17"); // encostado, sem dias em comum
-      const active = async (date: string) => (await readActiveMenu(db, date))?.id ?? null;
+      const active = async (date: string) => (await readActiveMenu(db, lisbonInstant(date, "00:00")))?.id ?? null;
       assert.deepEqual(await Promise.all(["2027-01-01", "2027-01-02", "2027-01-08", "2027-01-09", "2027-01-17", "2027-01-18"].map(active)), [null, menuId, menuId, drafts[0], drafts[0], null]);
       await assert.rejects(publish(drafts[1], "2027-01-17", "2027-01-20"), (e: { cause?: { code?: string } }) => e.cause?.code === "23P01");
       await assert.rejects(publish(drafts[1], "2027-02-02", "2027-02-01"), (e: { cause?: { code?: string } }) => e.cause?.code === "23514");
+
+      await assert.rejects(db.update(t.weeklyMenus).set({ ordersFrom: lisbonInstant("2027-01-18", "00:00") }).where(eq(t.weeklyMenus.id, drafts[0])), (e: { cause?: { code?: string } }) => e.cause?.code === "23514");
 
       await db.update(t.weeklyMenus).set({ status: "rascunho" }).where(eq(t.weeklyMenus.id, drafts[0]));
       const race = await Promise.allSettled(drafts.map((id) => publish(id, "2027-03-01", "2027-03-07")));

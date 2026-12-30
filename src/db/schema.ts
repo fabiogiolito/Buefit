@@ -170,8 +170,10 @@ export const weeklyMenus = pgTable("weekly_menus", {
   id: id(),
   year: smallint().notNull(), // ano ISO
   week: smallint().notNull(), // semana ISO
-  startsOn: date().notNull(), // primeiro e último dia no site, e os únicos em que se entrega
+  startsOn: date().notNull(), // primeiro e último dia de entrega: os pratos só se entregam entre eles
   endsOn: date().notNull(),
+  ordersFrom: at().notNull(), // aceita encomendas a partir daqui; o que está no site decide-se em activeMenu(), em src/lib/menu.ts
+  ordersFromEdited: boolean().notNull().default(false), // false: valor proposto, acompanha uma mudança de startsOn no admin
   status: text({ enum: ["rascunho", "publicado"] }).notNull().default("rascunho"),
   legacyKey: text(), // chave escrita em semanas.js, que pode estar errada e repetida
   publishedAt: at(),
@@ -183,6 +185,7 @@ export const weeklyMenus = pgTable("weekly_menus", {
   uniqueIndex().on(t.year, t.week),
   check("weekly_menus_week", sql`${t.week} between 1 and 53`),
   check("weekly_menus_period", sql`${t.endsOn} >= ${t.startsOn}`),
+  check("weekly_menus_orders_from", sql`(${t.ordersFrom} at time zone 'Europe/Lisbon')::date <= ${t.endsOn}`),
 ]);
 
 export const weeklyMenuItems = pgTable("weekly_menu_items", {
