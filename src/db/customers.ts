@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { OrderStatus } from "../lib/orders.ts";
+import { type AddressEdit, listAddresses, mergeAddresses, rememberAddress } from "./addresses.ts";
 import { digitsOf, plain, plainSql } from "./search.ts";
 import type { Db, Tx } from "./index.ts";
 import { customerNotices } from "./notices.ts";
@@ -22,19 +23,20 @@ export async function customerByPhone(db: Source, phone: string): Promise<Custom
   return found?.mergedIntoId ? (await db.select().from(t.customers).where(eq(t.customers.id, found.mergedIntoId)))[0] : found;
 }
 
-/* O mesmo, criado se não existir. Serve a loja e os pedidos criados à mão; uma ficha que já existe não muda aqui. */
-export async function findOrCreateCustomer(tx: Tx, phone: string, details: { name: string | null; zoneId: number | null; address: string }): Promise<CustomerRow> {
+/* O mesmo, criado se não existir. Serve a loja e os pedidos criados à mão; uma ficha que já existe não muda aqui. A morada grava-se à parte, com rememberAddress(). */
+export async function findOrCreateCustomer(tx: Tx, phone: string, name: string | null): Promise<CustomerRow> {
   await lockCustomers(tx, "partilhado");
   const [created] = await tx.insert(t.customers)
-    .values({ phone, name: details.name, lastZoneId: details.zoneId, lastAddress: details.address || null })
+    .values({ phone, name })
     .onConflictDoNothing().returning();
   return created ?? (await customerByPhone(tx, phone))!;
 }
 
 /* Criado pela equipa. Se o número já for de alguém, devolve essa ficha tal como está. */
-export async function createCustomer(tx: Tx, { zoneId, address, ...fields }: CustomerEdit): Promise<{ id: number; created: boolean }> {
+export async function createCustomer(tx: Tx, { zoneId, address, ...fields }: CustomerEdit & AddressEdit): Promise<{ id: number; created: boolean }> {
   await lockCustomers(tx, "partilhado");
-  const [created] = await tx.insert(t.customers).values({ ...fields, lastZoneId: zoneId, lastAddress: address }).onConflictDoNothing({ target: t.customers.phone }).returning({ id: t.customers.id });
+  const [created] = await tx.insert(t.customers).values(fields).onConflictDoNothing({ target: t.customers.phone }).returning({ id: t.customers.id });
+  if (created) await rememberAddress(tx, created.id, { address, zoneId });
   return created ? { ...created, created: true } : { id: (await customerByPhone(tx, fields.phone))!.id, created: false };
 }
 
@@ -98,7 +100,7 @@ function searchCondition(search: string): SQL | undefined {
 }
 
 export async function listCustomers(db: Source, filters: CustomerFilters, today: string, inactiveDays: number) {
-  const conditions = [searchCondition(filters.search), filters.zoneId ? sql`c.last_zone_id = ${filters.zoneId}` : undefined, filters.discount ? sql`c.discount_percent > 0` : undefined].filter((c) => c !== undefined);
+  const conditions = [searchCondition(filters.search), filters.zoneId ? sql`exists (select 1 from customer_addresses a where a.customer_id = c.id and a.zone_id = ${filters.zoneId})` : undefined, filters.discount ? sql`c.discount_percent > 0` : undefined].filter((c) => c !== undefined);
   const found = sql`with s as (select * from (${customerStats(today, inactiveDays, conditions.length ? sql.join(conditions, sql` and `) : undefined)}) x ${filters.credits ? sql`where "balanceCents" > 0` : sql``})`;
   const [counts] = await rows<{ all: number; inactive: number }>(db, sql`${found} select count(*)::int as all, (count(*) filter (where inactive))::int as inactive from s`);
   const customers = await rows<CustomerStats>(db, sql`${found} select * from s ${filters.only === "inativos" ? sql`where inactive` : sql``}
@@ -140,7 +142,7 @@ export async function getCustomer(db: Source, id: number, today: string, inactiv
 
   return {
     mergedInto: null, ...stats, version: row.updatedAt.toISOString(), lastLoginAt: row.lastLoginAt, accessCodeAt: row.accessCodeAt, sessions: login.sessions,
-    zoneId: row.lastZoneId, address: row.lastAddress ?? "", notes: row.notes ?? "", oldPhones: oldPhones.map((p) => p.phone),
+    addresses: await listAddresses(db, id), notes: row.notes ?? "", oldPhones: oldPhones.map((p) => p.phone),
     notices: await customerNotices(db, [row.phone, ...oldPhones.map((p) => p.phone)]),
     dishes, ingredients, history: orders.map((order) => ({ ...order, items: byOrder.get(order.id) ?? [] })),
   };
@@ -151,7 +153,7 @@ export type CustomerView = Extract<NonNullable<Awaited<ReturnType<typeof getCust
 
 const noCode = { accessCodeHash: null, accessCodeAt: null };
 
-export type CustomerEdit = { name: string | null; phone: string; address: string | null; zoneId: number | null; notes: string | null; companyName: string | null; discountPercent: number };
+export type CustomerEdit = { name: string | null; phone: string; notes: string | null; companyName: string | null; discountPercent: number };
 export type EditResult = { ok: true } | { ok: false; reason: "missing" | "conflict" } | { ok: false; reason: "phone"; other: { id: number; name: string | null } };
 
 /* Não altera pedidos já feitos. Mudar o número termina as sessões na loja e anula o código de cliente: foram dados a quem tem o antigo. Um telemóvel de outro cliente não se grava: devolve-se esse cliente, para juntar os dois. */
@@ -165,8 +167,7 @@ export async function updateCustomer(tx: Tx, id: number, version: string, edit: 
   if (owner && owner.id !== id) return { ok: false, reason: "phone", other: { id: owner.id, name: owner.name } };
   // Passar a usar o número de um registo que já foi junto a este: os dois números trocam de lugar.
   if (owner) await tx.delete(t.customers).where(eq(t.customers.phone, edit.phone));
-  const { zoneId, address, ...fields } = edit;
-  await tx.update(t.customers).set({ ...fields, lastZoneId: zoneId, lastAddress: address, ...(edit.phone !== row.phone && noCode) }).where(eq(t.customers.id, id));
+  await tx.update(t.customers).set({ ...edit, ...(edit.phone !== row.phone && noCode) }).where(eq(t.customers.id, id));
   if (owner) await tx.insert(t.customers).values({ phone: row.phone, mergedIntoId: id });
   if (edit.phone !== row.phone) await tx.delete(t.customerSessions).where(eq(t.customerSessions.customerId, id));
   return { ok: true };
@@ -174,7 +175,7 @@ export async function updateCustomer(tx: Tx, id: number, version: string, edit: 
 
 /* ---------- Juntar ---------- */
 
-/* Os pedidos, os créditos e as sessões na loja de `removeId` passam para `keepId`, que só recebe do outro o que lhe falta, código de cliente incluído. O desconto é o do registo que fica, mesmo que seja zero. O registo antigo fica
+/* Os pedidos, os créditos, as moradas e as sessões na loja de `removeId` passam para `keepId`, que só recebe do outro o que lhe falta, código de cliente incluído. O desconto é o do registo que fica, mesmo que seja zero. O registo antigo fica
    sem dados, apenas para o telemóvel continuar a ser reconhecido. Devolve quantos pedidos mudaram, ou null. */
 export async function mergeCustomers(tx: Tx, keepId: number, removeId: number): Promise<number | null> {
   if (keepId === removeId) return null;
@@ -187,13 +188,14 @@ export async function mergeCustomers(tx: Tx, keepId: number, removeId: number): 
   const moved = await tx.update(t.orders).set({ customerId: keepId }).where(eq(t.orders.customerId, removeId)).returning({ id: t.orders.id });
   await tx.update(t.creditMovements).set({ customerId: keepId }).where(eq(t.creditMovements.customerId, removeId));
   await tx.update(t.customerSessions).set({ customerId: keepId }).where(eq(t.customerSessions.customerId, removeId));
+  await mergeAddresses(tx, keepId, removeId);
   // Primeiro o que sai: o código de cliente não pode estar nos dois ao mesmo tempo.
-  await tx.update(t.customers).set({ mergedIntoId: keepId, name: null, notes: null, lastAddress: null, lastZoneId: null, lastLoginAt: null, companyName: null, discountPercent: 0, ...noCode })
+  await tx.update(t.customers).set({ mergedIntoId: keepId, name: null, notes: null, lastLoginAt: null, companyName: null, discountPercent: 0, ...noCode })
     .where(or(eq(t.customers.id, removeId), eq(t.customers.mergedIntoId, removeId)));
   await tx.update(t.customers).set({
     ...(!keep.accessCodeHash && { accessCodeHash: remove.accessCodeHash, accessCodeAt: remove.accessCodeAt }),
     lastLoginAt: [keep.lastLoginAt, remove.lastLoginAt].reduce((a, b) => (a && b ? (a > b ? a : b) : a ?? b)),
-    name: keep.name || remove.name, companyName: keep.companyName || remove.companyName, lastAddress: keep.lastAddress || remove.lastAddress, lastZoneId: keep.lastZoneId ?? remove.lastZoneId,
+    name: keep.name || remove.name, companyName: keep.companyName || remove.companyName,
     notes: [...new Set([keep.notes, remove.notes].filter(Boolean))].join("\n\n") || null,
   }).where(eq(t.customers.id, keepId));
   return moved.length;
@@ -207,7 +209,7 @@ export type EraseResult = { ok: true } | { ok: false; reason: "missing" } | { ok
 /* Apaga o cliente, os registos que lhe foram juntos e os dados pessoais em todos os pedidos dele. Ficam o número, o dia,
    a zona, os itens, os valores, o método e os estados, por isso as estatísticas não mudam. Os movimentos de créditos
    ficam sem cliente e sem motivo, e o saldo perde-se. O link público muda, e o antigo
-   deixa de funcionar. As sessões na loja saem com o registo, por `on delete cascade`, e apagam-se os códigos pedidos para os números dele, incluindo os que usou em pedidos, e as respostas aos avisos. As outras tabelas não têm dados de clientes: o histórico guarda só quem da equipa mudou o estado, e
+   deixa de funcionar. As sessões na loja e as moradas saem com o registo, por `on delete cascade`, e apagam-se os códigos pedidos para os números dele, incluindo os que usou em pedidos, e as respostas aos avisos. As outras tabelas não têm dados de clientes: o histórico guarda só quem da equipa mudou o estado, e
    `order_attempts` guarda IP sem ligação ao pedido e apaga-se ao fim de um dia. */
 export async function eraseCustomer(tx: Tx, id: number): Promise<EraseResult> {
   await lockCustomers(tx, "exclusivo");

@@ -59,6 +59,16 @@ export function deliveryDays(input: {
   });
 }
 
+/* Os dias que se podem escolher na loja: os disponíveis dentro das datas do menu ativo. Sem nenhum aí, ou sem menu, os da
+   primeira semana, de segunda a domingo, que tenha algum; com pratos do menu (`weekly`) só contam as datas dele. */
+export function openDays<D extends { date: string; available: boolean }>(days: D[], weekly: boolean, menu: { startsOn: string; endsOn: string } | null): D[] {
+  const open = days.filter((d) => d.available);
+  const inMenu = open.filter((d) => menu !== null && d.date >= menu.startsOn && d.date <= menu.endsOn);
+  if (weekly || inMenu.length || !open.length) return inMenu;
+  const sunday = addDays(open[0].date, 7 - weekday(open[0].date));
+  return open.filter((d) => d.date <= sunday);
+}
+
 /* ---------- Agenda do admin ---------- */
 
 export type DeliveryPlan = { rules: DeliveryRules; exceptions: DeliveryException[] };

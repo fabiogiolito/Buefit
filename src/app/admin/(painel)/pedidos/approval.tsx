@@ -31,7 +31,7 @@ export const announceConflict = (number: string, result: StatusResult & { ok: fa
 });
 type Changed = StatusResult & { ok: true };
 export const changeDetails = ({ to, paymentStatus, credits, notice }: Changed) =>
-  [notice && SOON_TEXT, creditMessage(credits), (to === "aprovado" || to === "em_preparacao") && paymentStatus === "por_combinar" && "Falta registar o método de pagamento."].filter(Boolean).join(" ") || undefined;
+  [notice && SOON_TEXT, creditMessage(credits), (to === "aprovado" || to === "em_preparacao") && paymentStatus === "por_combinar" && "Falta registar o pagamento."].filter(Boolean).join(" ") || undefined;
 
 /* ---------- Abrir de qualquer sítio, como o confirm() ---------- */
 

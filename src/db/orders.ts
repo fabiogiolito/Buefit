@@ -16,6 +16,7 @@ import { readCatalog, readSettings } from "./catalog.ts";
 import { parseReference, randomReference } from "./codes.ts";
 import { balanceOf, settleOrder, waitingBalance } from "./credits.ts";
 import { customerByPhone, findOrCreateCustomer, lockCustomers } from "./customers.ts";
+import { type CustomerAddress, listAddresses, rememberAddress } from "./addresses.ts";
 import type { Db, Tx } from "./index.ts";
 import { failedNotice, orderNotices, queueNotice } from "./notices.ts";
 import { neverReceived } from "./revenue.ts";
@@ -170,7 +171,7 @@ export type ViewLine = Pick<OrderLine, "id" | "ref" | "legacy" | "kind" | "name"
 export const viewLine = ({ id, ref, legacy, kind, name, description, categoryName, sizeName, unitPriceCents, customerDiscountCents, quantity }: OrderLine): ViewLine =>
   ({ id, ref, legacy, kind, name, description, categoryName, sizeName, unitPriceCents, customerDiscountCents, quantity });
 
-export type KnownCustomer = { name: string | null; zoneId: number | null; address: string | null; balanceCents: number };
+export type KnownCustomer = { name: string | null; addresses: CustomerAddress[]; balanceCents: number };
 /* `discountPercent` é a que a caixa do desconto aplica, esteja ou não ligada. */
 export type Preview = { discountPercent: number; lines: ViewLine[]; amounts: OrderAmounts; errors: DraftErrors; customer: KnownCustomer | null; savedDate: string | null; menus: (Week & Period)[] };
 
@@ -195,7 +196,7 @@ export async function previewDraft(db: Source, orderId: number | null, draft: Or
   const customer = phone && phone !== row?.customerPhone ? await customerByPhone(db, phone) : undefined;
   const menus = await menusOf(db, lines.flatMap((l) => l.menuItemId ?? []));
   return { errors, lines: lines.map(viewLine), menus, amounts, discountPercent,
-    customer: customer ? { name: customer.name, zoneId: customer.lastZoneId, address: customer.lastAddress, balanceCents: (await balanceOf(db, customer.id)).totalCents } : null,
+    customer: customer ? { name: customer.name, addresses: await listAddresses(db, customer.id), balanceCents: (await balanceOf(db, customer.id)).totalCents } : null,
     savedDate: row && row.status !== "arquivado" ? row.deliveryDate : null };
 }
 
@@ -235,7 +236,7 @@ export async function freeReference(db: Source, draw = randomReference): Promise
 export async function createOrder(tx: Tx, draft: OrderDraft, token: string, userId: number): Promise<{ id: number; reference: string } | { errors: DraftErrors }> {
   const { errors, lines, amounts, phone, zone } = await resolveDraft(tx, draft, null);
   if (Object.keys(errors).length || !phone || !zone) return { errors };
-  const customer = await findOrCreateCustomer(tx, phone, { name: draft.name, zoneId: zone.id, address: draft.address });
+  const customer = await findOrCreateCustomer(tx, phone, draft.name);
   const [order] = await tx.insert(t.orders).values({
     reference: await freeReference(tx), token, status: "recebido", customerId: customer.id, customerName: draft.name, customerPhone: phone,
     zoneId: zone.id, zoneName: zone.name, address: draft.address, notes: draft.notes || null, internalNotes: draft.internalNotes || null,
@@ -243,9 +244,8 @@ export async function createOrder(tx: Tx, draft: OrderDraft, token: string, user
   }).onConflictDoNothing({ target: t.orders.token }).returning({ id: t.orders.id, reference: t.orders.reference });
   if (!order) return (await tx.select({ id: t.orders.id, reference: t.orders.reference }).from(t.orders).where(eq(t.orders.token, token)))[0];
 
-  await tx.update(t.customers)
-    .set({ name: customer.name ?? draft.name, lastZoneId: zone.id, lastAddress: draft.address || customer.lastAddress })
-    .where(eq(t.customers.id, customer.id));
+  if (!customer.name) await tx.update(t.customers).set({ name: draft.name }).where(eq(t.customers.id, customer.id));
+  await rememberAddress(tx, customer.id, { address: draft.address, zoneId: zone.id });
   await tx.insert(t.orderStatusHistory).values({ orderId: order.id, toStatus: "recebido", userId });
   for (const [i, line] of lines.entries()) await insertLine(tx, order.id, line, i);
   return order;
@@ -269,7 +269,8 @@ export async function updateOrder(tx: Tx, id: number, version: string, draft: Or
   const name = draft.name || null;
   // Um pedido de um cliente apagado nunca volta a ter dados pessoais, venha o que vier do browser.
   const erased = row.customerId === null || !phone;
-  const customerId = erased ? null : phone === row.customerPhone ? row.customerId : (await findOrCreateCustomer(tx, phone, { name, zoneId: zone.id, address: draft.address })).id;
+  const customerId = erased ? null : phone === row.customerPhone ? row.customerId : (await findOrCreateCustomer(tx, phone, name)).id;
+  if (customerId && customerId !== row.customerId) await rememberAddress(tx, customerId, { address: draft.address, zoneId: zone.id }, true);
   await tx.update(t.orders).set({
     ...(erased ? {} : {
       customerId, customerName: name, customerPhone: phone,

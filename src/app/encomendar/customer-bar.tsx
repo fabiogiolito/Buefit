@@ -9,7 +9,7 @@ import { leave } from "./login-actions";
 import { customer, forgetDevice, owner, OWNER_KEY, pendingCode, rememberPlace, zoneChoice } from "./store";
 import styles from "./encomendar.module.css";
 
-/* Põe os dados deste aparelho de acordo com a sessão. Quem nunca entrou não perde nada. */
+/* Põe os dados deste aparelho de acordo com a sessão. Ao entrar, os da ficha substituem o que estava escrito; o que a ficha não tem, fica. */
 function syncDevice(me: Me | null) {
   const current = owner.get();
   if (!me) {
@@ -20,8 +20,8 @@ function syncDevice(me: Me | null) {
   if (current === me.id) return;
   if (current) forgetDevice();
   const typed = customer.get();
-  customer.set({ name: typed.name.trim() ? typed.name : me.name ?? "", phone: me.phone, address: typed.address.trim() ? typed.address : me.address });
-  if (!zoneChoice.get() && me.zoneId) zoneChoice.set(String(me.zoneId));
+  customer.set({ name: me.name || typed.name, phone: me.phone, address: me.addresses[0]?.address ?? typed.address });
+  if (me.zoneId) zoneChoice.set(String(me.zoneId));
   owner.set(me.id);
 }
 

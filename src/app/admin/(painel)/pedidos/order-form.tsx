@@ -102,6 +102,10 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
   }, [draft, checked, order?.id]);
 
   const set = (patch: Partial<Fields>) => setFields((f) => ({ ...f, ...patch }));
+  const pickAddress = ({ address, zoneId }: KnownCustomer["addresses"][number]) => {
+    const zone = options.zones.find((z) => z.id === zoneId);
+    set({ ...(address && { address }), ...(zone && { zoneId: String(zone.id), fee: euroInput(zone.feeCents) }) });
+  };
   const setZone = (zoneId: string) => {
     const zone = options.zones.find((z) => String(z.id) === zoneId);
     set({ zoneId, ...(zone && { fee: euroInput(zone.feeCents) }) });
@@ -199,12 +203,12 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
             <Banner
               color="primary"
               title={`Este número já é de ${customer.name ?? "um cliente sem nome"}`}
-              description={`O pedido fica ligado a essa ficha e o nome guardado não muda.${!order && customer.address ? ` Última morada: ${customer.address}.` : ""}`}
+              description={`O pedido fica ligado a essa ficha e o nome guardado não muda.`}
               actionsPosition="bottom"
               actions={!order && (
                 <Button onClick={() => {
-                  const zone = options.zones.find((z) => z.id === customer.zoneId);
-                  set({ name: customer.name ?? fields.name, address: customer.address ?? fields.address, ...(zone && { zoneId: String(zone.id), fee: euroInput(zone.feeCents) }) });
+                  if (customer.name) set({ name: customer.name });
+                  if (customer.addresses.length) pickAddress(customer.addresses[0]);
                 }}>Usar dados anteriores</Button>
               )}
             />
@@ -224,6 +228,13 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
           </div>
           {!order?.erased && (
             <>
+              {!!customer?.addresses.length && (
+                <Field label="Moradas do cliente" hint="Escolher uma preenche a morada, a zona e a taxa.">
+                  <Select value={customer.addresses.find((a) => a.address === fields.address && String(a.zoneId ?? "") === fields.zoneId)?.id ?? ""} placeholder="Escolher morada"
+                    onChange={(e) => { const chosen = customer.addresses.find((a) => a.id === e.target.value); if (chosen) pickAddress(chosen); }}
+                    options={customer.addresses.map((a) => ({ value: a.id, label: `${[a.address, options.zones.find((z) => z.id === a.zoneId)?.name].filter(Boolean).join(" · ")}${a.isDefault ? " (padrão)" : ""}` }))} />
+                </Field>
+              )}
               <Field label="Morada" hint={fields.address.trim() ? undefined : "Sem morada. Podes gravar e completar depois."}>
                 <Input autoComplete="off" maxLength={500} {...text("address")} />
               </Field>

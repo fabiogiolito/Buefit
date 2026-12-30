@@ -2,37 +2,33 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
-import { Banner, Button, Calendar, Checkbox, Collapsible, Field, Input, PhoneInput, Text, Textarea } from "uizg";
+import { Banner, Button, Choice, Confirmer, Field, Input, PhoneInput, Text, Textarea } from "uizg";
 import { settle } from "@/lib/credits";
-import { isWeekly, lineKey, menuDaysText, resolveCart, type ShopData, type ShopZone } from "@/lib/cart";
-import { formatDate } from "@/lib/dates";
+import { isWeekly, menuDaysText, resolveCart, type ShopData, type ShopZone } from "@/lib/cart";
+import { fullDate } from "@/lib/dates";
 import type { DeliveryDay } from "@/lib/delivery";
 import { inPeriod } from "@/lib/menu";
 import { formatEuro, whatsappUrl } from "@/lib/format";
 import { formatPhone, normalizePhone } from "@/lib/phone";
 import type { Me } from "@/server/customer";
-import { CartNotices, removeWeekly, useCart, ZoneSelect } from "../cart-panel";
+import { removeWeekly, useCart, ZoneSelect } from "../cart-panel";
 import { CodeLogin } from "../code-login";
 import { LeaveButton } from "../customer-bar";
 import { MenuClosed } from "../panels";
 import { PhoneLogin } from "../phone-login";
 import { attemptKey, cart, checkoutDraft, clearAttempt, customer, lastOrder, useHydrated, zoneChoice } from "../store";
-import { LinePrice, Totals } from "../totals";
+import type { Method } from "@/server/orders";
 import { submitOrder } from "./actions";
+import { AddressPicker } from "./addresses";
+import { Summary } from "./summary";
 import styles from "../encomendar.module.css";
+import css from "./finalizar.module.css";
 
-/* O calendário trabalha com a data local do browser; nós com texto AAAA-MM-DD. */
-const toLocal = (date: string) => {
-  const [year, month, day] = date.split("-").map(Number);
-  return new Date(year, month - 1, day);
-};
-const toText = (d: Date) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
-
-type FieldName = "date" | "phone" | "name" | "address" | "zone";
-const ORDER: FieldName[] = ["date", "phone", "name", "address", "zone"];
+type FieldName = "date" | "phone" | "name" | "address" | "zone" | "method" | "rest";
+const ORDER: FieldName[] = ["date", "phone", "name", "address", "zone", "method", "rest"];
 
 type Props = {
-  shop: ShopData; zones: ShopZone[]; days: DeliveryDay[]; whatsapp: string; note: string;
+  shop: ShopData; zones: ShopZone[]; payments: Method[]; days: DeliveryDay[]; whatsapp: string; note: string;
   credits: boolean; // há clientes com saldo; não diz quais
   me: Me | null;
   confirm: boolean; // a loja pede para confirmar o número antes de encomendar
@@ -41,7 +37,7 @@ type Props = {
 
 function focusField(form: HTMLFormElement | null, name: FieldName) {
   const field = form?.querySelector(`[data-field="${name}"]`);
-  const control = field?.querySelector<HTMLElement>(name === "date" ? '[data-date][tabindex="0"], [role=alert] button' : name === "phone" ? "input[type=tel], input[autocomplete=one-time-code]" : "input, select, textarea");
+  const control = field?.querySelector<HTMLElement>(name === "date" ? "input, button" : name === "phone" ? "input[type=tel], input[autocomplete=one-time-code]" : "input:not(:disabled), select, textarea");
   (control ?? field)?.scrollIntoView({ block: "center" });
   control?.focus({ preventScroll: true });
 }
@@ -55,38 +51,36 @@ function CheckoutForm(props: Props) {
   const router = useRouter();
   /* Quando o servidor recusa, devolve os dados atuais: usam-se em vez dos da página, que podem estar em cache.
      Valem até a página receber dados novos. */
-  const [fresh, setFresh] = useState<{ over: DeliveryDay[]; data: Partial<Props> } | null>(null);
-  const { shop, zones, days, whatsapp, note, credits, me, confirm, notices } = { ...props, ...(fresh?.over === props.days ? fresh.data : null) };
+  const [fresh, setFresh] = useState<{ over: DeliveryDay[]; data: Partial<Props> & { balanceCents?: number } } | null>(null);
+  const { shop, zones, payments, days, whatsapp, note, credits, me, confirm, notices, balanceCents = props.me?.balanceCents ?? 0 }: Props & { balanceCents?: number } = { ...props, ...(fresh?.over === props.days ? fresh.data : null) };
+  const renew = (data: NonNullable<typeof fresh>["data"]) => setFresh({ over: props.days, data: { ...(fresh?.over === props.days && fresh.data), ...data } });
   const current = useCart(shop, zones, days);
   const contact = customer.use();
-  const { date, notes } = checkoutDraft.use();
-  const setDate = (value: string | null) => checkoutDraft.set({ ...checkoutDraft.get(), date: value });
-  const [creditsOf, setCreditsOf] = useState<string | null>(null); // a escolha é de um cliente: mudar de sessão desliga-a
-  const useCredits = !!me && me.balanceCents > 0 && creditsOf === me.id;
+  const draft = checkoutDraft.use();
+  const setDraft = (change: Partial<typeof draft>) => checkoutDraft.set({ ...checkoutDraft.get(), ...change });
+  const useCredits = !!me && balanceCents > 0 && draft.method === "creditos";
+  const [editing, setEditing] = useState<string | null>(null); // a morada por gravar
   const [skipped, setSkipped] = useState(false); // continua sem confirmar o número
   const [tried, setTried] = useState(false);
   const [refused, setRefusal] = useState<{ title: string; description?: string; oldTotalCents?: number; of?: string | null } | null>(null);
   const [dayGone, setDayGone] = useState<string | null>(null);
+  const [payGone, setPayGone] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [pending, startTransition] = useTransition();
   const form = useRef<HTMLFormElement>(null);
   const dayText = useId();
+  const payText = useId();
+  const restText = useId();
 
-  /* Depois de o código estar certo, o foco vai para o primeiro campo por preencher ou para quem está identificado. Nunca para o
-     botão de confirmar: um Enter repetido enviava o pedido sem se ver o total. Vê-se no que está no ecrã,
-     porque a ficha acabou de preencher os campos vazios. */
+  /* Depois de o código estar certo, o foco vai para quem está identificado, acima dos dados que se preencheram.
+     Nunca para o botão de confirmar: um Enter repetido enviava o pedido sem se ver o total. */
   const entering = useRef(false);
   const myId = me?.id;
   const refusal = refused?.of === undefined || refused.of === (myId ?? null) ? refused : null; // sair ou entrar tira o aviso dos preços de antes
   useEffect(() => {
     if (!myId || !entering.current) return;
     entering.current = false;
-    requestAnimationFrame(() => {
-      const root = form.current;
-      const empty = ORDER.find((name) => name === "date" ? !root?.querySelector("[data-chosen]") : name !== "phone" && !root?.querySelector<HTMLInputElement>(`[data-field="${name}"] :is(input, select)`)?.value.trim());
-      if (empty) focusField(form.current, empty);
-      else root?.querySelector<HTMLElement>("[data-identified]")?.focus();
-    });
+    requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[data-identified]")?.focus());
   }, [myId]);
 
   /* Quem entrou com esta página já aberta viu o total a preços normais: diz-se quanto mudou. `openedAs` é a sessão com que ela abriu. */
@@ -100,7 +94,7 @@ function CheckoutForm(props: Props) {
     if (!done.current) return;
     done.current = false;
     setSent(false);
-    setCreditsOf(null);
+    setEditing(null);
     setSkipped(false);
     setTried(false);
     setRefusal(null);
@@ -127,18 +121,24 @@ function CheckoutForm(props: Props) {
   const phone = me?.phone ?? normalizePhone(contact.phone);
   const mustConfirm = confirm && !me && !skipped;
   const available = current.days;
-  const chosen = available.some((d) => d.date === date) ? date : null;
+  const chosen = available.find((d) => d.date === draft.date)?.date ?? (available.length === 1 && !dayGone ? available[0].date : null); // um dia que mudou escolhe-se sempre à mão
+  const saved = me && (me.addresses.find((a) => a.id === draft.address) ?? me.addresses[0]); // a primeira é a padrão
+  const zone = saved ? zones.find((z) => z.id === saved.zoneId) ?? null : current.zone;
+  const totalCents = current.totals.totalCents + (zone?.feeCents ?? 0);
+  const missingCents = settle({ totalCents, creditCents: 0, receivedCents: 0 }, { active: true, draw: true, balanceCents }).dueCents;
+  const methodId = payments.find((m) => String(m.id) === (useCredits ? missingCents > 0 && draft.rest : draft.method))?.id ?? null;
+  const needsMethod = payments.length > 0 && methodId === null;
   const problems: Partial<Record<FieldName, string>> = {
     date: chosen ? undefined : current.menuClosed ? "Remove os itens do menu da semana para escolheres o dia." : (dayGone ?? "Escolhe o dia de entrega."),
     name: contact.name.trim() ? undefined : "Escreve o teu nome.",
     phone: mustConfirm ? "Confirma o teu número para continuares." : phone ? undefined : contact.phone ? "Este número não parece estar completo." : "Escreve o teu telemóvel.",
-    address: contact.address.trim() ? undefined : "Escreve a morada de entrega.",
-    zone: current.zone ? undefined : "Escolhe a zona de entrega.",
+    address: saved ? (zone ? undefined : "Já não entregamos na zona desta morada, ou falta escolhê-la. Edita a morada ou escolhe outra.") : contact.address.trim() ? undefined : "Escreve a morada de entrega.",
+    zone: saved || zone ? undefined : "Escolhe a zona de entrega.",
+    method: !useCredits && needsMethod ? payGone ?? "Escolhe como queres pagar." : undefined,
+    rest: useCredits && missingCents > 0 && needsMethod ? payGone ?? "Escolhe como queres pagar o que falta." : undefined,
   };
   const errors = tried ? problems : { date: dayGone && !chosen ? dayGone : undefined };
-  const totalCents = current.totals.totalCents + (current.zone?.feeCents ?? 0);
-  const normalCents = joined ? resolveCart(current.saved, { ...shop, discountPercent: 0 }).totals.totalCents + (current.zone?.feeCents ?? 0) : totalCents;
-  const missingCents = me ? settle({ totalCents, creditCents: 0, receivedCents: 0 }, { active: true, draw: true, balanceCents: me.balanceCents }).dueCents : 0;
+  const normalCents = joined ? resolveCart(current.saved, { ...shop, discountPercent: 0 }).totals.totalCents + (zone?.feeCents ?? 0) : totalCents;
 
   const submit = (event: React.SyntheticEvent) => {
     event.preventDefault();
@@ -149,10 +149,15 @@ function CheckoutForm(props: Props) {
     if (first) return void requestAnimationFrame(() => focusField(form.current, first));
     if (current.missing.length) return setRefusal({ title: "Há itens que já não estão disponíveis", description: "Remove-os do resumo para continuar." });
 
-    const saved = cart.get();
+    if (editing) {
+      setRefusal({ title: "Tens uma morada por gravar", description: "Grava-a ou cancela para continuar." });
+      return form.current?.querySelector<HTMLElement>("[data-address-editor] input")?.focus();
+    }
+
+    const lines = cart.get();
     const content = {
-      entries: saved.map(({ ref, quantity }) => ({ ref, quantity })), date: chosen!, name: contact.name.trim(), phone: phone!,
-      address: contact.address.trim(), zoneId: current.zone!.id, notes: notes.trim(), unconfirmed: skipped, useCredits, seenCustomerId: me?.id ?? null, seenTotalCents: totalCents,
+      entries: lines.map(({ ref, quantity }) => ({ ref, quantity })), date: chosen!, name: contact.name.trim(), phone: phone!,
+      address: saved?.address ?? contact.address.trim(), zoneId: zone!.id, notes: draft.notes.trim(), unconfirmed: skipped, methodId, useCredits, seenCustomerId: me?.id ?? null, seenTotalCents: totalCents,
     };
     startTransition(async () => {
       let result: Awaited<ReturnType<typeof submitOrder>>;
@@ -165,7 +170,7 @@ function CheckoutForm(props: Props) {
         done.current = true;
         setSent(true);
         setOpenedAs(myId);
-        lastOrder.set({ lines: saved });
+        lastOrder.set({ lines });
         zoneChoice.set(String(content.zoneId));
         cart.set([]);
         checkoutDraft.set(null);
@@ -177,18 +182,27 @@ function CheckoutForm(props: Props) {
         case "dia": {
           const reason = result.days.find((d) => d.date === chosen)?.reason;
           const { menu } = result.shop;
-          const outside = menu && saved.some((line) => isWeekly(line.ref)) && !inPeriod(content.date, menu);
-          setFresh({ over: props.days, data: { ...(fresh?.over === props.days && fresh.data), days: result.days, shop: result.shop } });
-          setDate(null);
+          const outside = menu && lines.some((line) => isWeekly(line.ref)) && !inPeriod(content.date, menu);
+          renew({ days: result.days, shop: result.shop });
+          setDraft({ date: null });
           setDayGone(outside ? "Esse dia fica fora das datas do menu da semana. Escolhe outro." : reason === "cheio" ? "Esse dia acabou de ficar cheio. Escolhe outro." : "Esse dia já não está disponível. Escolhe outro.");
           requestAnimationFrame(() => focusField(form.current, "date"));
           break;
         }
         case "catalogo": {
           const { shop, zones } = result;
-          setFresh({ over: props.days, data: { ...(fresh?.over === props.days && fresh.data), shop, zones } });
+          renew({ shop, zones });
           setRefusal({ title: "A encomenda mudou entretanto", oldTotalCents: totalCents, of: myId ?? null });
           if (result.shop.discountPercent !== props.shop.discountPercent) router.refresh(); // a equipa mudou o desconto: a saudação também muda
+          break;
+        }
+        case "pagamento": {
+          const left = result.balanceCents ?? 0;
+          const both = useCredits && left > 0;
+          renew({ payments: result.methods, balanceCents: left });
+          setDraft({ method: both ? "creditos" : "", rest: "" });
+          setPayGone(methodId === null ? "O teu saldo de créditos mudou. Escolhe como queres pagar." : "Essa forma de pagamento já não está disponível. Escolhe outra.");
+          requestAnimationFrame(() => focusField(form.current, both ? "rest" : "method"));
           break;
         }
         case "confirmar":
@@ -212,107 +226,106 @@ function CheckoutForm(props: Props) {
     });
   };
 
+  const methodChoices = (name: "method" | "rest", value: string) => payments.map((m) => (
+    <Choice key={m.id} type="radio" name={name} checked={value === String(m.id)} onChange={() => { setDraft({ [name]: String(m.id) }); setPayGone(null); }} title={m.name} />
+  ));
+
   return (
-    <form ref={form} className={styles.columns} onSubmit={submit} noValidate>
-      <div className={styles.form}>
-        <section className={styles.box}>
-          <fieldset className={styles.day} data-field="date" aria-describedby={dayText}>
-            <legend>Dia de entrega</legend>
-            {current.menuClosed ? <MenuClosed actions={<Button size="sm" onClick={removeWeekly}>Remover itens do menu</Button>} /> : <>
-            {current.weekly && <Text size="sm">Tens itens do menu da semana. <b>{menuDaysText(days, shop.menu)}</b>. Para outro dia, tira-os da encomenda.</Text>}
-            <Calendar locale="pt-PT" weekStartsOn={1} min={toLocal(available[0].date)} max={toLocal(days[days.length - 1].date)} value={chosen ? toLocal(chosen) : null}
-              isDateDisabled={(d) => !available.some((day) => day.date === toText(d))} onChange={(d) => { setDate(toText(d)); setDayGone(null); }} />
-            </>}
-            <div id={dayText} aria-live="polite">
-              {chosen ? <p data-chosen><b>Entrega {formatDate(chosen)}</b></p> : errors.date ? <p className={styles.error}>{errors.date}</p> : !current.menuClosed && <Text size="sm" tone="muted">Os dias apagados estão {current.weekly && "fora das datas do menu, "}cheios, fechados ou já não dão tempo.</Text>}
-            </div>
-          </fieldset>
-        </section>
-
-        <section className={styles.box}>
-          <h2>Os teus dados</h2>
-          <div data-field="phone">
-            {me ? (
-              <div className={styles.confirmed}>
-                <p data-identified tabIndex={-1}>Entraste com o número <b className={styles.nowrap}>{formatPhone(me.phone)}</b></p>
-                <LeaveButton />
-              </div>
-            ) : mustConfirm ? (
-              <PhoneLogin problem={errors.phone} whatsapp={whatsapp} onEntered={() => { entering.current = true; }}
-                onSkip={() => { setSkipped(true); requestAnimationFrame(() => focusField(form.current, "phone")); }} />
-            ) : (
-              <Field label="Telemóvel" error={!!errors.phone} hint={errors.phone ?? (confirm ? "Vamos confirmar o teu número por WhatsApp quando tratarmos do pedido." : undefined)}>
-                <PhoneInput defaultCountry="PT" required value={contact.phone} onChange={(value) => customer.set({ ...contact, phone: value })} />
-              </Field>
-            )}
-          </div>
-          {!me && (
-            <Collapsible title="Tens um código de cliente?">
-              <CodeLogin whatsapp={whatsapp} onEntered={() => { entering.current = true; }} />
-            </Collapsible>
-          )}
-          <div data-field="name"><Field label="Nome" error={!!errors.name} hint={errors.name}>
-            <Input autoComplete="name" required maxLength={80} value={contact.name} onChange={(e) => customer.set({ ...contact, name: e.target.value })} />
-          </Field></div>
-          <div data-field="address"><Field label="Morada" error={!!errors.address} hint={errors.address}>
-            <Input autoComplete="street-address" required maxLength={200} value={contact.address} onChange={(e) => customer.set({ ...contact, address: e.target.value })} />
-          </Field></div>
-          <div data-field="zone"><ZoneSelect zones={zones} current={current} error={errors.zone} /></div>
-          <Field label="Notas (opcional)" hint="Diz-nos aqui se tens alergias ou restrições alimentares.">
-            <Textarea maxLength={500} value={notes} onChange={(e) => checkoutDraft.set({ ...checkoutDraft.get(), notes: e.target.value })} />
-          </Field>
-        </section>
-
-        {me ? me.balanceCents > 0 && (
-          <section className={styles.box}>
-            <h2>Pagamento</h2>
-            <Checkbox checked={useCredits} onChange={(e) => setCreditsOf(e.target.checked ? me.id : null)} label="Pagar com os meus créditos"
-              description={`Tens ${formatEuro(me.balanceCents)}. ${missingCents ? `Faltam ${formatEuro(missingCents)}, que combinamos por WhatsApp` : "Cobre o pedido todo"}. Descontamos quando confirmarmos o pedido.`} />
-          </section>
-        ) : credits && (
-          <section className={styles.box}>
-            <h2>Pagamento</h2>
-            {/* Igual para todos: não reage ao telemóvel nem diz quem tem saldo. */}
-            <Text>{`Tens créditos? Para os usares, ${confirm ? "confirma o teu número ou " : ""}usa o teu código de cliente em “Os teus dados”, ou diz-nos por WhatsApp.`}</Text>
-          </section>
-        )}
-      </div>
-
-      <div className={styles.form}>
-        <section className={styles.box}>
-          <h2>Resumo</h2>
-          <CartNotices current={current} />
-          <ul className={styles.lines}>
-            {current.saved.map((line) => {
-              const now = current.lines.find((l) => l.key === lineKey(line.ref));
-              return now ? (
-                <li key={now.key}>
-                  <div className={styles.lineTop}><p>{now.quantity} × <b>{now.name}</b>{now.sizeName && ` (${now.sizeName})`}</p><LinePrice line={now} /></div>
-                  {now.description && <p className={styles.lineText}>{now.description}</p>}
-                </li>
-              ) : (
-                <li key={lineKey(line.ref)} className={styles.gone}>
-                  <div className={styles.lineTop}><b>{line.seen.name}</b>
-                    <Button size="sm" variant="ghost" aria-label={`Remover ${line.seen.name}`} onClick={() => cart.set(cart.get().filter((l) => lineKey(l.ref) !== lineKey(line.ref)))}>Remover</Button>
+    <>
+      <form ref={form} className={css.columns} onSubmit={submit} noValidate>
+        <Summary current={current} zone={zone} totalCents={totalCents} />
+        <div className={css.form}>
+          <section className={styles.box} data-field="date">
+            <fieldset className={css.group} aria-describedby={dayText}>
+              <legend className={css.title}>Dia de entrega</legend>
+              {current.menuClosed ? <MenuClosed actions={<Button size="sm" onClick={removeWeekly}>Remover itens do menu</Button>} /> : (
+                <>
+                  {current.weekly && <Text size="sm">Tens itens do menu da semana. <b>{menuDaysText(days, shop.menu)}</b>.</Text>}
+                  <div className={css.options}>
+                    {available.map((d) => <Choice key={d.date} type="radio" name="dia" data-date={d.date} checked={d.date === chosen} onChange={() => { setDraft({ date: d.date }); setDayGone(null); }} title={fullDate(d.date)} />)}
                   </div>
-                  <p className={styles.goneText}>Já não está disponível</p>
-                </li>
-              );
-            })}
-          </ul>
-          <Button href="/encomendar" variant="ghost" icon="arrowLeft">Alterar a encomenda</Button>
-        </section>
-        <div className={styles.submit}>
-          {refusal && <Banner color="danger" title={refusal.title} description={refusal.oldTotalCents === undefined ? refusal.description
-            : <>{refusal.oldTotalCents !== totalCents && <>O total passou de {formatEuro(refusal.oldTotalCents)} para <b>{formatEuro(totalCents)}</b>. </>}Revê o resumo e confirma outra vez.</>} />}
-          {joined && !refusal && <Banner color="success" title={`Tens ${shop.discountPercent}% de desconto.`} description={normalCents !== totalCents && <>O total passou de {formatEuro(normalCents)} para <b>{formatEuro(totalCents)}</b>.</>} />}
-          <Totals {...current.totals} feeCents={current.zone?.feeCents ?? null} />
-          {notices && <Text size="sm">{notices === "ligados" ? "Ao confirmar, aceitas receber da Bué FIT! os avisos deste pedido por WhatsApp. Podes parar quando quiseres."
-            : "Não recebes avisos por WhatsApp. Para voltar a receber, fala connosco."}</Text>}
-          <Button type="submit" variant="fill" color="primary" size="lg" block disabled={pending}>{pending ? "A registar…" : "Confirmar pedido"}</Button>
-          <Text size="sm" tone="muted">{note}</Text>
+                </>
+              )}
+              <div id={dayText} role="status">{errors.date && <p className={styles.error}>{errors.date}</p>}</div>
+            </fieldset>
+          </section>
+
+          <section className={styles.box}>
+            <h2>Os teus dados</h2>
+            {!me && <CodeLogin optional whatsapp={whatsapp} onEntered={() => { entering.current = true; }} />}
+            <div data-field="phone">
+              {me ? (
+                <div className={styles.confirmed}>
+                  <p data-identified tabIndex={-1}>Entraste com o número <b className={styles.nowrap}>{formatPhone(me.phone)}</b></p>
+                  <LeaveButton />
+                </div>
+              ) : mustConfirm ? (
+                <PhoneLogin problem={errors.phone} whatsapp={whatsapp} onEntered={() => { entering.current = true; }}
+                  onSkip={() => { setSkipped(true); requestAnimationFrame(() => focusField(form.current, "phone")); }} />
+              ) : (
+                <Field label="Telemóvel" error={!!errors.phone} hint={errors.phone ?? (confirm ? "Vamos confirmar o teu número por WhatsApp quando tratarmos do pedido." : undefined)}>
+                  <PhoneInput defaultCountry="PT" required value={contact.phone} onChange={(value) => customer.set({ ...contact, phone: value })} />
+                </Field>
+              )}
+            </div>
+            <div data-field="name"><Field label="Nome" error={!!errors.name} hint={errors.name}>
+              <Input autoComplete="name" required maxLength={80} value={contact.name} onChange={(e) => customer.set({ ...contact, name: e.target.value })} />
+            </Field></div>
+            {me && saved ? (
+              <div data-field="address">
+                <AddressPicker addresses={me.addresses} zones={zones} chosen={saved} error={errors.address} editing={editing} onEditing={setEditing}
+                  onChoose={(id, zoneId) => { setDraft({ address: id }); if (zoneId) zoneChoice.set(String(zoneId)); }} />
+              </div>
+            ) : (
+              <>
+                <div data-field="address"><Field label="Morada" error={!!errors.address} hint={errors.address}>
+                  <Input autoComplete="street-address" required maxLength={500} value={contact.address} onChange={(e) => customer.set({ ...contact, address: e.target.value })} />
+                </Field></div>
+                <div data-field="zone"><ZoneSelect zones={zones} current={current} error={errors.zone} /></div>
+              </>
+            )}
+            <Field label="Notas (opcional)" hint="Diz-nos aqui se tens alergias ou restrições alimentares.">
+              <Textarea maxLength={500} value={draft.notes} onChange={(e) => setDraft({ notes: e.target.value })} />
+            </Field>
+          </section>
+
+          <section className={styles.box}>
+            <h2>Pagamento</h2>
+            <fieldset className={css.group} data-field="method" aria-describedby={payText}>
+              <legend>Como queres pagar?</legend>
+              {!payments.length && <Text size="sm">Combinamos o pagamento por WhatsApp.</Text>}
+              <div className={css.options}>
+                {methodChoices("method", draft.method)}
+                {(me || credits) && ( // sem sessão é igual para todos: não reage ao telemóvel nem diz quem tem saldo
+                  <Choice type="radio" name="method" disabled={!balanceCents} checked={useCredits} onChange={() => { setDraft({ method: "creditos" }); setPayGone(null); }} title="Créditos Bué FIT!"
+                    description={!me ? "Usa o teu código de cliente para pagares com créditos" : !balanceCents ? "Não tens créditos"
+                      : `Tens ${formatEuro(balanceCents)}. ${missingCents ? `Faltam ${formatEuro(missingCents)}.` : "Cobre o pedido todo."} Descontamos quando confirmarmos o pedido.`} />
+                )}
+              </div>
+              <div id={payText} role="status">{errors.method && <p className={styles.error}>{errors.method}</p>}</div>
+            </fieldset>
+            {useCredits && missingCents > 0 && payments.length > 0 && (
+              <fieldset className={css.group} data-field="rest" aria-describedby={restText}>
+                <legend>Como queres pagar os {formatEuro(missingCents)} que faltam?</legend>
+                <div className={css.options}>{methodChoices("rest", draft.rest)}</div>
+                <div id={restText} role="status">{errors.rest && <p className={styles.error}>{errors.rest}</p>}</div>
+              </fieldset>
+            )}
+          </section>
+
+          <div className={css.submit}>
+            {refusal && <Banner color="danger" title={refusal.title} description={refusal.oldTotalCents === undefined ? refusal.description
+              : <>{refusal.oldTotalCents !== totalCents && <>O total passou de {formatEuro(refusal.oldTotalCents)} para <b>{formatEuro(totalCents)}</b>. </>}Revê o resumo e confirma outra vez.</>} />}
+            {joined && !refusal && <Banner color="success" title={`Tens ${shop.discountPercent}% de desconto.`} description={normalCents !== totalCents && <>O total passou de {formatEuro(normalCents)} para <b>{formatEuro(totalCents)}</b>.</>} />}
+            <dl className={styles.totals} data-cart-totals><div className={styles.grand}><dt>{zone ? "Total" : "Total sem entrega"}</dt><dd>{formatEuro(totalCents)}</dd></div></dl>
+            {notices && <Text size="sm">{notices === "ligados" ? "Ao confirmar, aceitas receber da Bué FIT! os avisos deste pedido por WhatsApp. Podes parar quando quiseres."
+              : "Não recebes avisos por WhatsApp. Para voltar a receber, fala connosco."}</Text>}
+            <Button type="submit" variant="fill" color="primary" size="lg" block disabled={pending}>{pending ? "A registar…" : "Confirmar pedido"}</Button>
+            <Text size="sm" tone="muted">{note}</Text>
+          </div>
         </div>
-      </div>
-    </form>
+      </form>
+      <Confirmer />
+    </>
   );
 }

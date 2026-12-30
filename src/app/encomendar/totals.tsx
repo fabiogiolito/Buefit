@@ -1,10 +1,10 @@
+import type { ReactNode } from "react";
 import type { AppliedPack } from "@/db/schema";
 import { formatEuro } from "@/lib/format";
 import { Price } from "./price";
 import styles from "./encomendar.module.css";
 
-/* Usado no carrinho, ao finalizar e na página do pedido. */
-export function Totals({ subtotalCents, discountCents, customerDiscountCents = 0, manualDiscountCents = 0, packs, feeCents, zoneName, creditCents = 0 }: {
+type Amounts = {
   subtotalCents: number; // a preços normais
   discountCents: number; // o desconto todo
   customerDiscountCents?: number; // a parte do cliente, já incluída em discountCents: vê-se no subtotal, sem linha própria
@@ -13,31 +13,31 @@ export function Totals({ subtotalCents, discountCents, customerDiscountCents = 0
   feeCents: number | null; // null = zona por escolher
   zoneName?: string;
   creditCents?: number; // créditos já descontados, na página do pedido
-}) {
+};
+type Row = { label: string; value?: ReactNode; kind?: "discount" | "grand" };
+
+/* As linhas dos valores, para a lista daqui e para a tabela de finalizar. */
+export function totalRows({ subtotalCents, discountCents, customerDiscountCents = 0, manualDiscountCents = 0, packs, feeCents, zoneName, creditCents = 0 }: Amounts): Row[] {
   const [pack] = packs;
   const totalCents = subtotalCents - discountCents + (feeCents ?? 0);
   const packDiscountCents = discountCents - customerDiscountCents - manualDiscountCents;
+  const rows: (Row | false)[] = [
+    { label: "Subtotal", value: <Price cents={subtotalCents} mine={subtotalCents - customerDiscountCents} /> },
+    packDiscountCents > 0 && { label: packs.length === 1 ? `Pacote ${pack.label} (${pack.packs.join("+")})` : "Desconto de pacotes", value: `−${formatEuro(packDiscountCents)}`, kind: "discount" },
+    manualDiscountCents > 0 && { label: "Desconto", value: `−${formatEuro(manualDiscountCents)}`, kind: "discount" },
+    { label: `Entrega${zoneName ? ` (${zoneName})` : ""}`, value: feeCents === null ? "—" : formatEuro(feeCents) },
+    { label: feeCents === null ? "Total sem entrega" : "Total", value: formatEuro(totalCents), kind: "grand" },
+    creditCents > 0 && { label: "Créditos", value: `−${formatEuro(creditCents)}`, kind: "discount" },
+    creditCents > 0 && (creditCents < totalCents ? { label: "Valor a pagar", value: formatEuro(totalCents - creditCents), kind: "grand" } : { label: "Pago com créditos", kind: "grand" }),
+  ];
+  return rows.filter((row) => row !== false);
+}
+
+/* Usado no carrinho e na página do pedido. */
+export function Totals(amounts: Amounts) {
   return (
     <dl className={styles.totals} data-cart-totals>
-      <div><dt>Subtotal</dt><dd><Price cents={subtotalCents} mine={subtotalCents - customerDiscountCents} /></dd></div>
-      {packDiscountCents > 0 && (
-        <div className={styles.discount}>
-          <dt>{packs.length === 1 ? `Pacote ${pack.label} (${pack.packs.join("+")})` : "Desconto de pacotes"}</dt>
-          <dd>−{formatEuro(packDiscountCents)}</dd>
-        </div>
-      )}
-      {manualDiscountCents > 0 && <div className={styles.discount}><dt>Desconto</dt><dd>−{formatEuro(manualDiscountCents)}</dd></div>}
-      <div><dt>Entrega{zoneName && ` (${zoneName})`}</dt><dd>{feeCents === null ? "—" : formatEuro(feeCents)}</dd></div>
-      <div className={styles.grand}>
-        <dt>{feeCents === null ? "Total sem entrega" : "Total"}</dt>
-        <dd>{formatEuro(totalCents)}</dd>
-      </div>
-      {creditCents > 0 && (
-        <>
-          <div className={styles.discount}><dt>Créditos</dt><dd>−{formatEuro(creditCents)}</dd></div>
-          <div className={styles.grand}>{creditCents < totalCents ? <><dt>Valor a pagar</dt><dd>{formatEuro(totalCents - creditCents)}</dd></> : <dt>Pago com créditos</dt>}</div>
-        </>
-      )}
+      {totalRows(amounts).map(({ label, value, kind }) => <div key={label} className={kind && styles[kind]}><dt>{label}</dt>{value && <dd>{value}</dd>}</div>)}
     </dl>
   );
 }

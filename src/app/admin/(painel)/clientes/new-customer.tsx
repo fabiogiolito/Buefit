@@ -4,19 +4,20 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, Field, Input, Modal, Select, Textarea, toast } from "uizg";
 import { EditDrawer } from "../components/save";
-import { addCustomer, type CustomerForm, type EntryLink as Entry } from "./actions";
+import { addCustomer, type AddressForm, type CustomerForm, type EntryLink as Entry } from "./actions";
 import css from "./clientes.module.css";
 import { EntryLink } from "./entry-link";
 
-const blank: CustomerForm = { name: "", phone: "", address: "", zoneId: "", notes: "", companyName: "", discountPercent: "" };
+type Fields = CustomerForm & AddressForm;
+const blank: Fields = { name: "", phone: "", address: "", zoneId: "", notes: "", companyName: "", discountPercent: "" };
 
 /* No topo da lista. Depois de criar, mostra logo o link de entrada. */
 export function NewCustomer({ zones }: { zones: { id: number; name: string }[] }) {
   const router = useRouter();
-  const [form, setForm] = useState<CustomerForm | null>(null);
+  const [form, setForm] = useState<Fields | null>(null);
   const [made, setMade] = useState<{ id: number; name: string; entry: Entry } | null>(null);
   const [shown, setShown] = useState(false);
-  const field = (name: keyof CustomerForm) => ({ value: form?.[name] ?? "", onChange: (e: { target: { value: string } }) => setForm((f) => ({ ...(f ?? blank), [name]: e.target.value })) });
+  const field = (name: keyof Fields) => ({ value: form?.[name] ?? "", onChange: (e: { target: { value: string } }) => setForm((f) => ({ ...(f ?? blank), [name]: e.target.value })) });
   return (
     <>
       <Button icon="plus" variant="fill" color="primary" onClick={() => setForm(blank)}>Novo cliente</Button>

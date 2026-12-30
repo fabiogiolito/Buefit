@@ -79,6 +79,12 @@ export function formatDate(date: string, style: "long" | "short" | "numeric" = "
   return new Intl.DateTimeFormat("pt-PT", { ...options, timeZone: "UTC" }).format(utc(date));
 }
 
+/* 'Segunda-feira, 4 de janeiro de 2027' */
+export function fullDate(date: string): string {
+  const text = formatDate(date);
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)} de ${date.slice(0, 4)}`;
+}
+
 /* 'Segunda, 4 jan' · 'Hoje, segunda, 4 jan' · 'Segunda, 4 jan 2027', se o ano não for o atual */
 export function shortDay(date: string, today: string): string {
   const name = WEEKDAYS[weekday(date) - 1];

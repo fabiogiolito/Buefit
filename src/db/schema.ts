@@ -242,8 +242,6 @@ export const customers = pgTable("customers", {
   phone: text().notNull().unique(), // E.164, ver src/lib/phone.ts
   name: text(),
   notes: text(), // internas da equipa, nunca mostrar na loja
-  lastZoneId: integer().references(() => zones.id),
-  lastAddress: text(),
   companyName: text(), // opcional; só a equipa e o próprio cliente o veem
   discountPercent: smallint().notNull().default(0), // na loja só conta com o cliente identificado
   /* Registo junto a outro: fica só para reconhecer o telemóvel antigo. Aponta sempre para o registo final, nunca há cadeias. */
@@ -255,6 +253,22 @@ export const customers = pgTable("customers", {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [index().on(t.mergedIntoId), check("customers_phone_e164", sql`${t.phone} ~ '^\\+[1-9][0-9]{7,14}$'`), check("customers_discount", sql`${t.discountPercent} between 0 and 100`)]);
+
+/* Moradas do cliente. Só se gravam em src/db/addresses.ts, que garante haver sempre uma padrão e o limite por cliente. Os pedidos
+   guardam o seu próprio texto. `address` vazia: só se sabe a zona, e a loja não a mostra. */
+export const customerAddresses = pgTable("customer_addresses", {
+  id: uuid().primaryKey().defaultRandom(), // vai para o browser do cliente: aleatório, para não dizer quantas há
+  customerId: integer().notNull().references(() => customers.id, { onDelete: "cascade" }),
+  address: text().notNull(),
+  zoneId: integer().references(() => zones.id), // null = por indicar
+  isDefault: boolean().notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index().on(t.customerId),
+  uniqueIndex("customer_addresses_one_default").on(t.customerId).where(sql`${t.isDefault}`),
+  check("customer_addresses_filled", sql`${t.address} <> '' or ${t.zoneId} is not null`),
+]);
 
 /* Códigos de cliente errados, por IP. Uma linha apaga-se com um código certo ou 24 horas depois de `blockedUntil`. */
 export const codeFailures = pgTable("code_failures", {

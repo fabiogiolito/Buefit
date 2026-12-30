@@ -13,7 +13,7 @@ const common: Record<string, string> = {
 
 /* Exemplos de cada variável. A mensagem do pedido aceita mais (src/app/pedido/[token]/page.tsx). */
 export const messageVariables = (key: string): Record<string, string> => key === "order"
-  ? { ...common, dia: common.data, zona: "Lisboa", itens: "- 5x Frango com arroz (M)\n- 1x Sopa de legumes" }
+  ? { ...common, dia: common.data, zona: "Lisboa", pagamento: "MB WAY", itens: "- 5x Frango com arroz (M)\n- 1x Sopa de legumes" }
   : key === "login" ? { nome: common.nome, link: "https://buefit.com/login#EXEM-PLOE-XEMP-LOEX-EMPL-OEXE", codigo: "EXEM-PLOE-XEMP-LOEX-EMPL-OEXE" }
   : key === "reminder" ? { ...common, quando: "amanhã" } // {quando}: ver whenText(), em dates.ts
   : key === "confirmedPaid" ? { numero: common.numero, nome: common.nome, link: common.link, data: common.data } : common; // sem {total}: não há nada a pagar

@@ -8,7 +8,7 @@ import { run, toastError } from "../../../components/save";
 import { merge } from "../../actions";
 import css from "../../clientes.module.css";
 
-export type Side = { id: number; name: string; company: string; discountPercent: number; phones: string[]; address: string; zone: string; notes: string; orders: number; balanceCents: number; hasCode: boolean };
+export type Side = { id: number; name: string; company: string; discountPercent: number; phones: string[]; addresses: string[]; notes: string; orders: number; balanceCents: number; hasCode: boolean };
 
 const ordersMoved = (n: number) => (n === 0 ? "Nenhum pedido muda" : n === 1 ? "1 pedido muda" : `${n} pedidos mudam`);
 
@@ -23,7 +23,7 @@ export function MergeForm({ sides, back }: { sides: [Side, Side]; back: string }
     if (busy) return;
     const ok = await confirm({
       title: `Juntar em ${keep.name || keep.phones[0]}?`,
-      description: `${ordersMoved(remove.orders)} para este registo${remove.balanceCents ? ` e os créditos somam-se: ${formatEuro(keep.balanceCents + remove.balanceCents)}` : ""}. As notas dos dois ficam guardadas e o número ${remove.phones[0]} continua a ser reconhecido.${keep.hasCode && remove.hasCode ? " O link de entrada que esse registo tinha deixa de funcionar." : ""}${keep.discountPercent !== remove.discountPercent ? ` O desconto passa a ser o deste registo: ${keep.discountPercent}%, em vez de ${remove.discountPercent}%.` : ""} Não se pode desfazer.`,
+      description: `${ordersMoved(remove.orders)} para este registo${remove.balanceCents ? ` e os créditos somam-se: ${formatEuro(keep.balanceCents + remove.balanceCents)}` : ""}. As moradas e as notas dos dois ficam guardadas e o número ${remove.phones[0]} continua a ser reconhecido.${keep.hasCode && remove.hasCode ? " O link de entrada que esse registo tinha deixa de funcionar." : ""}${keep.discountPercent !== remove.discountPercent ? ` O desconto passa a ser o deste registo: ${keep.discountPercent}%, em vez de ${remove.discountPercent}%.` : ""} Não se pode desfazer.`,
       confirmLabel: "Juntar", cancelLabel: "Cancelar", danger: true,
     });
     if (!ok) return;
@@ -50,8 +50,7 @@ export function MergeForm({ sides, back }: { sides: [Side, Side]; back: string }
                 <div><dt>Empresa</dt><dd>{filled(side.company, remove.company)}</dd></div>
                 <div><dt>Desconto</dt><dd>{side.discountPercent}%</dd></div>
                 <div><dt>Telemóvel</dt><dd>{side.phones.join(", ")}</dd></div>
-                <div><dt>Morada</dt><dd>{filled(side.address, remove.address)}</dd></div>
-                <div><dt>Zona</dt><dd>{filled(side.zone, remove.zone)}</dd></div>
+                <div><dt>Moradas</dt><dd>{side.addresses.join("; ") || "—"}{kept && remove.addresses.length > 0 && " + as do outro registo, sem repetir"}</dd></div>
                 <div><dt>Notas internas</dt><dd>{side.notes || "—"}</dd></div>
                 <div><dt>Pedidos, incluindo arquivados</dt><dd>{side.orders}</dd></div>
                 <div><dt>Créditos</dt><dd>{formatEuro(side.balanceCents)}{kept && remove.balanceCents > 0 && ` + ${formatEuro(remove.balanceCents)} do outro registo = ${formatEuro(side.balanceCents + remove.balanceCents)}`}</dd></div>

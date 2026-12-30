@@ -17,7 +17,7 @@ export const defaultSettings = {
      É mostrada na página pública do pedido, por isso não tem morada nem telemóvel.
      A do link de entrada (login) só aceita {nome}, {link} e {codigo}. */
   messages: {
-    order: "*Encomenda Bué FIT! {numero}*\n{link}",
+    order: "*Encomenda Bué FIT! {numero}*\n{link}\nPagamento: {pagamento}",
     confirmed: "Olá {nome}! O teu pedido {numero} está confirmado. Entregamos {data}. Total a pagar: {total}.\n{link}",
     confirmedPaid: "Olá {nome}! O teu pedido {numero} está confirmado e não falta pagar nada. Entregamos {data}.\n{link}",
     reminder: "Olá {nome}! A tua encomenda Bué FIT! {numero} chega {quando}.",

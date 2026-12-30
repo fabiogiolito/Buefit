@@ -4,6 +4,7 @@
    reservado (+351 900 000 0xx) e os itens de compras com os textos daqui. */
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, eq, gte, inArray, like, or } from "drizzle-orm";
+import { saveAddress } from "../src/db/addresses.ts";
 import { readPlan } from "../src/db/agenda.ts";
 import { readCatalog, readSettings } from "../src/db/catalog.ts";
 import { customerCodeHash, randomCustomerCode } from "../src/db/codes.ts";
@@ -121,7 +122,7 @@ discounted.discountPercent = 10;
 Object.assign(company, { discountPercent: 15, companyName: "Oficina do Exemplo, Lda." });
 /* Só fichas, sem pedidos: uma repetida, para juntar à do cliente com desconto, e outra só com telemóvel. */
 const extras = [
-  { phone: `${PREFIX}${names.length + 1}`, name: "Carla Simoes", lastAddress: discounted.address },
+  { phone: `${PREFIX}${names.length + 1}`, name: "Carla Simoes" },
   { phone: `${PREFIX}${names.length + 2}` },
 ];
 
@@ -173,10 +174,14 @@ await db.transaction(async (tx) => {
   const ids = new Map<string, number>();
   for (const c of customers) {
     const first = plans.find((p) => p.customer === c)?.created ?? now;
-    const [row] = await tx.insert(t.customers).values({ phone: c.phone, name: c.name, lastZoneId: c.zone.id, lastAddress: c.address, companyName: c.companyName, discountPercent: c.discountPercent, createdAt: first, updatedAt: first }).returning();
+    const [row] = await tx.insert(t.customers).values({ phone: c.phone, name: c.name, companyName: c.companyName, discountPercent: c.discountPercent, createdAt: first, updatedAt: first }).returning();
     ids.set(c.phone, row.id);
+    await saveAddress(tx, row.id, null, { address: c.address, zoneId: c.zone.id });
   }
-  await tx.insert(t.customers).values(extras);
+  /* O primeiro tem duas moradas, para as escolher ao finalizar. */
+  await saveAddress(tx, ids.get(customers[0].phone)!, null, { address: `${streets[0]} 200, escritório`, zoneId: zones[1 % zones.length].id });
+  const [repeated] = await tx.insert(t.customers).values(extras).returning({ id: t.customers.id });
+  await saveAddress(tx, repeated.id, null, { address: discounted.address, zoneId: null });
 
   for (const [index, { forced, date, status, customer, created }] of plans.entries()) {
     const items = randomLines(date);

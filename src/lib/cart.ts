@@ -238,9 +238,7 @@ export function resolveCart<T extends CartEntry>(entries: T[], shop: ShopData) {
 /* Marmitas, sopas e sumos do menu da semana. */
 export const isWeekly = (ref: CartRef) => "itemId" in ref;
 
-/* Dias que se podem escolher. Com algum item do menu da semana, só os que são dias de entrega desse menu. */
-export const openDays = <D extends { date: string; available: boolean }>(days: D[], weekly: boolean, menu: Period | null): D[] =>
-  days.filter((d) => d.available && (!weekly || (menu !== null && inPeriod(d.date, menu))));
+export { openDays } from "./delivery.ts"; // os dias que se podem escolher
 
 /* Os dias em que o menu ainda se entrega, dos que a loja mostra. Um dia cheio conta; um sem entregas tem capacidade 0. */
 export const menuDays = (days: DeliveryDay[], menu: Period | null): string[] =>
