@@ -74,7 +74,7 @@ export function MenuEditor({ menu, items, sections, diets, suggestions }: { menu
     if (!period.startsOn || !period.endsOn) return toastError("Escolhe o primeiro e o último dia do menu.");
     const pending = draft.filter((d) => d.diets.violates === null || d.diets.unreviewed.some((k) => diets.some((x) => x.key === k && !x.archived))).length;
     const ok = await confirm({
-      title: `Publicar ${menu.label}?`,
+      title: "Publicar este menu?",
       description: (
         <>
           {plural(meals.length, "marmita", "marmitas")} e {plural(draft.length - meals.length, "sopa ou sumo", "sopas e sumos")}.{" "}
