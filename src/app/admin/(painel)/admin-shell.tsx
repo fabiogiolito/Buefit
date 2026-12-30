@@ -8,6 +8,7 @@ const sections: { title: string; items: { slug: string; label: string; icon: Ico
   { title: "Operação", items: [
     { slug: "pedidos", label: "Pedidos", icon: "clipboardList" },
     { slug: "cozinha", label: "Cozinha", icon: "chefHat" },
+    { slug: "compras", label: "Compras", icon: "shoppingBasket" },
     { slug: "agenda", label: "Agenda", icon: "calendarDays" },
     { slug: "clientes", label: "Clientes", icon: "users" },
     { slug: "estatisticas", label: "Estatísticas", icon: "chartColumn" },
