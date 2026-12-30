@@ -1,12 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import { Baloo_2, Nunito } from "next/font/google";
+import { siteUrl } from "@/lib/site-url";
 import "./globals.css";
 
 const baloo = Baloo_2({ subsets: ["latin", "latin-ext"], variable: "--font-baloo" });
 const nunito = Nunito({ subsets: ["latin", "latin-ext"], variable: "--font-nunito" });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
+  metadataBase: new URL(siteUrl),
   title: "Bué FIT!",
   icons: { icon: "/images/favicon.png", apple: "/images/apple-touch-icon.png" },
 };

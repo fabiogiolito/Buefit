@@ -47,6 +47,18 @@ export function tierPrice(quantity: number, tiers: PriceTier[]): { totalCents: n
 const savingFor = (quantity: number, tiers: PriceTier[]) =>
   unitPrice(tiers)! * quantity - tierPrice(quantity, tiers).totalCents;
 
+/* Tabela de pacotes: uma linha por quantidade e uma célula por grupo (null = esse grupo não a tem). */
+export function packTable(groups: PriceGroup[]) {
+  const quantities = [...new Set(groups.flatMap((g) => g.tiers.map((t) => t.quantity)))].sort((a, b) => a - b);
+  return quantities.map((quantity) => ({
+    quantity,
+    cells: groups.map(({ tiers }) => {
+      const tier = tiers.find((t) => t.quantity === quantity);
+      return tier ? { eachCents: tier.priceCents / quantity, savingCents: Math.max(0, unitPrice(tiers)! * quantity - tier.priceCents) } : null;
+    }),
+  }));
+}
+
 /* Junta as quantidades por grupo, pela ordem em que aparecem no carrinho. */
 function countByGroup(items: PricedItem[], groups: PriceGroup[]) {
   const counts = new Map<PriceGroup, number>();
