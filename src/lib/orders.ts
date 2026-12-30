@@ -108,6 +108,30 @@ export function dayWarning(date: string, days: DeliveryDay[], savedDate: string 
   return day.reason === "antecedencia" && !own ? "Este dia já não cumpre a antecedência da loja." : null;
 }
 
+/* As escolhas ao aprovar: o dia do pedido, primeiro, e as próximas entregas com capacidade. O próprio pedido não ocupa lugar.
+   `capacity` a null é um dia fora do que a loja mostra: já passou ou ainda não abriu. */
+export type ApprovalDay = { date: string; own: boolean; capacity: number | null; booked: number };
+const APPROVAL_DAYS = 4;
+export function approvalDay(date: string, days: DeliveryDay[], deliveryDate: string): ApprovalDay {
+  const day = days.find((d) => d.date === date);
+  const own = date === deliveryDate;
+  return { date, own, capacity: day?.capacity ?? null, booked: day ? day.booked - (own ? 1 : 0) : 0 };
+}
+export const approvalDays = (days: DeliveryDay[], deliveryDate: string): ApprovalDay[] =>
+  [deliveryDate, ...days.filter((d) => d.capacity > 0 && d.date !== deliveryDate).slice(0, APPROVAL_DAYS).map((d) => d.date)].map((date) => approvalDay(date, days, deliveryDate));
+
+/* '8 lugares livres' · '1 lugar livre' · 'Cheio, 20 de 20' */
+export function placesText({ capacity, booked }: ApprovalDay): string | null {
+  if (capacity === null) return null;
+  if (!capacity) return "Sem entregas";
+  const free = capacity - booked;
+  return free > 0 ? `${free} ${free === 1 ? "lugar livre" : "lugares livres"}` : `Cheio, ${booked} de ${capacity}`;
+}
+
+/* dayWarning() não avisa quando o dia do próprio pedido já passou, porque o formulário o deixa ficar. Ao aprovar, avisa. */
+export const approvalWarning = (date: string, days: DeliveryDay[], deliveryDate: string) =>
+  dayWarning(date, days, deliveryDate) ?? (days.length && date < days[0].date ? "Este dia já passou." : null);
+
 /* 'há 3 horas', 'há 12 dias' */
 export function timeAgo(from: Date, now: Date): string {
   const minutes = Math.max(0, Math.floor((now.getTime() - from.getTime()) / 6e4));

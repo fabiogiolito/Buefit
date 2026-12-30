@@ -1,7 +1,10 @@
 import { orderStatuses, type OrderStatus } from "@/lib/orders";
 
-/* Os criados ficam de fora até a equipa os receber; os arquivados nunca contam. */
-export const defaultStatuses: OrderStatus[] = ["recebido", "aprovado", "em_preparacao", "entregue"];
+/* Só os confirmados. Os entregues também contam, para os totais não encolherem ao longo do dia; os arquivados nunca. */
+export const defaultStatuses: OrderStatus[] = ["aprovado", "em_preparacao", "entregue"];
+
+/* Os que a equipa ainda não aprovou. */
+export const waitingStatuses: OrderStatus[] = ["criado", "recebido"];
 
 export function parseStatuses(value: string): OrderStatus[] {
   const list = value.split(",");

@@ -7,18 +7,20 @@ import { formatDateTime } from "@/lib/dates";
 import { orderNumber } from "@/lib/format";
 import { statusLabels } from "@/lib/orders";
 import { PaymentBadge, PhoneBadge, StatusBadge, WhatsAppButton } from "../badges";
+import type { OrderMessage } from "../message";
 import type { FormOptions } from "../options";
 import { OrderForm } from "../order-form";
 import styles from "../pedidos.module.css";
 import { StatusActions } from "../status-actions";
 import { CreditsCard } from "./credits-card";
+import { MessageCard } from "./message-card";
 import { PaymentCard } from "./payment-card";
 
-type Props = { order: OrderView; options: FormOptions; methods: { id: number; name: string; active: boolean }[]; publicUrl: string; asked: boolean };
+type Props = { order: OrderView; options: FormOptions; methods: { id: number; name: string; active: boolean }[]; publicUrl: string; asked: boolean; message: OrderMessage | null };
 
 /* `order` chega fresco a cada mudança. O formulário trabalha sobre `base`, o pedido como estava quando
    foi aberto ou gravado, e só passa para o novo se não tiver nada por gravar (ver OrderForm). */
-export function OrderDetail({ order, options, methods, publicUrl, asked }: Props) {
+export function OrderDetail({ order, options, methods, publicUrl, asked, message }: Props) {
   const [base, setBase] = useState(order);
   const [version, setVersion] = useState(order.version);
   /* Mudar o estado ou o pagamento aqui não é um conflito com o formulário aberto, se ninguém mexeu no meio. */
@@ -44,6 +46,7 @@ export function OrderDetail({ order, options, methods, publicUrl, asked }: Props
       </div>
       <div className={styles.columns}>
         <div className={styles.side}>
+          {message && <MessageCard message={message} />}
           <CreditsCard order={order} onVersion={onVersion} />
           <PaymentCard order={order} methods={methods} onVersion={onVersion} />
         </div>

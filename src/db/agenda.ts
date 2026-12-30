@@ -1,11 +1,11 @@
 /* Agenda de entregas: ler a semana e o dia, ordenar a rota, entregar, cobrar e registar lembretes.
    Recebe sempre a ligação ou a transação; a sessão verifica-se em quem chama. */
 import { and, asc, eq, gte, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
-import { awaitsDelivery, daysLosingDelivery, type DeliveryPlan } from "../lib/delivery.ts";
+import { awaitsDelivery, daysLosingDelivery, deliveryList, type DeliveryPlan } from "../lib/delivery.ts";
 import type { CreditChange } from "../lib/credits.ts";
 import type { OrderStatus, PaymentStatus } from "../lib/orders.ts";
 import { inRoute, isMeal, routeGroups, routeStatuses } from "../lib/route.ts";
-import { lisbonNow } from "../lib/dates.ts";
+import { addDays, lisbonNow } from "../lib/dates.ts";
 import type { Db, Tx } from "./index.ts";
 import { waitingBalance } from "./credits.ts";
 import { changeStatus, restoreOrder, savePayment } from "./orders.ts";
@@ -51,6 +51,16 @@ export async function weekOrders(db: Source, from: string, to: string) {
     : [];
   const byOrder = Map.groupBy(items.filter((i) => isMeal(i.kind)), (i) => i.orderId);
   return rows.map((row) => ({ ...row, meals: (byOrder.get(row.id) ?? []).reduce((sum, i) => sum + i.quantity, 0) }));
+}
+
+/* As entregas que se podem escolher na cozinha e nas compras. `chosen` é o dia pedido no endereço, que pode estar fora da lista. */
+export async function readDeliveries(db: Source, today: string, chosen: string | null = null) {
+  const last = addDays(today, 365);
+  const outside = chosen && (chosen < today || chosen > last);
+  const [plan, orders, others] = await Promise.all([
+    readPlan(db, outside && chosen < today ? chosen : today), weekOrders(db, today, last), outside ? weekOrders(db, chosen, chosen) : [],
+  ]);
+  return deliveryList(plan, [...orders, ...others], today, chosen);
 }
 
 /* Tudo o que há para entregar num dia. Os criados também vêm: quem mostra separa-os. */

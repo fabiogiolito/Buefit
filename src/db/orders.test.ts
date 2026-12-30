@@ -1,7 +1,7 @@
 /* Precisa de uma base de dados local com `npm run db:setup`. Não deixa nada gravado: cada teste corre numa
    transação que se desfaz, ou num esquema à parte que se apaga. */
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import test, { after } from "node:test";
 import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -16,6 +16,7 @@ const url = process.env.DATABASE_URL;
 const options = { skip: !isLocalDatabase(url) && "sem base de dados local" };
 const { db } = options.skip ? { db: null! } : await import("./index.ts");
 const { changeStatus, createOrder, getOrder, listOrders, parseDraft, parseFilters, restoreOrder, savePayment, updateOrder } = await import("./orders.ts");
+const { addMovement, balanceOf, setUseCredits } = await import("./credits.ts");
 const { eraseCustomer } = await import("./customers.ts");
 const { codeFrom, importLegacy } = await import("./legacy-import.ts");
 const { setUserActive } = await import("./team.ts");
@@ -120,6 +121,38 @@ test("estados: conflito, anular, arquivar e repor", options, inTransaction(async
   assert.equal(restored.to, "aprovado");
   assert.deepEqual(await restoreOrder(tx, id, user.id), { ok: false, current: "aprovado" });
   assert.deepEqual((await read()).history.map((h) => h.to), ["aprovado", "arquivado", "aprovado", "recebido"]);
+}));
+
+test("aprovar para outro dia: limpa a rota e o lembrete, recusa se o dia mudou e anular repõe tudo", options, inTransaction(async (tx) => {
+  const { user, id, draft } = await fixture(tx);
+  const row = async () => (await tx.select().from(t.orders).where(eq(t.orders.id, id)))[0];
+  const customerId = (await row()).customerId!;
+  await addMovement(tx, { customerId, kind: "atribuicao", source: "troca", amountCents: 1000, paid: null, note: null, key: randomUUID(), userId: user.id });
+  await setUseCredits(tx, id, true, user.id);
+  await saveRoute(tx, draft.deliveryDate, [id]);
+  await markReminder(tx, id, user.id);
+  const [from, to] = [draft.deliveryDate, addDays(draft.deliveryDate, 2)];
+
+  // O mesmo dia: a rota e o lembrete ficam.
+  const same = await changeStatus(tx, id, "recebido", "aprovado", user.id, { from, to: from });
+  assert.ok(same.ok);
+  assert.ok((await row()).routePosition && (await row()).reminderSentAt);
+  await changeStatus(tx, id, "aprovado", "recebido", user.id);
+
+  const moved = await changeStatus(tx, id, "recebido", "aprovado", user.id, { from, to });
+  assert.ok(moved.ok);
+  assert.deepEqual(moved.day, { from, to });
+  const after = await row();
+  assert.deepEqual([after.status, after.deliveryDate, after.creditCents, after.routePosition, after.reminderSentAt, after.reminderUserId], ["aprovado", to, 1000, null, null, null]);
+
+  // Quem tinha o dia antigo à frente não grava nada.
+  assert.deepEqual(await changeStatus(tx, id, "aprovado", "recebido", user.id, { from, to }), { ok: false, current: "aprovado", dayChanged: true });
+  assert.equal((await row()).status, "aprovado");
+
+  assert.ok((await changeStatus(tx, id, "aprovado", "recebido", user.id, { from: to, to: from })).ok);
+  const undone = await row();
+  assert.deepEqual([undone.status, undone.deliveryDate, undone.creditCents], ["recebido", from, 0]);
+  assert.equal((await balanceOf(tx, customerId)).totalCents, 1000);
 }));
 
 test("entregar e desfazer: volta ao estado anterior e repetir não cria histórico", options, inTransaction(async (tx) => {

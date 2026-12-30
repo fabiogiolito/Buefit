@@ -1,8 +1,10 @@
 /* npm run db:exemplo
-   Cria clientes e pedidos fictícios à volta do dia de hoje, só numa base de dados local e depois de db:setup.
-   Repetir apaga e recria apenas os que usam o prefixo de telemóvel reservado (+351 900 000 0xx). */
+   Cria clientes, pedidos e itens de compras fictícios à volta do dia de hoje, só numa base de dados local e depois de db:setup.
+   Todos os pedidos caem em dias com entrega. Repetir apaga e recria apenas os que usam o prefixo de telemóvel
+   reservado (+351 900 000 0xx) e os itens de compras com os textos daqui. */
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, eq, gte, inArray, like, or } from "drizzle-orm";
+import { readPlan } from "../src/db/agenda.ts";
 import { readCatalog, readSettings } from "../src/db/catalog.ts";
 import { customerCodeHash, randomCustomerCode } from "../src/db/codes.ts";
 import { addMovement, setUseCredits, type NewMovement } from "../src/db/credits.ts";
@@ -10,7 +12,8 @@ import { db } from "../src/db/index.ts";
 import { isLocalDatabase } from "../src/db/local.ts";
 import { insertLine } from "../src/db/orders.ts";
 import * as t from "../src/db/schema.ts";
-import { addDays, isoWeek, lisbonNow, weekday } from "../src/lib/dates.ts";
+import { addDays, isoWeek, lisbonNow } from "../src/lib/dates.ts";
+import { deliveryDates } from "../src/lib/delivery.ts";
 import { resolveItem, shopData, type CartRef } from "../src/lib/cart.ts";
 import { mergeLines, orderAmounts, type OrderLine, type OrderStatus, type PaymentStatus } from "../src/lib/orders.ts";
 
@@ -45,18 +48,29 @@ const notes = [
 const catalog = await readCatalog(db);
 const zones = await db.select().from(t.zones).where(eq(t.zones.active, true)).orderBy(asc(t.zones.position));
 const methods = await db.select().from(t.paymentMethods).where(eq(t.paymentMethods.active, true)).orderBy(asc(t.paymentMethods.position));
-const [rules] = await db.select().from(t.deliveryRules);
 const menus = await db.select().from(t.weeklyMenus).where(eq(t.weeklyMenus.status, "publicado")).orderBy(asc(t.weeklyMenus.year), asc(t.weeklyMenus.week));
 const menuItems = await db.select().from(t.weeklyMenuItems).where(eq(t.weeklyMenuItems.active, true)).orderBy(asc(t.weeklyMenuItems.id));
 const shop = shopData(catalog, { items: menuItems }, (await readSettings(db)).poke);
 const [user] = await db.select({ id: t.users.id }).from(t.users).where(eq(t.users.active, true)).orderBy(asc(t.users.id)).limit(1);
-if (!zones.length || !methods.length || !rules || !menus.length || !catalog.priceGroups.length) {
+if (!zones.length || !methods.length || !menus.length || !catalog.priceGroups.length) {
   console.error("Falta o catálogo: corre primeiro npm run db:setup.");
   process.exit(1);
 }
 
 const now = new Date();
 const today = lisbonNow(now).date;
+
+/* Os dias com entrega, contando com os dias especiais. */
+const plan = await readPlan(db, addDays(today, -200));
+const open = plan ? deliveryDates(addDays(today, -200), addDays(today, 60), plan) : [];
+const [past, coming] = [open.filter((date) => date < today), open.filter((date) => date >= today)];
+if (!past.length || !coming.length) {
+  console.error("Não há dias de entrega: escolhe-os no admin, em Dias de entrega, e repete.");
+  process.exit(1);
+}
+/* A entrega mais próxima: para a frente se for de hoje em diante, para trás se já passou. */
+const nearest = (date: string) => (date >= today ? coming.find((d) => d >= date) ?? coming.at(-1)! : past.findLast((d) => d <= date) ?? past[0]);
+
 const at = (date: string, minutes = random(12 * 60)) => new Date(Date.parse(`${date}T08:00:00Z`) + minutes * 6e4);
 
 /* Menu da semana do pedido; antes do primeiro menu importado usa-se esse. */
@@ -114,10 +128,10 @@ const plans = Array.from({ length: ORDERS }, (_, i) => {
   const forced = special[i];
   // Mais pedidos perto de hoje do que há seis meses, como numa loja a crescer.
   const offset = forced?.day ?? (chance(25) ? random(15) : -Math.min(random(181), chance(50) ? random(181) : 180));
-  let date = addDays(today, offset);
-  while (!forced && !rules.weekdays.includes(weekday(date))) date = addDays(date, date > addDays(today, -170) ? -1 : 1);
+  const date = nearest(addDays(today, offset));
   const created = at(addDays(date, -1 - random(6)));
-  const pool = customers.filter((c) => date <= addDays(today, c.until)).flatMap((c) => Array<typeof c>(c.weight).fill(c));
+  const buyers = customers.filter((c) => date <= addDays(today, c.until));
+  const pool = (buyers.length ? buyers : customers).flatMap((c) => Array<typeof c>(c.weight).fill(c));
   const status = forced?.status
     ?? (chance(6) ? "arquivado" : date < today ? "entregue" : date === today ? pick(["aprovado", "em_preparacao", "entregue"] as const) : pick(["criado", "recebido", "recebido", "aprovado", "aprovado"] as const));
   return {
@@ -126,7 +140,18 @@ const plans = Array.from({ length: ORDERS }, (_, i) => {
   };
 }).sort((a, b) => a.created.getTime() - b.created.getTime());
 
+/* `delivery`: a posição na lista das próximas entregas; null = 'Sem dia'. */
+const shopping: { text: string; delivery: number | null; done?: true }[] = [
+  { text: "Peito de frango 5 kg", delivery: 0 }, { text: "Arroz 4 kg", delivery: 0 }, { text: "Brócolos 3 kg", delivery: 0, done: true },
+  { text: "Salmão 2 kg", delivery: 1 }, { text: "Batata-doce 6 kg", delivery: 1 },
+  { text: "Caixas para marmitas, 200", delivery: null }, { text: "Detergente da loiça", delivery: null },
+];
+
 await db.transaction(async (tx) => {
+  await tx.delete(t.shoppingItems).where(inArray(t.shoppingItems.text, shopping.map((s) => s.text)));
+  await tx.insert(t.shoppingItems).values(shopping.map(({ text, delivery, done }) =>
+    ({ text, deliveryDate: delivery === null ? null : coming[delivery] ?? null, ...(done && { doneAt: now, doneBy: user?.id ?? null }) })));
+
   const old = (await tx.select({ id: t.customers.id }).from(t.customers).where(like(t.customers.phone, `${PREFIX}__`))).map((c) => c.id);
   const mine = or(like(t.orders.customerPhone, `${PREFIX}__`), old.length ? inArray(t.orders.customerId, old) : undefined);
   await tx.delete(t.creditMovements).where(or(inArray(t.creditMovements.orderId, tx.select({ id: t.orders.id }).from(t.orders).where(mine)), old.length ? inArray(t.creditMovements.customerId, old) : undefined));
@@ -197,5 +222,5 @@ await db.transaction(async (tx) => {
   }
 });
 
-console.log(`Dados de exemplo: ${customers.length} clientes e ${plans.length} pedidos.${user ? "" : " Sem utilizadores, o histórico fica sem autor: cria um com npm run user:create e repete."}`);
+console.log(`Dados de exemplo: ${customers.length} clientes, ${plans.length} pedidos e ${shopping.length} itens de compras.${user ? "" : " Sem utilizadores, o histórico fica sem autor: cria um com npm run user:create e repete."}`);
 await db.$client.end();

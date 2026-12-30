@@ -41,8 +41,8 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 | `src/proxy.ts` | Dá o 404 a um token de pedido que não existe, antes de a página começar a ser enviada |
 | `src/app/pedido.html/` | Pedidos do site antigo. Não usa a base de dados e os textos ficam no código, de propósito |
 | `src/app/admin/(painel)/<secção>/` | Uma pasta por secção, com os seus componentes e `actions.ts`. A navegação está em `admin-shell.tsx` |
-| `src/app/admin/(painel)/components/` | Partilhado pelas páginas de conteúdo: `save.tsx` (rascunho, barra de gravar, gaveta), `item-list.tsx`, `diet-picker.tsx`, `price-input.tsx`, `data-table.tsx` (tabela só de leitura), `filter-bar.tsx` (pesquisa e filtros das listas) |
-| `src/app/admin/(painel)/agenda/` | Semana, `[dia]/` (rota, vista do estafeta e folha para imprimir), `disponibilidade/` e `lembrete/` (regista o toque no lembrete) |
+| `src/app/admin/(painel)/components/` | Partilhado pelas páginas de conteúdo: `save.tsx` (rascunho, barra de gravar, gaveta), `item-list.tsx`, `diet-picker.tsx`, `price-input.tsx`, `data-table.tsx` (tabela só de leitura), `filter-bar.tsx` (pesquisa e filtros das listas), `delivery-picker.tsx` (escolher a entrega, na cozinha e nas compras) |
+| `src/app/admin/(painel)/agenda/` | Semana, `[dia]/` (rota, vista do estafeta e folha para imprimir), `disponibilidade/` ("Dias de entrega") e `lembrete/` (regista o toque no lembrete) |
 | `src/app/dev/tema` | Componentes com o tema, só em desenvolvimento |
 | `src/app/admin/exportar/[tipo]/` | Os CSV das estatísticas. Fora de `(painel)`: só o `requireUser()` protege a rota |
 | `src/lib/` | Lógica pura, usada no browser, no servidor e nos testes: preços, datas, entregas, formatos, telemóvel, tempos de bloqueio (`lockout.ts`) |
@@ -86,6 +86,10 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 - Mudar o estado de um pedido grava também uma linha em `order_status_history`, na mesma transação. `paymentStatus = 'pago'` exige `paidAt`.
 - Criar um pedido: numa transação, `lockDeliveryDate(tx, data)`, depois `getDeliveryDays(tx)`, recalcular os preços com `src/lib/pricing.ts` e gravar.
 - `src/lib/delivery.ts` é o único sítio que decide se um dia tem entregas. Quem muda regras ou dias especiais passa por `changeAvailability()` (agenda), que chama `lockAvailability(tx)` e devolve os pedidos que ficariam num dia fechado.
+- Cozinha e Compras trabalham por entrega, com `?dia=` no endereço: a lista vem de `readDeliveries()` (`src/db/agenda.ts`) e escolhe-se no `DeliveryPicker`.
+- `shopping_items.deliveryDate` é a entrega para que se compra; `null` é "Sem dia".
+- Aprovar (de criado ou recebido para aprovado ou em preparação) passa sempre por `openApproval()`, em `pedidos/approval.tsx`. O dia confirma-se ou muda-se com o `day` de `changeStatus()`, que recusa se o dia já não for o que a pessoa via.
+- `confirmationMessage()`, em `src/lib/messages.ts`, é a única que escreve a mensagem de confirmação ao cliente.
 - `routePosition` e o lembrete são do dia: mudar a data de um pedido limpa-os. Gravam-se sem mexer em `updatedAt`, para não dar conflito a quem tem o pedido aberto.
 - `src/lib/cart.ts` transforma referências e catálogo em linhas com preço, igual no browser e no servidor. `readCatalog(tx)`, `readActiveMenu(tx, agora)`, `readSettings(tx)` e `readZones(tx)` leem sem cache, dentro da transação.
 - Os testes de `src/server/orders.test.ts` criam e limpam `<base de dados>_test`, e só correm com o Postgres local.

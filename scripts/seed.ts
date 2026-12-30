@@ -140,7 +140,7 @@ await db.transaction(async (tx) => {
     await once(tx, `pagamento:${name}`, () => tx.insert(t.paymentMethods).values({ name, position: i }).onConflictDoNothing());
 
   await once(tx, "entregas", () => tx.insert(t.deliveryRules).values(
-    { weekdays: [1, 2, 3, 4, 5], dailyCapacity: 20, minDays: 1, cutoffTime: "18:00", horizonDays: 21 }).onConflictDoNothing());
+    { weekdays: [1, 3], dailyCapacity: 20, minDays: 1, cutoffTime: "18:00", horizonDays: 21 }).onConflictDoNothing());
 
   const initial = {
     ...defaultSettings,

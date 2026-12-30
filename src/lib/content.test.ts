@@ -5,7 +5,8 @@ import { answerDiet, mediaError, nextCode, safeDiets, uniqueSlug } from "./catal
 import { lisbonNow } from "./dates.ts";
 import { parseEuro } from "./format.ts";
 import { cleanDishes, dishKey, menuDayWarning, menuLabel, parseWeekKey, proposeWeek, weekChoices, weekKey, weekLabel, weekPeriod } from "./menu.ts";
-import { templateError } from "./messages.ts";
+import { confirmationMessage, templateError } from "./messages.ts";
+import { defaultSettings } from "../db/settings.ts";
 import { flattenTexts, replaceTexts } from "./texts.ts";
 import { tierInfo } from "./tiers.ts";
 
@@ -80,6 +81,20 @@ test("modelos de mensagem", () => {
   assert.equal(templateError("order", "Olá {numero}"), "Falta {link} nesta mensagem.");
   assert.match(templateError("reminder", "Olá {nome")!, /chaveta/);
   assert.ok(templateError("reminder", " "));
+});
+
+test("mensagem de confirmação: o modelo depende do que falta pagar", () => {
+  const { messages } = defaultSettings;
+  for (const key of ["confirmed", "confirmedPaid"] as const) assert.equal(templateError(key, messages[key]), null);
+  assert.match(templateError("confirmedPaid", `${messages.confirmedPaid} {total}`)!, /não existe/);
+  assert.equal(templateError("confirmed", "{numero}"), "Falta {data} nesta mensagem.");
+
+  const order = { reference: "K7QF2M", token: "abc", name: "Maria da Luz", deliveryDate: "2027-01-04", totalCents: 4000, creditCents: 0, receivedCents: 0 };
+  const text = (change: Partial<typeof order> = {}) => confirmationMessage({ ...order, ...change }, messages, "https://buefit.com").replaceAll("\u00a0", " ");
+  assert.equal(text(), "Olá Maria! O teu pedido #K7QF2M está confirmado. Entregamos segunda-feira, 4 de janeiro. Total a pagar: 40,00 €.\nhttps://buefit.com/pedido/abc");
+  assert.match(text({ creditCents: 1000 }), /Total a pagar: 30,00 €/);
+  for (const paid of [{ receivedCents: 4000 }, { creditCents: 4000 }, { creditCents: 1000, receivedCents: 3000 }]) assert.match(text(paid), /não falta pagar nada\. Entregamos segunda-feira/);
+  assert.match(text({ name: "  " }), /^Olá! O teu/);
 });
 
 test("catálogo: códigos, dietas e endereços", () => {

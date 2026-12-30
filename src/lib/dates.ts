@@ -10,6 +10,9 @@ export function isDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(utc(value).getTime()) && iso(utc(value)) === value;
 }
 
+/* Uma data que se aceita de um endereço ou formulário: válida e deste século. */
+export const isDay = (value: unknown): value is string => typeof value === "string" && value.startsWith("20") && isDate(value);
+
 /* Data e hora de parede em Lisboa: { date: '2026-12-29', time: '17:05' } */
 export function lisbonNow(now = new Date()): { date: string; time: string } {
   const [date, time] = new Intl.DateTimeFormat("sv-SE", { timeZone: TIME_ZONE, dateStyle: "short", timeStyle: "short" }).format(now).split(" ");
@@ -43,6 +46,13 @@ export function addDays(date: string, days: number): string {
 
 /* 1 = segunda … 7 = domingo */
 export const weekday = (date: string) => utc(date).getUTCDay() || 7;
+export const WEEKDAYS = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
+
+/* [1, 3] → 'Segunda e quarta' */
+export function weekdaysText(days: number[]): string {
+  const names = new Intl.ListFormat("pt-PT").format(days.map((d) => WEEKDAYS[d - 1].toLowerCase()));
+  return names.charAt(0).toUpperCase() + names.slice(1);
+}
 
 export function isoWeek(date: string): { year: number; week: number } {
   const thursday = utc(addDays(date, 4 - weekday(date)));
@@ -67,6 +77,15 @@ export function formatDate(date: string, style: "long" | "short" | "numeric" = "
     : style === "short" ? { weekday: "short", day: "2-digit", month: "2-digit" }
     : { day: "2-digit", month: "2-digit", year: "numeric" };
   return new Intl.DateTimeFormat("pt-PT", { ...options, timeZone: "UTC" }).format(utc(date));
+}
+
+/* 'Segunda, 4 jan' · 'Hoje, segunda, 4 jan' · 'Segunda, 4 jan 2027', se o ano não for o atual */
+export function shortDay(date: string, today: string): string {
+  const name = WEEKDAYS[weekday(date) - 1];
+  const month = new Intl.DateTimeFormat("pt-PT", { month: "short", timeZone: "UTC" }).format(utc(date)).replace(".", "");
+  const text = `${name}, ${Number(date.slice(8))} ${month}${date.slice(0, 4) === today.slice(0, 4) ? "" : ` ${date.slice(0, 4)}`}`;
+  const near = date === today ? "Hoje" : date === addDays(today, 1) ? "Amanhã" : null;
+  return near ? `${near}, ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text;
 }
 
 /* '29/12/2026, 17:05' */

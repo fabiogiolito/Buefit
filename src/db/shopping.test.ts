@@ -15,7 +15,7 @@ test("duas pessoas na mesma lista", options, async () => {
     await tx.delete(t.shoppingItems);
     const [ana, rui] = await tx.insert(t.users).values(["Ana", "Rui"].map((name) => ({ name, email: `${name.toLowerCase()}@compras.exemplo.pt`, passwordHash: "x" }))).returning();
     const read = async () => (await readShopping(tx)).items.map((i) => [i.text, i.doneBy]);
-    await addShopping(tx, ["Frango", "Arroz", "Leite"]);
+    await addShopping(tx, ["Frango", "Arroz", "Leite"], null);
     assert.deepEqual(await read(), [["Frango", null], ["Arroz", null], ["Leite", null]]);
     const [chicken, rice, milk] = (await readShopping(tx)).items.map((i) => i.id);
 
@@ -30,8 +30,22 @@ test("duas pessoas na mesma lista", options, async () => {
     await setShoppingDone(tx, rice, false, rui.id); // limpo por outra pessoa: volta à lista
     assert.deepEqual(await read(), [["Frango", null], ["Arroz", null], ["Leite", null]]);
 
-    assert.equal(await editShopping(tx, milk, "Leite 6 L", "Leite"), true);
-    assert.equal(await editShopping(tx, milk, "Leite 2 L", "Leite"), false);
+    const item = (text: string, deliveryDate: string | null = null) => ({ text, deliveryDate });
+    assert.equal(await editShopping(tx, milk, item("Leite 6 L"), item("Leite")), true);
+    assert.equal(await editShopping(tx, milk, item("Leite 2 L"), item("Leite")), false);
+
+    // O dia muda-se e anula-se como o texto, e quem tinha o dia antigo à frente não grava por cima.
+    const day = async () => (await readShopping(tx)).items.find((i) => i.id === milk)!.deliveryDate;
+    assert.equal(await day(), null);
+    assert.equal(await editShopping(tx, milk, item("Leite 6 L", "2027-01-04"), item("Leite 6 L")), true);
+    assert.equal(await day(), "2027-01-04");
+    assert.equal(await editShopping(tx, milk, item("Leite 6 L", "2027-01-06"), item("Leite 6 L")), false);
+    assert.equal(await editShopping(tx, milk, item("Leite 6 L"), item("Leite 6 L", "2027-01-04")), true);
+    assert.equal(await day(), null);
+    await addShopping(tx, ["Ovos"], "2027-01-06");
+    const [eggs] = (await readShopping(tx)).items;
+    assert.deepEqual([eggs.text, eggs.deliveryDate], ["Ovos", "2027-01-06"]);
+    await removeShopping(tx, eggs.id);
     await removeShopping(tx, milk);
     await removeShopping(tx, milk);
     await setShoppingDone(tx, milk, true, ana.id);

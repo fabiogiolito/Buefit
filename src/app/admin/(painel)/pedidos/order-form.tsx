@@ -130,7 +130,10 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
     if (!result) return;
     if (result.ok) {
       onSaved(result.order);
-      toast({ title: `${orderNumber(order.reference)} gravado`, description: result.credits && creditMessage(result.credits), color: "success" });
+      toast({ title: `${orderNumber(order.reference)} gravado`, description: [
+        result.credits && creditMessage(result.credits),
+        result.order.deliveryDate !== order.deliveryDate && (result.order.status === "aprovado" || result.order.status === "em_preparacao") && "O dia mudou. Envia ao cliente a mensagem com o dia novo.",
+      ].filter(Boolean).join(" ") || undefined, color: "success" });
     } else if (result.reason === "invalid") showErrors(result.errors);
     else setConflict(true);
   });

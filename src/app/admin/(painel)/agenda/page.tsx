@@ -38,7 +38,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     <div className={styles.page}>
       <div className={styles.title}>
         <Text size="title" as="h1">Agenda</Text>
-        <Button href="/admin/agenda/disponibilidade" icon="settings">Disponibilidade</Button>
+        <Button href="/admin/agenda/disponibilidade" icon="settings">Dias de entrega</Button>
       </div>
       <div className={styles.week}>
         <div>

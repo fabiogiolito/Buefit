@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { kitchenTotals, type KitchenOrder } from "./kitchen.ts";
-import { dayWarning, orderAmounts, timeAgo } from "./orders.ts";
+import { kitchenTotals, productionLines, type KitchenOrder } from "./kitchen.ts";
+import { approvalDays, approvalWarning, dayWarning, orderAmounts, placesText, timeAgo } from "./orders.ts";
 import type { PriceGroup } from "./pricing.ts";
 
 const weekM: PriceGroup = { categoryId: 1, sizeId: 1, kind: "semanal", label: "Menu da semana M", tiers: [{ quantity: 1, priceCents: 760 }, { quantity: 10, priceCents: 7400 }] };
@@ -46,6 +46,18 @@ test("avisos do dia de entrega, sem contar o próprio pedido", () => {
   for (const own of ["2026-12-28", "2026-12-29", "2026-12-30", "2027-01-01"]) assert.equal(dayWarning(own, days, own), null);
 });
 
+test("aprovar: dias a escolher, sem contar o próprio pedido", () => {
+  const day = (date: string, booked: number, capacity: number) => ({ date, booked, capacity, reason: null, available: true });
+  const days = [day("2027-01-04", 20, 20), day("2027-01-05", 0, 0), day("2027-01-06", 19, 20), day("2027-01-11", 12, 20), day("2027-01-13", 0, 20), day("2027-01-18", 0, 20), day("2027-01-20", 0, 20)];
+  const shown = (own: string) => approvalDays(days, own).map((d) => [d.date.slice(5), d.own, placesText(d)]);
+  assert.deepEqual(shown("2027-01-04"), [["01-04", true, "1 lugar livre"], ["01-06", false, "1 lugar livre"], ["01-11", false, "8 lugares livres"], ["01-13", false, "20 lugares livres"], ["01-18", false, "20 lugares livres"]]);
+  assert.deepEqual(shown("2027-01-05").slice(0, 2), [["01-05", true, "Sem entregas"], ["01-04", false, "Cheio, 20 de 20"]]);
+  assert.deepEqual(shown("2026-12-28")[0], ["12-28", true, null]);
+  assert.equal(approvalWarning("2026-12-28", days, "2026-12-28"), "Este dia já passou.");
+  assert.equal(approvalWarning("2027-01-04", days, "2027-01-04"), null);
+  assert.match(approvalWarning("2027-01-04", days, "2027-01-06")!, /20 de 20/);
+});
+
 test("há quanto tempo", () => {
   const now = new Date("2026-12-29T12:00:00Z");
   assert.equal(timeAgo(new Date("2026-12-29T11:59:40Z"), now), "agora mesmo");
@@ -83,4 +95,19 @@ test("cozinha: totais calculados à mão", () => {
   assert.deepEqual(totals.pokeParts.map((x) => [x.name, x.rows.map((r) => [r.name, r.total])]), [["Tipos", [["Atum", 3]]], ["Bases", [["Arroz", 3]]], ["Ingredientes", [["Manga", 3], ["Milho", 3]]]]);
   assert.deepEqual(totals.others.map((x) => [x.name, x.total]), [["Sopas", 4]]);
   assert.deepEqual(totals.notes.map((n) => n.id), [1]);
+});
+
+test("para produzir: confirmados e por confirmar na mesma linha, sem os arquivados", () => {
+  const rice = { ingredientId: 1, pokeOptionId: null, name: "Arroz", part: "Ingredientes" };
+  const own = (sizeName: string, quantity: number) => ({ kind: "propria" as const, categoryId: 2, categoryName: "Personalizado", sizeName, name: "Marmita", description: "Arroz", quantity, components: [rice] });
+  const soup = (name: string, quantity: number) => ({ kind: "simples" as const, categoryId: 5, categoryName: "Sopas", sizeName: null, name, description: null, quantity, components: [] });
+  const order = (id: number, status: KitchenOrder["status"], items: KitchenOrder["items"]): KitchenOrder => ({ id, reference: `R${id}`, status, notes: null, internalNotes: null, items });
+  assert.deepEqual(productionLines([
+    order(1, "aprovado", [own("M", 10)]), order(2, "entregue", [own("L", 8)]), order(3, "criado", [own("M", 1), soup("Legumes", 2)]), order(4, "recebido", [own("L", 3)]), order(5, "arquivado", [own("M", 99), soup("Nabo", 1)]),
+  ]), {
+    confirmed: 2, waiting: 2, groups: [
+      { name: "Ingredientes das marmitas", lines: [{ name: "Arroz", confirmed: 18, bySize: { M: 10, L: 8 }, waiting: 4 }] },
+      { name: "Sopas", lines: [{ name: "Legumes", confirmed: 0, bySize: {}, waiting: 2 }] },
+    ],
+  });
 });
