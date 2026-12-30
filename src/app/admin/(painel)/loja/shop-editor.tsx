@@ -20,6 +20,7 @@ type Zone = { id: number; name: string; feeCents: number; state: ItemState };
 type Payment = { id: number; name: string; state: ItemState };
 type Diet = { key: string; name: string; type: "alergeneo" | "dieta"; state: ItemState };
 type Settings = Required<ShopForm>;
+type Codes = { asked: number; failed: number; lastError: string | null }; // últimas 24 horas
 type Editing = { kind: "zona" | "pagamento" | "dieta" | "rever"; id: string | null };
 
 const external = { target: "_blank", rel: "noopener" };
@@ -30,7 +31,10 @@ const messageNames: Record<string, { label: string; hint: string }> = {
 };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-export function ShopEditor({ zones, payments, diets, items, settings, versions }: { zones: Zone[]; payments: Payment[]; diets: Diet[]; items: Classifiable[]; settings: Settings; versions: Record<string, string> }) {
+const codesText = ({ asked, failed, lastError }: Codes) => !asked ? "Nenhum código pedido nas últimas 24 horas."
+  : `Últimas 24 horas: ${asked} ${asked === 1 ? "código pedido" : "códigos pedidos"}, ${failed} ${failed === 1 ? "falhou" : "falharam"}.${lastError ? ` Último erro: ${lastError}.` : ""}`;
+
+export function ShopEditor({ zones, payments, diets, items, settings, codes, versions }: { zones: Zone[]; payments: Payment[]; diets: Diet[]; items: Classifiable[]; settings: Settings; codes: Codes | null; versions: Record<string, string> }) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const { draft, base, version, dirty, setDraft, discard, saved } = useDraft(settings, JSON.stringify(versions));
   const [saving, setSaving] = useState(false);
@@ -48,6 +52,7 @@ export function ShopEditor({ zones, payments, diets, items, settings, versions }
       ...(!same(draft.poke, base.poke) && { poke: draft.poke }),
       ...(draft.whatsapp !== base.whatsapp && { whatsapp: draft.whatsapp }),
       ...(!same(draft.messages, base.messages) && { messages: draft.messages }),
+      ...(!same(draft.login, base.login) && { login: draft.login }),
     }, JSON.parse(version)));
     setSaving(false);
     setErrors(result.ok ? {} : result.fields ?? {});
@@ -56,7 +61,8 @@ export function ShopEditor({ zones, payments, diets, items, settings, versions }
     toast("Definições da loja gravadas. Já estão no site.");
   };
 
-  const { poke } = draft;
+  const { poke, login } = draft;
+  const setLogin = (patch: Partial<typeof login>) => setDraft((d) => ({ ...d, login: { ...d.login, ...patch } }));
   const setPoke = (patch: Partial<typeof poke>) => setDraft((d) => ({ ...d, poke: { ...d.poke, ...patch } }));
   const free = { extraCents: 0 };
   const example = (poke.includedIngredients ?? 0) + 2;
@@ -93,6 +99,16 @@ export function ShopEditor({ zones, payments, diets, items, settings, versions }
           {Object.entries(draft.messages).map(([key, text]) => (
             <MessageField key={key} name={key} value={text} error={errors[`messages.${key}`]} onChange={(value) => setDraft((d) => ({ ...d, messages: { ...d.messages, [key]: value } }))} />
           ))}
+        </section>
+
+        <section className={css.stack} aria-label="Códigos por WhatsApp">
+          <Text as="h2" size="lg" weight="medium">Códigos por WhatsApp</Text>
+          <Text size="sm" tone="muted">Confirmam o número de quem encomenda. Se não der para enviar, a encomenda faz-se na mesma e fica “Número por confirmar”.</Text>
+          <Text>{codes ? codesText(codes) : "O envio está desligado: faltam as chaves."}</Text>
+          <Field label="Máximo de códigos por dia" error={!!errors.loginDaily} hint={errors.loginDaily ?? "Cada código tem um custo. Com 0 não se envia nenhum."}><NumberInput hideStepper min={0} max={5000} value={login.dailyCodes} onValueChange={(dailyCodes) => setLogin({ dailyCodes })} /></Field>
+          <Field label="Indicativos permitidos" error={!!errors.loginCountries} hint={errors.loginCountries ?? "Separados por vírgulas, por exemplo 351, 34. Cada país tem outro preço, e o 1 abrange toda a América do Norte e parte das Caraíbas."}>
+            <Input autoComplete="off" value={login.countries} onChange={(e) => setLogin({ countries: e.target.value })} />
+          </Field>
         </section>
       </fieldset>
 

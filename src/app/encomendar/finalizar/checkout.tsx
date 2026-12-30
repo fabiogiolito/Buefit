@@ -1,17 +1,21 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { Banner, Button, Calendar, Checkbox, Field, Input, PhoneInput, Text, Textarea } from "uizg";
+import { settle } from "@/lib/credits";
 import { isWeekly, lineKey, menuDaysText, type ShopData, type ShopZone } from "@/lib/cart";
 import { formatDate } from "@/lib/dates";
 import type { DeliveryDay } from "@/lib/delivery";
 import { inPeriod } from "@/lib/menu";
 import { formatEuro, whatsappUrl } from "@/lib/format";
-import { normalizePhone } from "@/lib/phone";
+import { formatPhone, normalizePhone } from "@/lib/phone";
+import type { Me } from "@/server/customer";
 import { CartNotices, removeWeekly, useCart, ZoneSelect } from "../cart-panel";
+import { LeaveButton } from "../customer-bar";
 import { MenuClosed } from "../panels";
-import { attemptKey, cart, clearAttempt, customer, lastOrder, useHydrated, zoneChoice } from "../store";
+import { PhoneLogin } from "../phone-login";
+import { attemptKey, cart, checkoutDraft, clearAttempt, customer, lastOrder, useHydrated, zoneChoice } from "../store";
 import { LinePrice, Totals } from "../totals";
 import { submitOrder } from "./actions";
 import styles from "../encomendar.module.css";
@@ -23,10 +27,22 @@ const toLocal = (date: string) => {
 };
 const toText = (d: Date) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 
-type FieldName = "date" | "name" | "phone" | "address" | "zone";
-const ORDER: FieldName[] = ["date", "name", "phone", "address", "zone"];
+type FieldName = "date" | "phone" | "name" | "address" | "zone";
+const ORDER: FieldName[] = ["date", "phone", "name", "address", "zone"];
 
-type Props = { shop: ShopData; zones: ShopZone[]; days: DeliveryDay[]; whatsapp: string; note: string; credits: boolean }; // credits: há clientes com saldo; não diz quais
+type Props = {
+  shop: ShopData; zones: ShopZone[]; days: DeliveryDay[]; whatsapp: string; note: string;
+  credits: boolean; // há clientes com saldo; não diz quais
+  me: Me | null;
+  login: boolean; // o envio de códigos está ligado
+};
+
+function focusField(form: HTMLFormElement | null, name: FieldName) {
+  const field = form?.querySelector(`[data-field="${name}"]`);
+  const control = field?.querySelector<HTMLElement>(name === "date" ? '[data-date][tabindex="0"], [role=alert] button' : name === "phone" ? "input[type=tel], input[autocomplete=one-time-code]" : "input, select, textarea");
+  (control ?? field)?.scrollIntoView({ block: "center" });
+  control?.focus({ preventScroll: true });
+}
 
 export function Checkout(props: Props) {
   // O carrinho está no browser: antes da hidratação não se sabe se está vazio.
@@ -38,12 +54,14 @@ function CheckoutForm(props: Props) {
   /* Quando o servidor recusa, devolve os dados atuais: usam-se em vez dos da página, que podem estar em cache.
      Valem até a página receber dados novos. */
   const [fresh, setFresh] = useState<{ over: DeliveryDay[]; data: Partial<Props> } | null>(null);
-  const { shop, zones, days, whatsapp, note, credits } = { ...props, ...(fresh?.over === props.days ? fresh.data : null) };
+  const { shop, zones, days, whatsapp, note, credits, me, login } = { ...props, ...(fresh?.over === props.days ? fresh.data : null) };
   const current = useCart(shop, zones, days);
   const contact = customer.use();
-  const [date, setDate] = useState<string | null>(null);
-  const [notes, setNotes] = useState("");
-  const [useCredits, setUseCredits] = useState(false);
+  const { date, notes } = checkoutDraft.use();
+  const setDate = (value: string | null) => checkoutDraft.set({ ...checkoutDraft.get(), date: value });
+  const [creditsOf, setCreditsOf] = useState<number | null>(null); // a escolha é de um cliente: mudar de sessão desliga-a
+  const useCredits = !!me && me.balanceCents > 0 && creditsOf === me.id;
+  const [skipped, setSkipped] = useState(false); // continua sem confirmar o número
   const [tried, setTried] = useState(false);
   const [refusal, setRefusal] = useState<{ title: string; description?: string; oldTotalCents?: number } | null>(null);
   const [dayGone, setDayGone] = useState<string | null>(null);
@@ -52,15 +70,29 @@ function CheckoutForm(props: Props) {
   const form = useRef<HTMLFormElement>(null);
   const dayText = useId();
 
-  /* O Next guarda a página escondida: a encomenda seguinte começa sem dia nem notas. */
+  /* Depois de o código estar certo, o foco vai para o primeiro campo por preencher. Vê-se no que está no ecrã,
+     porque a ficha acabou de preencher os campos vazios. */
+  const entering = useRef(false);
+  const myId = me?.id;
+  useEffect(() => {
+    if (!myId || !entering.current) return;
+    entering.current = false;
+    requestAnimationFrame(() => {
+      const root = form.current;
+      const empty = ORDER.find((name) => name === "date" ? !root?.querySelector("[data-chosen]") : name !== "phone" && !root?.querySelector<HTMLInputElement>(`[data-field="${name}"] :is(input, select)`)?.value.trim());
+      if (empty) focusField(form.current, empty);
+      else root?.querySelector<HTMLElement>("button[type=submit]")?.focus();
+    });
+  }, [myId]);
+
+  /* O Next guarda a página escondida: a encomenda seguinte começa do início. */
   const done = useRef(false);
   useLayoutEffect(() => () => {
     if (!done.current) return;
     done.current = false;
     setSent(false);
-    setDate(null);
-    setNotes("");
-    setUseCredits(false);
+    setCreditsOf(null);
+    setSkipped(false);
     setTried(false);
     setRefusal(null);
   }, []);
@@ -83,25 +115,20 @@ function CheckoutForm(props: Props) {
     );
   }
 
-  const phone = normalizePhone(contact.phone);
+  const phone = me?.phone ?? normalizePhone(contact.phone);
+  const mustConfirm = login && !me && !skipped;
   const available = current.days;
   const chosen = available.some((d) => d.date === date) ? date : null;
   const problems: Partial<Record<FieldName, string>> = {
     date: chosen ? undefined : current.menuClosed ? "Remove os itens do menu da semana para escolheres o dia." : (dayGone ?? "Escolhe o dia de entrega."),
     name: contact.name.trim() ? undefined : "Escreve o teu nome.",
-    phone: phone ? undefined : contact.phone ? "Este número não parece estar completo." : "Escreve o teu telemóvel.",
+    phone: mustConfirm ? "Confirma o teu número para continuares." : phone ? undefined : contact.phone ? "Este número não parece estar completo." : "Escreve o teu telemóvel.",
     address: contact.address.trim() ? undefined : "Escreve a morada de entrega.",
     zone: current.zone ? undefined : "Escolhe a zona de entrega.",
   };
   const errors = tried ? problems : { date: dayGone && !chosen ? dayGone : undefined };
   const totalCents = current.totals.totalCents + (current.zone?.feeCents ?? 0);
-
-  const focusField = (name: FieldName) => requestAnimationFrame(() => {
-    const field = form.current?.querySelector(`[data-field="${name}"]`);
-    const control = field?.querySelector<HTMLElement>(name === "date" ? '[data-date][tabindex="0"], [role=alert] button' : name === "phone" ? "input[type=tel]" : "input, select, textarea");
-    (control ?? field)?.scrollIntoView({ block: "center" });
-    control?.focus({ preventScroll: true });
-  });
+  const missingCents = me ? settle({ totalCents, creditCents: 0, receivedCents: 0 }, { active: true, draw: true, balanceCents: me.balanceCents }).dueCents : 0;
 
   const submit = (event: React.SyntheticEvent) => {
     event.preventDefault();
@@ -109,13 +136,13 @@ function CheckoutForm(props: Props) {
     setTried(true);
     setRefusal(null);
     const first = ORDER.find((name) => problems[name]);
-    if (first) return focusField(first);
+    if (first) return void requestAnimationFrame(() => focusField(form.current, first));
     if (current.missing.length) return setRefusal({ title: "Há itens que já não estão disponíveis", description: "Remove-os do resumo para continuar." });
 
     const saved = cart.get();
     const content = {
       entries: saved.map(({ ref, quantity }) => ({ ref, quantity })), date: chosen!, name: contact.name.trim(), phone: phone!,
-      address: contact.address.trim(), zoneId: current.zone!.id, notes: notes.trim(), useCredits: credits && useCredits, seenTotalCents: totalCents,
+      address: contact.address.trim(), zoneId: current.zone!.id, notes: notes.trim(), useCredits, seenCustomerId: me?.id ?? null, seenTotalCents: totalCents,
     };
     startTransition(async () => {
       let result: Awaited<ReturnType<typeof submitOrder>>;
@@ -130,6 +157,7 @@ function CheckoutForm(props: Props) {
         lastOrder.set({ id: result.id, lines: saved });
         zoneChoice.set(String(content.zoneId));
         cart.set([]);
+        checkoutDraft.set(null);
         clearAttempt();
         router.replace(`/pedido/${result.token}?novo=1`);
         return;
@@ -142,7 +170,7 @@ function CheckoutForm(props: Props) {
           setFresh({ over: props.days, data: { ...(fresh?.over === props.days && fresh.data), days: result.days, shop: result.shop } });
           setDate(null);
           setDayGone(outside ? "Esse dia fica fora das datas do menu da semana. Escolhe outro." : reason === "cheio" ? "Esse dia acabou de ficar cheio. Escolhe outro." : "Esse dia já não está disponível. Escolhe outro.");
-          focusField("date");
+          requestAnimationFrame(() => focusField(form.current, "date"));
           break;
         }
         case "catalogo": {
@@ -151,6 +179,10 @@ function CheckoutForm(props: Props) {
           setRefusal({ title: "A encomenda mudou entretanto", oldTotalCents: totalCents });
           break;
         }
+        case "cliente":
+          setRefusal({ title: "A tua sessão mudou entretanto.", description: "Revê os dados e confirma outra vez." });
+          router.refresh();
+          break;
         case "limite":
           setRefusal({ title: "Demasiados pedidos seguidos", description: "Espera um pouco e tenta de novo, ou fala connosco pelo WhatsApp." });
           break;
@@ -175,34 +207,51 @@ function CheckoutForm(props: Props) {
               isDateDisabled={(d) => !available.some((day) => day.date === toText(d))} onChange={(d) => { setDate(toText(d)); setDayGone(null); }} />
             </>}
             <div id={dayText} aria-live="polite">
-              {chosen ? <p><b>Entrega {formatDate(chosen)}</b></p> : errors.date ? <p className={styles.error}>{errors.date}</p> : !current.menuClosed && <Text size="sm" tone="muted">Os dias apagados estão {current.weekly && "fora das datas do menu, "}cheios, fechados ou já não dão tempo.</Text>}
+              {chosen ? <p data-chosen><b>Entrega {formatDate(chosen)}</b></p> : errors.date ? <p className={styles.error}>{errors.date}</p> : !current.menuClosed && <Text size="sm" tone="muted">Os dias apagados estão {current.weekly && "fora das datas do menu, "}cheios, fechados ou já não dão tempo.</Text>}
             </div>
           </fieldset>
         </section>
 
         <section className={styles.box}>
           <h2>Os teus dados</h2>
+          <div data-field="phone">
+            {me ? (
+              <div className={styles.confirmed}>
+                <Text weight="medium">{formatPhone(me.phone)}, confirmado</Text>
+                <LeaveButton />
+              </div>
+            ) : mustConfirm ? (
+              <PhoneLogin problem={errors.phone} whatsapp={whatsapp} onEntered={() => { entering.current = true; }}
+                onSkip={() => { setSkipped(true); requestAnimationFrame(() => focusField(form.current, "phone")); }} />
+            ) : (
+              <Field label="Telemóvel" error={!!errors.phone} hint={errors.phone ?? (login ? "Vamos confirmar o teu número por WhatsApp quando tratarmos do pedido." : undefined)}>
+                <PhoneInput defaultCountry="PT" required value={contact.phone} onChange={(value) => customer.set({ ...contact, phone: value })} />
+              </Field>
+            )}
+          </div>
           <div data-field="name"><Field label="Nome" error={!!errors.name} hint={errors.name}>
             <Input autoComplete="name" required maxLength={80} value={contact.name} onChange={(e) => customer.set({ ...contact, name: e.target.value })} />
-          </Field></div>
-          <div data-field="phone"><Field label="Telemóvel" error={!!errors.phone} hint={errors.phone}>
-            <PhoneInput defaultCountry="PT" required value={contact.phone} onChange={(value) => customer.set({ ...contact, phone: value })} />
           </Field></div>
           <div data-field="address"><Field label="Morada" error={!!errors.address} hint={errors.address}>
             <Input autoComplete="street-address" required maxLength={200} value={contact.address} onChange={(e) => customer.set({ ...contact, address: e.target.value })} />
           </Field></div>
           <div data-field="zone"><ZoneSelect zones={zones} current={current} error={errors.zone} /></div>
           <Field label="Notas (opcional)" hint="Diz-nos aqui se tens alergias ou restrições alimentares.">
-            <Textarea maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <Textarea maxLength={500} value={notes} onChange={(e) => checkoutDraft.set({ ...checkoutDraft.get(), notes: e.target.value })} />
           </Field>
         </section>
 
-        {credits && (
+        {me ? me.balanceCents > 0 && (
           <section className={styles.box}>
             <h2>Pagamento</h2>
-            {/* Igual para todos: não reage ao telemóvel nem mostra saldos. */}
-            <Checkbox checked={useCredits} onChange={(e) => setUseCredits(e.target.checked)} label="Pagar com os meus créditos"
-              description="Descontamos os créditos associados a este telemóvel quando confirmarmos o pedido. Se não chegarem para tudo, combinamos o resto por WhatsApp." />
+            <Checkbox checked={useCredits} onChange={(e) => setCreditsOf(e.target.checked ? me.id : null)} label="Pagar com os meus créditos"
+              description={`Tens ${formatEuro(me.balanceCents)}. ${missingCents ? `Faltam ${formatEuro(missingCents)}, que combinamos por WhatsApp` : "Cobre o pedido todo"}. Descontamos quando confirmarmos o pedido.`} />
+          </section>
+        ) : credits && (
+          <section className={styles.box}>
+            <h2>Pagamento</h2>
+            {/* Igual para todos: não reage ao telemóvel nem diz quem tem saldo. */}
+            <Text>{login ? "Tens créditos? Confirma o teu número para os usares, ou diz-nos por WhatsApp." : "Tens créditos? Diz-nos por WhatsApp."}</Text>
           </section>
         )}
       </div>

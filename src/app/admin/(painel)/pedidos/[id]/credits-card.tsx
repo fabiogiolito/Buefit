@@ -46,7 +46,7 @@ export function CreditsCard({ order, onVersion }: { order: OrderView; onVersion:
               <dt>A descontar</dt><dd>{formatEuro(next.creditCents)}</dd>
               <dt>Fica por cobrar</dt><dd>{formatEuro(next.dueCents)}</dd>
             </dl>
-            <Banner color="warning" title={phoneWarning(order.phone)} />
+            <Banner color={order.phoneVerified ? "success" : "warning"} title={phoneWarning(order)} />
           </>
         ))}
         {confirmed && order.useCredits && dueCents > 0 && balanceCents > 0 && (

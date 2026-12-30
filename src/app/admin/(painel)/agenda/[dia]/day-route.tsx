@@ -17,7 +17,7 @@ import styles from "../agenda.module.css";
 import { DeliveryCard, wantsCredits } from "./delivery-card";
 
 export type Delivery = {
-  id: number; status: OrderStatus; name: string; phone: string | null; zoneId: number; zoneName: string; routePosition: number | null;
+  id: number; status: OrderStatus; name: string; phone: string | null; phoneVerified: boolean | null; zoneId: number; zoneName: string; routePosition: number | null;
   address: string; notes: string | null; internalNotes: string | null; summary: string;
   totalCents: number; useCredits: boolean; creditCents: number; receivedCents: number; balanceCents: number; dueCents: number; paymentStatus: PaymentStatus; hasMethod: boolean; methodName: string | null; paidOn: string | null;
   mapUrl: string | null;

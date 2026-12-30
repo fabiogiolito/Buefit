@@ -48,7 +48,7 @@ export function EraseCustomer({ id, name, balanceCents, undelivered, unpaid }: {
           <Text>Há pedidos por entregar, e sem morada não há entrega: <Orders ids={undelivered} />. Entrega-os ou arquiva-os primeiro.</Text>
         ) : (
           <form id="apagar" noValidate className={css.stack} onSubmit={(e) => { e.preventDefault(); submit(); }}>
-            <Text><strong>Apaga-se:</strong> o registo do cliente, os que lhe foram juntos, as notas internas e, em todos os pedidos, o nome, o telemóvel, a morada e as notas. Os links públicos dos pedidos deixam de funcionar.</Text>
+            <Text><strong>Apaga-se:</strong> o registo do cliente, os que lhe foram juntos, as sessões na loja, as notas internas e, em todos os pedidos, o nome, o telemóvel, a morada e as notas. Os links públicos dos pedidos deixam de funcionar.</Text>
             <Text><strong>Fica:</strong> o número, o dia, a zona, os itens, os valores, o método e os estados de cada pedido, e os movimentos de créditos sem cliente nem motivo.</Text>
             <Text><strong>Não se apaga aqui:</strong> as conversas do WhatsApp, os CSV já descarregados e as cópias de segurança.</Text>
             {balanceCents > 0 && <Banner color="warning" title={`Este cliente tem ${formatEuro(balanceCents)} em créditos, que se perdem.`} />}

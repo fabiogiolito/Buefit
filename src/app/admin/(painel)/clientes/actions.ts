@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { db, type Tx } from "@/db";
 import { addMovement, type NewMovement } from "@/db/credits";
+import { endSessions } from "@/db/customer-login";
 import { eraseCustomer, findOrCreateCustomer, mergeCustomers, updateCustomer } from "@/db/customers";
 import { paymentMethods, zones } from "@/db/schema";
 import { creditSources, type CreditSource } from "@/lib/credits";
@@ -108,6 +109,15 @@ export async function grantCredits(contact: { phone: string; name: string }, inp
     });
     refresh();
     return { id: customer.id, name: customer.name, phone: customer.phone };
+  });
+}
+
+export async function endCustomerSessions(id: number): Promise<Result> {
+  await requireUser();
+  return attempt(async () => {
+    await endSessions(db, readId(id));
+    refresh();
+    return undefined;
   });
 }
 

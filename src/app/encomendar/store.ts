@@ -82,6 +82,30 @@ export function attemptKey(content: string): string {
 }
 export const clearAttempt = () => attempt.set(null);
 
+/* O que se está a preencher ao finalizar e não é da ficha: sobrevive a recarregar a página. */
+export const checkoutDraft = stored("buefit-finalizar-v1", (raw) => {
+  const saved = record(raw);
+  return { date: text(saved.date, 10) || null, notes: text(saved.notes, 500) };
+}, { date: null as string | null, notes: "" });
+
+/* O código à espera de ser escrito, para retomar depois de ir ao WhatsApp. Deixa de servir ao fim de 10 minutos. */
+export const CODE_LIFE = 10 * 6e4;
+export const pendingCode = stored<{ challenge: string; phone: string; sentAt: number } | null>("buefit-codigo-v1", (raw) => {
+  const { challenge, phone, sentAt } = record(raw);
+  return typeof challenge === "string" && typeof phone === "string" && typeof sentAt === "number" ? { challenge, phone, sentAt } : null;
+}, null);
+
+export const startCode = (challenge: string, phone: string) => pendingCode.set({ challenge, phone, sentAt: Date.now() });
+
+/* O id do cliente a quem pertencem os dados deste aparelho. Só customer-bar.tsx o muda. */
+export const OWNER_KEY = "buefit-dono-v1";
+export const owner = stored<number | null>(OWNER_KEY, (raw) => Number(raw) || null, null, String);
+
+/* Ao sair: tudo o que é da pessoa. O carrinho fica. */
+export function forgetDevice() {
+  for (const item of [customer, zoneChoice, checkoutDraft, dietChoice, lastOrder, attempt, pendingCode, owner]) item.set(null);
+}
+
 /* false no servidor e na hidratação: antes disso ainda não se sabe o que está guardado. */
 const never = () => () => {};
 export const useHydrated = () => useSyncExternalStore(never, () => true, () => false);

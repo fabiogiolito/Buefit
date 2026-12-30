@@ -19,6 +19,7 @@ import { Credits } from "./credits";
 import { CustomerForm } from "./customer-form";
 import { EraseCustomer } from "./erase";
 import { loadCustomer } from "./load";
+import { ShopAccess } from "./shop-access";
 
 export const metadata: Metadata = { title: "Cliente" };
 
@@ -83,7 +84,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         <div>
           <Credits id={customer.id} tradeCents={customer.tradeBalanceCents} prepaidCents={customer.balanceCents - customer.tradeBalanceCents} movements={movements}
             methods={methods.map(({ id, name }) => ({ id, name }))} today={lisbonNow().date} />
-          <CustomerForm id={customer.id} version={customer.version} zones={zoneRows} oldPhones={customer.oldPhones.map(formatPhone)}
+          <ShopAccess id={customer.id} lastLoginAt={customer.lastLoginAt} sessions={customer.sessions} />
+          <CustomerForm sessions={customer.sessions} id={customer.id} version={customer.version} zones={zoneRows} oldPhones={customer.oldPhones.map(formatPhone)}
             saved={{ name: customer.name ?? "", phone: formatPhone(customer.phone), address: customer.address, zoneId: customer.zoneId ? String(customer.zoneId) : "", notes: customer.notes }} />
           <EraseCustomer id={customer.id} balanceCents={customer.balanceCents} name={customer.name || "este cliente"}
             undelivered={history.filter((o) => o.status !== "arquivado" && o.status !== "entregue").map((o) => o.id)}

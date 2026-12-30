@@ -238,6 +238,7 @@ export async function updateOrder(tx: Tx, id: number, version: string, draft: Or
     ...(erased ? {} : {
       customerId, customerName: name, customerPhone: phone,
       address: draft.address, notes: draft.notes || null, internalNotes: draft.internalNotes || null,
+      ...(phone !== row.customerPhone && { phoneVerified: null }), // o número novo foi escrito pela equipa
     }),
     zoneId: zone.id, zoneName: zone.id === row.zoneId ? row.zoneName : zone.name,
     deliveryDate: draft.deliveryDate,
@@ -317,7 +318,7 @@ export async function getOrder(db: Source, id: number) {
   return {
     id: row.id, token: row.token, version: versionOf(row), status: row.status, createdAt: row.createdAt,
     paymentStatus: row.paymentStatus, paymentMethodId: row.paymentMethodId, paidOn: row.paidAt && lisbonNow(row.paidAt).date,
-    erased: row.customerId === null, name: row.customerName ?? "", phone: row.customerPhone ?? "",
+    erased: row.customerId === null, name: row.customerName ?? "", phone: row.customerPhone ?? "", phoneVerified: row.phoneVerified,
     zoneId: row.zoneId, zoneName: row.zoneName, address: row.address, notes: row.notes ?? "", internalNotes: row.internalNotes ?? "",
     deliveryDate: row.deliveryDate, lines: lines.map(viewLine),
     amounts: {
@@ -400,7 +401,7 @@ export async function listOrders(db: Source, filters: OrderFilters, today: strin
 
   const rows = await db.select({
     id: orders.id, status: orders.status, paymentStatus: orders.paymentStatus, createdAt: orders.createdAt, deliveryDate: orders.deliveryDate,
-    erased: sql<boolean>`${orders.customerId} is null`, name: sql<string | null>`coalesce(${orders.customerName}, ${customers.name})`, phone: orders.customerPhone,
+    erased: sql<boolean>`${orders.customerId} is null`, name: sql<string | null>`coalesce(${orders.customerName}, ${customers.name})`, phone: orders.customerPhone, phoneVerified: orders.phoneVerified,
     zoneName: orders.zoneName, address: orders.address, totalCents: orders.totalCents,
     useCredits: orders.useCredits, creditCents: orders.creditCents, receivedCents: orders.receivedCents, balanceCents: waitingBalance,
     dayCount: sql<number>`(count(*) over (partition by ${orders.deliveryDate}))::int`, // do dia inteiro, não só desta página

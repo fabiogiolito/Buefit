@@ -109,6 +109,7 @@ export async function getCustomer(db: Source, id: number, today: string, inactiv
   if (row.mergedIntoId) return { mergedInto: row.mergedIntoId };
 
   const [stats] = await rows<CustomerStats>(db, customerStats(today, inactiveDays, sql`c.id = ${id}`));
+  const [login] = await rows<{ sessions: number }>(db, sql`select count(*)::int as sessions from customer_sessions where customer_id = ${id} and expires_at > now()`);
   const oldPhones = await db.select({ phone: t.customers.phone }).from(t.customers).where(eq(t.customers.mergedIntoId, id)).orderBy(asc(t.customers.id));
   const orders = await db.select({
     id: t.orders.id, deliveryDate: t.orders.deliveryDate, status: t.orders.status, paymentStatus: t.orders.paymentStatus, totalCents: t.orders.totalCents,
@@ -130,7 +131,7 @@ export async function getCustomer(db: Source, id: number, today: string, inactiv
     left join poke_options p on p.id = c.poke_option_id where i.kind = 'propria' or coalesce(p.kind::text, lower(c.role)) = 'ingrediente'`);
 
   return {
-    mergedInto: null, ...stats, version: row.updatedAt.toISOString(),
+    mergedInto: null, ...stats, version: row.updatedAt.toISOString(), lastLoginAt: row.lastLoginAt, sessions: login.sessions,
     zoneId: row.lastZoneId, address: row.lastAddress ?? "", notes: row.notes ?? "", oldPhones: oldPhones.map((p) => p.phone),
     dishes, ingredients, history: orders.map((order) => ({ ...order, items: byOrder.get(order.id) ?? [] })),
   };
@@ -142,7 +143,7 @@ export type CustomerView = Extract<NonNullable<Awaited<ReturnType<typeof getCust
 export type CustomerEdit = { name: string | null; phone: string; address: string | null; zoneId: number | null; notes: string | null };
 export type EditResult = { ok: true } | { ok: false; reason: "missing" | "conflict" } | { ok: false; reason: "phone"; other: { id: number; name: string | null } };
 
-/* Não altera pedidos já feitos. Um telemóvel de outro cliente não se grava: devolve-se esse cliente, para juntar os dois. */
+/* Não altera pedidos já feitos. Mudar o número termina as sessões na loja: quem as abriu confirmou o antigo. Um telemóvel de outro cliente não se grava: devolve-se esse cliente, para juntar os dois. */
 export async function updateCustomer(tx: Tx, id: number, version: string, edit: CustomerEdit): Promise<EditResult> {
   await lockCustomers(tx, "exclusivo"); // ninguém cria um cliente com o telemóvel novo entre verificar e gravar
   const [row] = await tx.select().from(t.customers).where(eq(t.customers.id, id)).for("update");
@@ -156,12 +157,13 @@ export async function updateCustomer(tx: Tx, id: number, version: string, edit: 
   const { zoneId, address, ...fields } = edit;
   await tx.update(t.customers).set({ ...fields, lastZoneId: zoneId, lastAddress: address }).where(eq(t.customers.id, id));
   if (owner) await tx.insert(t.customers).values({ phone: row.phone, mergedIntoId: id });
+  if (edit.phone !== row.phone) await tx.delete(t.customerSessions).where(eq(t.customerSessions.customerId, id));
   return { ok: true };
 }
 
 /* ---------- Juntar ---------- */
 
-/* Os pedidos e os créditos de `removeId` passam para `keepId`, que só recebe do outro o que lhe falta. O registo antigo fica
+/* Os pedidos, os créditos e as sessões na loja de `removeId` passam para `keepId`, que só recebe do outro o que lhe falta. O registo antigo fica
    sem dados, apenas para o telemóvel continuar a ser reconhecido. Devolve quantos pedidos mudaram, ou null. */
 export async function mergeCustomers(tx: Tx, keepId: number, removeId: number): Promise<number | null> {
   if (keepId === removeId) return null;
@@ -173,11 +175,13 @@ export async function mergeCustomers(tx: Tx, keepId: number, removeId: number): 
 
   const moved = await tx.update(t.orders).set({ customerId: keepId }).where(eq(t.orders.customerId, removeId)).returning({ id: t.orders.id });
   await tx.update(t.creditMovements).set({ customerId: keepId }).where(eq(t.creditMovements.customerId, removeId));
+  await tx.update(t.customerSessions).set({ customerId: keepId }).where(eq(t.customerSessions.customerId, removeId));
   await tx.update(t.customers).set({
+    lastLoginAt: [keep.lastLoginAt, remove.lastLoginAt].reduce((a, b) => (a && b ? (a > b ? a : b) : a ?? b)),
     name: keep.name || remove.name, lastAddress: keep.lastAddress || remove.lastAddress, lastZoneId: keep.lastZoneId ?? remove.lastZoneId,
     notes: [...new Set([keep.notes, remove.notes].filter(Boolean))].join("\n\n") || null,
   }).where(eq(t.customers.id, keepId));
-  await tx.update(t.customers).set({ mergedIntoId: keepId, name: null, notes: null, lastAddress: null, lastZoneId: null })
+  await tx.update(t.customers).set({ mergedIntoId: keepId, name: null, notes: null, lastAddress: null, lastZoneId: null, lastLoginAt: null })
     .where(or(eq(t.customers.id, removeId), eq(t.customers.mergedIntoId, removeId)));
   return moved.length;
 }
@@ -190,7 +194,7 @@ export type EraseResult = { ok: true } | { ok: false; reason: "missing" } | { ok
 /* Apaga o cliente, os registos que lhe foram juntos e os dados pessoais em todos os pedidos dele. Ficam o número, o dia,
    a zona, os itens, os valores, o método e os estados, por isso as estatísticas não mudam. Os movimentos de créditos
    ficam sem cliente e sem motivo, e o saldo perde-se. O link público muda, e o antigo
-   deixa de funcionar. As outras tabelas não têm dados de clientes: o histórico guarda só quem da equipa mudou o estado, e
+   deixa de funcionar. As sessões na loja saem com o registo, por `on delete cascade`, e apagam-se os códigos pedidos para os números dele. As outras tabelas não têm dados de clientes: o histórico guarda só quem da equipa mudou o estado, e
    `order_attempts` guarda IP sem ligação ao pedido e apaga-se ao fim de um dia. */
 export async function eraseCustomer(tx: Tx, id: number): Promise<EraseResult> {
   await lockCustomers(tx, "exclusivo");
@@ -202,11 +206,13 @@ export async function eraseCustomer(tx: Tx, id: number): Promise<EraseResult> {
 
   for (const order of orders) {
     await tx.update(t.orders).set({
-      customerId: null, customerName: null, customerPhone: null, address: "", notes: null, internalNotes: null,
+      customerId: null, customerName: null, customerPhone: null, phoneVerified: null, address: "", notes: null, internalNotes: null,
       token: randomBytes(16).toString("base64url"), idempotencyKey: null, // repetir o envio antigo devolvia o link novo
     }).where(eq(t.orders.id, order.id));
   }
   await tx.update(t.creditMovements).set({ customerId: null, note: null }).where(eq(t.creditMovements.customerId, id));
-  await tx.delete(t.customers).where(or(eq(t.customers.id, id), eq(t.customers.mergedIntoId, id)));
+  const mine = or(eq(t.customers.id, id), eq(t.customers.mergedIntoId, id));
+  await tx.delete(t.loginCodes).where(inArray(t.loginCodes.phone, tx.select({ phone: t.customers.phone }).from(t.customers).where(mine)));
+  await tx.delete(t.customers).where(mine);
   return { ok: true };
 }

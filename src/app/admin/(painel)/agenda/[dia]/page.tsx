@@ -37,7 +37,7 @@ export default async function Page({ params, searchParams }: Props) {
     });
     const sent = o.reminderSentAt && lisbonNow(o.reminderSentAt).date;
     return {
-      id: o.id, status: o.status, name: name || "Sem nome", phone: o.phone, zoneId: o.zoneId, zoneName: o.zoneName, routePosition: o.routePosition,
+      id: o.id, status: o.status, name: name || "Sem nome", phone: o.phone, phoneVerified: o.phoneVerified, zoneId: o.zoneId, zoneName: o.zoneName, routePosition: o.routePosition,
       address: o.address.trim(), notes: o.notes, internalNotes: o.internalNotes, summary: itemsSummary(o.items),
       totalCents: o.totalCents, useCredits: o.useCredits, creditCents: o.creditCents, receivedCents: o.receivedCents, balanceCents: o.balanceCents, dueCents: dueCents(o), paymentStatus: o.paymentStatus, hasMethod: o.paymentMethodId !== null, methodName: o.methodName, paidOn: o.paidAt && lisbonNow(o.paidAt).date,
       mapUrl: o.address.trim() ? mapUrl(o.address.trim(), o.zoneName) : null,

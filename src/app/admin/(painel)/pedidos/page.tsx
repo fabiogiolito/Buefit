@@ -12,7 +12,7 @@ import { formatEuro, orderNumber } from "@/lib/format";
 import { itemTitle, timeAgo } from "@/lib/orders";
 import { requireUser } from "@/server/auth";
 import { ClearFilters } from "../components/filter-bar";
-import { PaymentBadge, StatusBadge, WhatsAppButton } from "./badges";
+import { PaymentBadge, PhoneBadge, StatusBadge, WhatsAppButton } from "./badges";
 import { OrderFilters } from "./order-filters";
 import styles from "./pedidos.module.css";
 import { listHref, noOrderFilters, orderFields } from "./query";
@@ -86,13 +86,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
 
 function OrderRow({ order, now }: { order: ListedOrder; now: Date }) {
   const name = order.erased ? "Cliente apagado" : order.name || "Sem nome";
-  const { id, status, phone, useCredits, totalCents, creditCents, receivedCents, balanceCents } = order;
+  const { id, status, phone, phoneVerified, useCredits, totalCents, creditCents, receivedCents, balanceCents } = order;
   const detail = moneyDetail(order);
   return (
     <article className={styles.order} data-status={order.status} aria-label={`${orderNumber(order.id)}, ${name}`}>
       <div className={styles.who}>
         <Link href={`/admin/pedidos/${order.id}`}><span className={styles.number}>{orderNumber(order.id)}</span> {name}</Link>
-        <div className={styles.badges}><StatusBadge status={order.status} /><PaymentBadge status={order.paymentStatus} />
+        <div className={styles.badges}><StatusBadge status={order.status} /><PaymentBadge status={order.paymentStatus} /><PhoneBadge verified={phoneVerified} />
           {useCredits && !isConfirmed(status) && status !== "arquivado" && <Badge color="primary" variant="outline">Quer usar créditos</Badge>}
         </div>
         {order.status === "criado" && <Text size="sm" className={styles.waiting}>Criado {timeAgo(order.createdAt, now)}, por receber</Text>}
@@ -112,7 +112,7 @@ function OrderRow({ order, now }: { order: ListedOrder; now: Date }) {
       </div>
       <div className={styles.actions}>
         {order.phone && <WhatsAppButton phone={order.phone} aria-label={`WhatsApp de ${name} (abre num separador novo)`} />}
-        <StatusActions order={{ id, status, phone, useCredits, totalCents, creditCents, receivedCents, balanceCents }} className={styles.status} />
+        <StatusActions order={{ id, status, phone, phoneVerified, useCredits, totalCents, creditCents, receivedCents, balanceCents }} className={styles.status} />
       </div>
     </article>
   );

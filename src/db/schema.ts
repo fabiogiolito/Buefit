@@ -245,9 +245,33 @@ export const customers = pgTable("customers", {
   lastAddress: text(),
   /* Registo junto a outro: fica só para reconhecer o telemóvel antigo. Aponta sempre para o registo final, nunca há cadeias. */
   mergedIntoId: integer().references((): AnyPgColumn => customers.id),
+  lastLoginAt: at(), // última entrada na loja com código; null = nunca entrou
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [index().on(t.mergedIntoId), check("customers_phone_e164", sql`${t.phone} ~ '^\\+[1-9][0-9]{7,14}$'`)]);
+
+/* Aparelhos onde o cliente entrou na loja com um código. Terminar uma sessão é apagar a linha. */
+export const customerSessions = pgTable("customer_sessions", {
+  tokenHash: text().primaryKey(), // sha256 do token que está no cookie
+  customerId: integer().notNull().references(() => customers.id, { onDelete: "cascade" }),
+  phone: text().notNull(), // o número que foi confirmado: pode ser o antigo de um registo junto
+  expiresAt: at().notNull(),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.customerId)]);
+
+/* Códigos pedidos na loja. Servem também para os limites e o resumo em Loja, e apagam-se ao fim de 24 horas.
+   Sem o `challenge`, que só o browser que pediu tem, a tabela não chega para descobrir o código. */
+export const loginCodes = pgTable("login_codes", {
+  id: id(),
+  phone: text().notNull(),
+  ip: text().notNull(),
+  challengeHash: text().notNull().unique(), // sha256(challenge)
+  codeHash: text().notNull(), // sha256(challenge + código)
+  attempts: smallint().notNull().default(0),
+  usedAt: at(),
+  error: text(), // código da falha no envio
+  createdAt: createdAt(),
+}, (t) => [index().on(t.createdAt)]);
 
 export const paymentMethods = pgTable("payment_methods", {
   id: id(),
@@ -270,6 +294,7 @@ export const orders = pgTable("orders", {
   customerId: integer().references(() => customers.id), // null = cliente apagado (RGPD), e o pedido fica sem dados pessoais
   customerName: text(), // como foi indicado neste pedido
   customerPhone: text(),
+  phoneVerified: boolean(), // true: confirmado por código; false: pedido da loja por confirmar; null: não se aplica
   zoneId: integer().notNull().references(() => zones.id),
   zoneName: text().notNull(),
   address: text().notNull(),

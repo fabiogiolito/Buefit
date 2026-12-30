@@ -26,6 +26,11 @@ export const defaultSettings = {
   customers: {
     inactiveDays: 45,
   },
+  /* Códigos de entrada na loja, por WhatsApp. Cada código tem um custo. */
+  login: {
+    dailyCodes: 200, // máximo por 24 horas, em toda a loja
+    countries: ["351"], // indicativos para onde se envia
+  },
   homepage: {
     heroTitle: "Comida a sério, pronta para a tua semana.",
     heroLead: "Marmitas e poke bowls por encomenda, entregues em tua casa.",

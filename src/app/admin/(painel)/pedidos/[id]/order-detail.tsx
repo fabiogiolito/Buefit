@@ -6,7 +6,7 @@ import type { OrderView } from "@/db/orders";
 import { formatDateTime } from "@/lib/dates";
 import { orderNumber } from "@/lib/format";
 import { statusLabels } from "@/lib/orders";
-import { PaymentBadge, StatusBadge, WhatsAppButton } from "../badges";
+import { PaymentBadge, PhoneBadge, StatusBadge, WhatsAppButton } from "../badges";
 import type { FormOptions } from "../options";
 import { OrderForm } from "../order-form";
 import styles from "../pedidos.module.css";
@@ -31,6 +31,7 @@ export function OrderDetail({ order, options, methods, publicUrl }: Props) {
         <Text size="title" as="h1">Pedido {orderNumber(order.id)}</Text>
         <StatusBadge status={order.status} />
         <PaymentBadge status={order.paymentStatus} />
+        <PhoneBadge verified={order.phoneVerified} />
       </div>
       <div className={styles.headActions}>
         <StatusActions order={order} onVersion={onVersion} className={styles.headStatus} />

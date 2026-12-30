@@ -2,7 +2,8 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { and, asc, count, eq, gt, lt, sql } from "drizzle-orm";
 import { db, type Db, type Tx } from "@/db";
-import { findOrCreateCustomer } from "@/db/customers";
+import { customerBySession } from "@/db/customer-login";
+import { findOrCreateCustomer, lockCustomers } from "@/db/customers";
 import { customers, orderAttempts, orderItemComponents, orderItems, orders, orderStatusHistory } from "@/db/schema";
 import { isWeekly, MAX_LINES, openDays, parseEntry, resolveCart, shopData, type CartEntry, type ShopData, type ShopZone } from "@/lib/cart";
 import { isDate } from "@/lib/dates";
@@ -24,17 +25,19 @@ export type OrderInput = {
   entries: CartEntry[];
   date: string;
   name: string;
-  phone: string;
+  phone: string; // com sessão ignora-se: vale o número confirmado
   address: string;
   zoneId: number;
   notes: string;
-  useCredits: boolean; // pedido do cliente; a resposta nunca diz se há saldo
+  useCredits: boolean; // só conta com sessão
+  seenCustomerId: number | null; // o cliente que a página mostrava; null = sem sessão
   seenTotalCents: number;
 };
 
 export type OrderResult =
   | { ok: true; token: string; id: number }
   | { ok: false; reason: "invalido" | "limite" | "erro" }
+  | { ok: false; reason: "cliente" } // a sessão já não é a que a página mostrava
   | { ok: false; reason: "catalogo"; shop: ShopData; zones: ShopZone[] } // itens, preços ou zona mudaram
   | { ok: false; reason: "dia"; days: DeliveryDay[]; shop: ShopData }; // shop.menu: o intervalo pode ter mudado
 
@@ -53,7 +56,8 @@ function parseOrder(input: unknown): OrderInput | null {
   if (!Array.isArray(raw.entries) || !raw.entries.length || raw.entries.length > MAX_LINES) return null;
   const entries = raw.entries.map(parseEntry).filter((e) => e !== null);
   if (entries.length !== raw.entries.length) return null;
-  return { key, entries, date, name, phone, address, zoneId: raw.zoneId as number, notes, useCredits: raw.useCredits === true, seenTotalCents: raw.seenTotalCents as number };
+  const seenCustomerId = Number.isInteger(raw.seenCustomerId) ? raw.seenCustomerId as number : null;
+  return { key, entries, date, name, phone, address, zoneId: raw.zoneId as number, notes, useCredits: raw.useCredits === true, seenCustomerId, seenTotalCents: raw.seenTotalCents as number };
 }
 
 const findByKey = async (source: Db | Tx, key: string) =>
@@ -61,8 +65,9 @@ const findByKey = async (source: Db | Tx, key: string) =>
 
 const lastHour = sql`now() - interval '1 hour'`;
 
-/* Grava um pedido da loja. Repetir a mesma chave devolve sempre o pedido já gravado. */
-export async function createOrder(input: unknown, ip: string): Promise<OrderResult> {
+/* Grava um pedido da loja. Repetir a mesma chave devolve sempre o pedido já gravado.
+   `sessionToken` vem do cookie, nunca do corpo do pedido. */
+export async function createOrder(input: unknown, ip: string, sessionToken: string | null): Promise<OrderResult> {
   const order = parseOrder(input);
   if (!order) return { ok: false, reason: "invalido" };
 
@@ -76,7 +81,7 @@ export async function createOrder(input: unknown, ip: string): Promise<OrderResu
   if (attempts.total > LIMITS.ip) return { ok: false, reason: "limite" };
 
   try {
-    return await db.transaction((tx) => insertOrder(tx, order));
+    return await db.transaction((tx) => insertOrder(tx, order, sessionToken));
   } catch (error) {
     /* A mesma chave gravada por outro envio ao mesmo tempo: o índice único recusou este. */
     const saved = await findByKey(db, order.key);
@@ -85,12 +90,19 @@ export async function createOrder(input: unknown, ip: string): Promise<OrderResu
   }
 }
 
-async function insertOrder(tx: Tx, order: OrderInput): Promise<OrderResult> {
+async function insertOrder(tx: Tx, order: OrderInput, sessionToken: string | null): Promise<OrderResult> {
   await lockDeliveryDate(tx, order.date);
   const existing = await findByKey(tx, order.key);
   if (existing) return { ok: true, ...existing };
 
-  const [recent] = await tx.select({ total: count() }).from(orders).where(and(eq(orders.customerPhone, order.phone), gt(orders.createdAt, lastHour)));
+  await lockCustomers(tx, "partilhado"); // antes de ler a sessão: ninguém junta nem apaga este cliente até gravar
+  const session = sessionToken ? await customerBySession(tx, sessionToken) : null;
+  if ((session?.id ?? null) !== order.seenCustomerId) return { ok: false, reason: "cliente" };
+  const phone = session?.phone ?? order.phone;
+
+  /* Com sessão contam só os confirmados: um estranho a encomendar com este número não bloqueia o dono dele. */
+  const [recent] = await tx.select({ total: count() }).from(orders)
+    .where(and(eq(orders.customerPhone, phone), gt(orders.createdAt, lastHour), session ? eq(orders.phoneVerified, true) : undefined));
   if (recent.total >= LIMITS.phone) return { ok: false, reason: "limite" };
 
   const shop = shopData(await readCatalog(tx), await readActiveMenu(tx, new Date()), (await readSettings(tx)).poke);
@@ -102,13 +114,22 @@ async function insertOrder(tx: Tx, order: OrderInput): Promise<OrderResult> {
   const days = await getDeliveryDays(tx);
   if (!openDays(days, order.entries.some((e) => isWeekly(e.ref)), shop.menu).some((d) => d.date === order.date)) return { ok: false, reason: "dia", days, shop };
 
-  const customer = await findOrCreateCustomer(tx, order.phone, { name: order.name, zoneId: zone.id, address: order.address });
-  await tx.update(customers).set({ name: order.name, lastZoneId: zone.id, lastAddress: order.address }).where(eq(customers.id, customer.id));
+  const details = { name: order.name, lastZoneId: zone.id, lastAddress: order.address };
+  let customerId = session?.id;
+  if (customerId) await tx.update(customers).set(details).where(eq(customers.id, customerId));
+  else {
+    /* Sem confirmação só se preenche o que falta: a ficha mostra-se a quem entra, e um estranho podia pôr lá outra morada. */
+    const found = await findOrCreateCustomer(tx, phone, { name: order.name, zoneId: zone.id, address: order.address });
+    customerId = found.id;
+    if (!found.name || !found.lastZoneId || !found.lastAddress) await tx.update(customers).set({
+      name: found.name || details.name, lastZoneId: found.lastZoneId ?? details.lastZoneId, lastAddress: found.lastAddress || details.lastAddress,
+    }).where(eq(customers.id, customerId));
+  }
 
   const [created] = await tx.insert(orders).values({
     token: randomBytes(16).toString("base64url"), idempotencyKey: order.key,
-    customerId: customer.id, customerName: order.name, customerPhone: order.phone,
-    zoneId: zone.id, zoneName: zone.name, address: order.address, notes: order.notes || null, deliveryDate: order.date, useCredits: order.useCredits,
+    customerId, customerName: order.name, customerPhone: phone, phoneVerified: !!session,
+    zoneId: zone.id, zoneName: zone.name, address: order.address, notes: order.notes || null, deliveryDate: order.date, useCredits: !!session && order.useCredits,
     subtotalCents: totals.subtotalCents, discountCents: totals.discountCents, deliveryFeeCents: zone.feeCents, totalCents: totals.totalCents + zone.feeCents,
     packs: totals.packs.map(({ label, packs, quantity, savingCents }) => ({ label, packs, quantity, savingCents })),
   }).returning({ id: orders.id, token: orders.token });

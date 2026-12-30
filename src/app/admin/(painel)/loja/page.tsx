@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
+import { codeSummary } from "@/db/customer-login";
 import * as t from "@/db/schema";
 import { defaultSettings, type Settings } from "@/db/settings";
 import { lisbonNow } from "@/lib/dates";
 import { requireUser } from "@/server/auth";
 import { readSettingsForEdit } from "@/server/settings";
+import { whatsappMode } from "@/server/whatsapp";
 import { itemState } from "../components/state";
 import { ShopEditor, type Classifiable } from "./shop-editor";
 
@@ -13,7 +15,7 @@ export const metadata: Metadata = { title: "Loja" };
 
 export default async function Page() {
   await requireUser();
-  const [zones, payments, diets, { saved, versions }, base, ingredients, pokes, products, dishes] = await Promise.all([
+  const [zones, payments, diets, { saved, versions }, base, ingredients, pokes, products, dishes, codes] = await Promise.all([
     db.select().from(t.zones).orderBy(asc(t.zones.position), asc(t.zones.id)),
     db.select().from(t.paymentMethods).orderBy(asc(t.paymentMethods.position), asc(t.paymentMethods.id)),
     db.select().from(t.diets).orderBy(asc(t.diets.position), asc(t.diets.key)),
@@ -25,6 +27,7 @@ export default async function Page() {
     db.select().from(t.products).where(isNull(t.products.archivedAt)).orderBy(asc(t.products.position)),
     db.select({ item: t.weeklyMenuItems, menu: t.weeklyMenus }).from(t.weeklyMenuItems).innerJoin(t.weeklyMenus, eq(t.weeklyMenus.id, t.weeklyMenuItems.menuId))
       .where(eq(t.weeklyMenuItems.active, true)).orderBy(asc(t.weeklyMenus.year), asc(t.weeklyMenus.week), asc(t.weeklyMenuItems.position)),
+    codeSummary(db),
   ]);
   const setting = <K extends keyof Settings>(key: K) => ({ ...defaultSettings[key], ...saved[key] }) as Settings[K];
 
@@ -43,8 +46,10 @@ export default async function Page() {
       payments={payments.map((p) => ({ id: p.id, name: p.name, state: itemState(p) }))}
       diets={diets.map((d) => ({ key: d.key, name: d.name, type: d.type, state: itemState(d) }))}
       items={items}
-      settings={{ poke: { baseCents: base[0]?.priceCents ?? null, includedIngredients, extraIngredientCents }, whatsapp: setting("contacts").whatsapp, messages: setting("messages") }}
-      versions={{ poke: versions.poke ?? "", contacts: versions.contacts ?? "", messages: versions.messages ?? "" }}
+      settings={{ poke: { baseCents: base[0]?.priceCents ?? null, includedIngredients, extraIngredientCents }, whatsapp: setting("contacts").whatsapp, messages: setting("messages"),
+        login: { dailyCodes: setting("login").dailyCodes, countries: setting("login").countries.join(", ") } }}
+      codes={whatsappMode() === "desligado" ? null : codes}
+      versions={{ poke: versions.poke ?? "", contacts: versions.contacts ?? "", messages: versions.messages ?? "", login: versions.login ?? "" }}
     />
   );
 }
