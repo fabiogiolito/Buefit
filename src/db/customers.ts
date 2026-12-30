@@ -42,7 +42,7 @@ export async function createCustomer(tx: Tx, { zoneId, address, ...fields }: Cus
 export const CUSTOMERS_PAGE = 50;
 export const customerSorts = ["encomendas", "valor", "frequencia", "ultima"] as const;
 export type CustomerSort = (typeof customerSorts)[number];
-export type CustomerFilters = { search: string; sort: CustomerSort; ascending: boolean; only: "inativos" | null; credits: boolean; zoneId: number | null; page: number };
+export type CustomerFilters = { search: string; sort: CustomerSort; ascending: boolean; only: "inativos" | null; credits: boolean; discount: boolean; zoneId: number | null; page: number };
 
 /* Lê os filtros do URL; o que não se percebe é como se não estivesse lá. */
 export function parseCustomerFilters(params: Record<string, string | string[] | undefined>): CustomerFilters {
@@ -52,7 +52,7 @@ export function parseCustomerFilters(params: Record<string, string | string[] | 
     search: get("q"), sort: customerSorts.find((s) => s === get("ordem")) ?? "ultima", ascending: get("sentido") === "asc",
     // `filtro=creditos` é de antes de os créditos se poderem juntar aos inativos, que usam o mesmo parâmetro.
     only: get("filtro") === "inativos" ? "inativos" : null, credits: get("filtro") === "creditos" || get("creditos") === "sim",
-    zoneId: id("zona"), page: Math.min(id("pagina") ?? 1, 1e6),
+    discount: get("desconto") === "sim", zoneId: id("zona"), page: Math.min(id("pagina") ?? 1, 1e6),
   };
 }
 
@@ -62,7 +62,7 @@ const sortColumns: Record<CustomerSort, SQL> = {
 };
 
 export type CustomerStats = {
-  id: number; name: string | null; phone: string;
+  id: number; name: string | null; phone: string; companyName: string | null; discountPercent: number;
   orders: number; totalCents: number; paidCents: number; prepaidCents: number; dueCents: number; tradeCents: number; // ver Measures, em revenue.ts
   balanceCents: number; tradeBalanceCents: number; // créditos por usar, e a parte que é de trocas
   firstDate: string | null; lastDate: string | null;
@@ -75,7 +75,7 @@ export type CustomerStats = {
 /* Só os registos que ficaram; os que foram juntos a outros não aparecem. */
 const customerStats = (today: string, inactiveDays: number, where?: SQL) => sql`
   select s.*, coalesce("daysSince" > ${inactiveDays}::int, false) as inactive from (
-    select c.id, c.name, c.phone, ${num(sql`count(o.id)`)} as orders,
+    select c.id, c.name, c.phone, c.company_name as "companyName", c.discount_percent as "discountPercent", ${num(sql`count(o.id)`)} as orders,
       ${num(sql`sum(o.revenue_cents)`)} as "totalCents", ${num(sql`sum(o.paid_cents)`)} as "paidCents",
       ${num(sql`sum(o.prepaid_cents)`)} as "prepaidCents", ${num(sql`sum(o.due_cents)`)} as "dueCents", ${num(sql`sum(o.trade_credit_cents)`)} as "tradeCents",
       -- Num select à parte: com um join, os movimentos multiplicavam os totais.
@@ -88,16 +88,16 @@ const customerStats = (today: string, inactiveDays: number, where?: SQL) => sql`
     from customers c left join (${revenueOrders()}) o on o.customer_id = c.id
     where c.merged_into_id is null${where ? sql` and ${where}` : sql``} group by c.id) s`;
 
-/* Só algarismos é telemóvel, incluindo os antigos de registos juntos; o resto é nome, por qualquer ordem. */
+/* Só algarismos é telemóvel, incluindo os antigos de registos juntos; o resto é nome ou empresa, por qualquer ordem. */
 function searchCondition(search: string): SQL | undefined {
   if (!search) return undefined;
   const digits = digitsOf(search);
   if (digits) return sql`exists (select 1 from customers a where (a.id = c.id or a.merged_into_id = c.id) and strpos(a.phone, ${digits}) > 0)`;
-  return sql`(${sql.join(plain(search).split(/\s+/).map((word) => sql`strpos(${plainSql(sql`coalesce(c.name, '')`)}, ${word}) > 0`), sql` and `)})`;
+  return sql`(${sql.join(plain(search).split(/\s+/).map((word) => sql`strpos(${plainSql(sql`coalesce(c.name, '') || ' ' || coalesce(c.company_name, '')`)}, ${word}) > 0`), sql` and `)})`;
 }
 
 export async function listCustomers(db: Source, filters: CustomerFilters, today: string, inactiveDays: number) {
-  const conditions = [searchCondition(filters.search), filters.zoneId ? sql`c.last_zone_id = ${filters.zoneId}` : undefined].filter((c) => c !== undefined);
+  const conditions = [searchCondition(filters.search), filters.zoneId ? sql`c.last_zone_id = ${filters.zoneId}` : undefined, filters.discount ? sql`c.discount_percent > 0` : undefined].filter((c) => c !== undefined);
   const found = sql`with s as (select * from (${customerStats(today, inactiveDays, conditions.length ? sql.join(conditions, sql` and `) : undefined)}) x ${filters.credits ? sql`where "balanceCents" > 0` : sql``})`;
   const [counts] = await rows<{ all: number; inactive: number }>(db, sql`${found} select count(*)::int as all, (count(*) filter (where inactive))::int as inactive from s`);
   const customers = await rows<CustomerStats>(db, sql`${found} select * from s ${filters.only === "inativos" ? sql`where inactive` : sql``}
@@ -149,7 +149,7 @@ export type CustomerView = Extract<NonNullable<Awaited<ReturnType<typeof getCust
 
 const noCode = { accessCodeHash: null, accessCodeAt: null };
 
-export type CustomerEdit = { name: string | null; phone: string; address: string | null; zoneId: number | null; notes: string | null };
+export type CustomerEdit = { name: string | null; phone: string; address: string | null; zoneId: number | null; notes: string | null; companyName: string | null; discountPercent: number };
 export type EditResult = { ok: true } | { ok: false; reason: "missing" | "conflict" } | { ok: false; reason: "phone"; other: { id: number; name: string | null } };
 
 /* Não altera pedidos já feitos. Mudar o número termina as sessões na loja e anula o código de cliente: foram dados a quem tem o antigo. Um telemóvel de outro cliente não se grava: devolve-se esse cliente, para juntar os dois. */
@@ -172,7 +172,7 @@ export async function updateCustomer(tx: Tx, id: number, version: string, edit: 
 
 /* ---------- Juntar ---------- */
 
-/* Os pedidos, os créditos e as sessões na loja de `removeId` passam para `keepId`, que só recebe do outro o que lhe falta, código de cliente incluído. O registo antigo fica
+/* Os pedidos, os créditos e as sessões na loja de `removeId` passam para `keepId`, que só recebe do outro o que lhe falta, código de cliente incluído. O desconto é o do registo que fica, mesmo que seja zero. O registo antigo fica
    sem dados, apenas para o telemóvel continuar a ser reconhecido. Devolve quantos pedidos mudaram, ou null. */
 export async function mergeCustomers(tx: Tx, keepId: number, removeId: number): Promise<number | null> {
   if (keepId === removeId) return null;
@@ -186,12 +186,12 @@ export async function mergeCustomers(tx: Tx, keepId: number, removeId: number): 
   await tx.update(t.creditMovements).set({ customerId: keepId }).where(eq(t.creditMovements.customerId, removeId));
   await tx.update(t.customerSessions).set({ customerId: keepId }).where(eq(t.customerSessions.customerId, removeId));
   // Primeiro o que sai: o código de cliente não pode estar nos dois ao mesmo tempo.
-  await tx.update(t.customers).set({ mergedIntoId: keepId, name: null, notes: null, lastAddress: null, lastZoneId: null, lastLoginAt: null, ...noCode })
+  await tx.update(t.customers).set({ mergedIntoId: keepId, name: null, notes: null, lastAddress: null, lastZoneId: null, lastLoginAt: null, companyName: null, discountPercent: 0, ...noCode })
     .where(or(eq(t.customers.id, removeId), eq(t.customers.mergedIntoId, removeId)));
   await tx.update(t.customers).set({
     ...(!keep.accessCodeHash && { accessCodeHash: remove.accessCodeHash, accessCodeAt: remove.accessCodeAt }),
     lastLoginAt: [keep.lastLoginAt, remove.lastLoginAt].reduce((a, b) => (a && b ? (a > b ? a : b) : a ?? b)),
-    name: keep.name || remove.name, lastAddress: keep.lastAddress || remove.lastAddress, lastZoneId: keep.lastZoneId ?? remove.lastZoneId,
+    name: keep.name || remove.name, companyName: keep.companyName || remove.companyName, lastAddress: keep.lastAddress || remove.lastAddress, lastZoneId: keep.lastZoneId ?? remove.lastZoneId,
     notes: [...new Set([keep.notes, remove.notes].filter(Boolean))].join("\n\n") || null,
   }).where(eq(t.customers.id, keepId));
   return moved.length;

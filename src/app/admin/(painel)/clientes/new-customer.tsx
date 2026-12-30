@@ -8,7 +8,7 @@ import { addCustomer, type CustomerForm, type EntryLink as Entry } from "./actio
 import css from "./clientes.module.css";
 import { EntryLink } from "./entry-link";
 
-const blank: CustomerForm = { name: "", phone: "", address: "", zoneId: "", notes: "" };
+const blank: CustomerForm = { name: "", phone: "", address: "", zoneId: "", notes: "", companyName: "", discountPercent: "" };
 
 /* No topo da lista. Depois de criar, mostra logo o link de entrada. */
 export function NewCustomer({ zones }: { zones: { id: number; name: string }[] }) {

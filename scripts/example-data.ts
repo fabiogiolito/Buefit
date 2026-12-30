@@ -10,11 +10,12 @@ import { customerCodeHash, randomCustomerCode } from "../src/db/codes.ts";
 import { addMovement, setUseCredits, type NewMovement } from "../src/db/credits.ts";
 import { db } from "../src/db/index.ts";
 import { isLocalDatabase } from "../src/db/local.ts";
-import { insertLine } from "../src/db/orders.ts";
+import { amountColumns, insertLine } from "../src/db/orders.ts";
 import * as t from "../src/db/schema.ts";
 import { addDays, isoWeek, lisbonNow } from "../src/lib/dates.ts";
 import { deliveryDates } from "../src/lib/delivery.ts";
 import { resolveItem, shopData, type CartRef } from "../src/lib/cart.ts";
+import { customerDiscount } from "../src/lib/pricing.ts";
 import { mergeLines, orderAmounts, type OrderLine, type OrderStatus, type PaymentStatus } from "../src/lib/orders.ts";
 
 if (process.env.NODE_ENV === "production" || !isLocalDatabase()) {
@@ -112,16 +113,27 @@ function randomLines(date: string): OrderLine[] {
 const customers = names.map((name, i) => ({
   name, phone: `${PREFIX}${String(i + 1).padStart(2, "0")}`, zone: zones[i % zones.length], address: `${pick(streets)} ${1 + random(120)}`,
   weight: i < 8 ? 5 : 1, until: i >= names.length - 7 ? -65 : 14,
+  discountPercent: 0, companyName: null as string | null,
 }));
+/* Com desconto: um cliente com link de entrada, e uma empresa que paga por mês em créditos. */
+const [, , discounted, company] = customers;
+discounted.discountPercent = 10;
+Object.assign(company, { discountPercent: 15, companyName: "Oficina do Exemplo, Lda." });
+/* Só fichas, sem pedidos: uma repetida, para juntar à do cliente com desconto, e outra só com telemóvel. */
+const extras = [
+  { phone: `${PREFIX}${names.length + 1}`, name: "Carla Simoes", lastAddress: discounted.address },
+  { phone: `${PREFIX}${names.length + 2}` },
+];
 
 const flow: OrderStatus[] = ["criado", "recebido", "aprovado", "em_preparacao", "entregue"];
 
 /* Casos que têm de existir sempre; o resto sorteia-se. `day` é a distância a hoje. */
-const special: { day: number; status: OrderStatus; note?: string; discount?: number }[] = [
+const special: { day: number; status: OrderStatus; note?: string; discount?: number; unverified?: typeof discounted }[] = [
   { day: 2, status: "criado" }, { day: 5, status: "criado" }, { day: -9, status: "criado" },
   { day: -3, status: "aprovado" }, { day: -6, status: "em_preparacao" },
   { day: 0, status: "em_preparacao", note: notes[0] }, { day: 1, status: "aprovado", note: notes[3], discount: 500 }, { day: 1, status: "recebido" },
   { day: -20, status: "entregue", discount: 250 }, { day: 3, status: "arquivado" },
+  { day: 4, status: "criado", unverified: discounted }, // feito sem entrar, por isso sem o desconto
 ];
 
 const plans = Array.from({ length: ORDERS }, (_, i) => {
@@ -135,7 +147,7 @@ const plans = Array.from({ length: ORDERS }, (_, i) => {
   const status = forced?.status
     ?? (chance(6) ? "arquivado" : date < today ? "entregue" : date === today ? pick(["aprovado", "em_preparacao", "entregue"] as const) : pick(["criado", "recebido", "recebido", "aprovado", "aprovado"] as const));
   return {
-    forced, date, status, customer: pick(pool),
+    forced, date, status, customer: forced?.unverified ?? pick(pool),
     created: created < now ? created : new Date(now.getTime() - (1 + random(60 * 40)) * 6e4),
   };
 }).sort((a, b) => a.created.getTime() - b.created.getTime());
@@ -161,17 +173,20 @@ await db.transaction(async (tx) => {
   const ids = new Map<string, number>();
   for (const c of customers) {
     const first = plans.find((p) => p.customer === c)?.created ?? now;
-    const [row] = await tx.insert(t.customers).values({ phone: c.phone, name: c.name, lastZoneId: c.zone.id, lastAddress: c.address, createdAt: first, updatedAt: first }).returning();
+    const [row] = await tx.insert(t.customers).values({ phone: c.phone, name: c.name, lastZoneId: c.zone.id, lastAddress: c.address, companyName: c.companyName, discountPercent: c.discountPercent, createdAt: first, updatedAt: first }).returning();
     ids.set(c.phone, row.id);
   }
+  await tx.insert(t.customers).values(extras);
 
   for (const [index, { forced, date, status, customer, created }] of plans.entries()) {
-    const lines = randomLines(date);
+    const items = randomLines(date);
     const discount = forced?.discount ?? (chance(5) ? pick([100, 200, 500]) : 0);
-    const amounts = orderAmounts({ lines, groups: catalog.priceGroups, feeCents: customer.zone.feeCents, manualDiscountCents: discount });
-
     /* Os passos até ao estado atual, por ordem, entre a criação e a entrega (ou agora). Alguns foram criados à mão. */
     const byHand = status !== "criado" && chance(15);
+    const phoneVerified = forced?.unverified ? false : byHand || date < addDays(today, -60) ? null : index % 3 > 0; // à mão ou de antes dos códigos: não se aplica
+    const discountPercent = phoneVerified === false ? 0 : customer.discountPercent;
+    const lines = items.map((line) => ({ ...line, customerDiscountCents: customerDiscount(line, discountPercent) }));
+    const amounts = orderAmounts({ lines, groups: catalog.priceGroups, discountPercent, feeCents: customer.zone.feeCents, manualDiscountCents: discount });
     const reached = status === "arquivado" ? 1 + random(3) : flow.indexOf(status) + 1;
     const steps: OrderStatus[] = [...flow.slice(byHand ? 1 : 0, Math.max(reached, byHand ? 2 : 1)), ...(status === "arquivado" ? ["arquivado" as const] : [])];
     const end = Math.max(created.getTime() + 6e4, Math.min(at(date, 11 * 60).getTime(), now.getTime()));
@@ -181,12 +196,11 @@ await db.transaction(async (tx) => {
     const paymentStatus: PaymentStatus = !confirmed ? "por_combinar" : status === "entregue" ? (chance(93) ? "pago" : "a_cobrar") : pick(["pago", "a_cobrar", "a_cobrar", "por_combinar"] as const);
     const [order] = await tx.insert(t.orders).values({
       token: randomBytes(16).toString("base64url"), status, customerId: ids.get(customer.phone)!, customerName: customer.name, customerPhone: customer.phone,
-      phoneVerified: byHand || date < addDays(today, -60) ? null : index % 3 > 0, // à mão ou de antes dos códigos: não se aplica
+      phoneVerified,
       zoneId: customer.zone.id, zoneName: customer.zone.name, address: customer.address, notes: forced?.note ?? (chance(15) ? pick(notes) : null),
       deliveryDate: date, paymentMethodId: paymentStatus === "por_combinar" ? null : pick(methods).id, paymentStatus,
       paidAt: paymentStatus === "pago" ? when(steps.indexOf("aprovado")) : null,
-      subtotalCents: amounts.subtotalCents, discountCents: amounts.packDiscountCents + amounts.manualDiscountCents, manualDiscountCents: amounts.manualDiscountCents,
-      deliveryFeeCents: amounts.feeCents, totalCents: amounts.totalCents, receivedCents: paymentStatus === "pago" ? amounts.totalCents : 0, packs: amounts.packs,
+      ...amountColumns(amounts), receivedCents: paymentStatus === "pago" ? amounts.totalCents : 0,
       createdAt: created, updatedAt: when(steps.length - 1),
     }).returning({ id: t.orders.id });
     for (const [i, line] of lines.entries()) await insertLine(tx, order.id, line, i);
@@ -200,12 +214,15 @@ await db.transaction(async (tx) => {
   await tx.insert(t.customerSessions).values([1, 2].map(() =>
     ({ tokenHash: randomBytes(32).toString("hex"), customerId: ids.get(known)!, phone: known, expiresAt: new Date(now.getTime() + 365 * 864e5) })));
 
-  /* Outro com link de entrada. O código perde-se aqui, como no admin: para o usar, cria-se outro na ficha. */
-  await tx.update(t.customers).set({ accessCodeHash: customerCodeHash(randomCustomerCode()), accessCodeAt: now, updatedAt: now }).where(eq(t.customers.phone, customers[1].phone));
+  /* Dois com link de entrada, um deles com desconto. O código perde-se aqui, como no admin: para o usar, cria-se outro na ficha. */
+  for (const { phone } of [customers[1], discounted])
+    await tx.update(t.customers).set({ accessCodeHash: customerCodeHash(randomCustomerCode()), accessCodeAt: now, updatedAt: now }).where(eq(t.customers.phone, phone));
 
   /* Créditos: um pedido por aprovar que os quer usar, um coberto em parte e um por inteiro, de três clientes. */
   const userId = user?.id ?? null;
   const paid = { methodId: methods[0].id, receivedOn: today };
+  for (const note of ["Primeira mensalidade", "Segunda mensalidade"])
+    await addMovement(tx, { source: "pago_antes", amountCents: 20000, paid, note, customerId: ids.get(company.phone)!, kind: "atribuicao", key: randomUUID(), userId });
   const cases: { status: OrderStatus; credits: Pick<NewMovement, "source" | "amountCents" | "paid" | "note"> }[] = [
     { status: "recebido", credits: { source: "troca", amountCents: 1500, paid: null, note: "Sessão de fotografia" } },
     { status: "aprovado", credits: { source: "troca", amountCents: 500, paid: null, note: null } },
@@ -222,5 +239,5 @@ await db.transaction(async (tx) => {
   }
 });
 
-console.log(`Dados de exemplo: ${customers.length} clientes, ${plans.length} pedidos e ${shopping.length} itens de compras.${user ? "" : " Sem utilizadores, o histórico fica sem autor: cria um com npm run user:create e repete."}`);
+console.log(`Dados de exemplo: ${customers.length + extras.length} clientes, ${plans.length} pedidos e ${shopping.length} itens de compras.${user ? "" : " Sem utilizadores, o histórico fica sem autor: cria um com npm run user:create e repete."}`);
 await db.$client.end();

@@ -3,11 +3,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Banner, Button, Choice, Segmented, Steps } from "uizg";
 import { dietConflicts, resolveItem, SLOTS, type CartRef, type ShopData, type ShopIngredient } from "@/lib/cart";
-import { formatEuro } from "@/lib/format";
+import { off } from "@/lib/pricing";
 import { DietNote, dietNames, fadedClass } from "./diet-filter";
 import { Marmita } from "./marmita";
 import { flyToCart, reducedMotion } from "./motion";
 import { sizesOf, weight, type Add } from "./panels";
+import { Price } from "./price";
 import styles from "./encomendar.module.css";
 
 const STEP_DELAY = 380; // a comida assenta antes de avançar
@@ -104,6 +105,7 @@ export function Builder({ shop, active, add }: { shop: ShopData; active: string[
     reset();
   };
 
+  const extra = (cents: number) => <Price plus cents={cents} mine={off(cents, shop.discountPercent)} />;
   const category = step < SUMMARY ? categoryOf(step) : null;
   const title = !category ? "Resumo" : category.id === initialCategories[step] ? `Passo ${step + 1} de ${SLOTS}: ${category.name}` : `Compartimento ${step + 1}: ${category.name}`;
   const groups = category ? [...category.groups, { id: null, name: "Outros" }].map((g) => ({ ...g, items: category.ingredients.filter((i) => i.groupId === g.id) })).filter((g) => g.items.length) : [];
@@ -149,7 +151,7 @@ export function Builder({ shop, active, add }: { shop: ShopData; active: string[
                       <Choice key={i.id} type="radio" variant="plain" name={`${name}-${step}`} checked={picked[step] === i.id} onChange={() => {}} onClick={() => pick(i.id, !arrowKey.current)}
                         className={fadedClass(i.violates, active)}
                         title={<>{i.code && <span className={styles.code}>{i.code}</span>}{i.name}<DietNote violates={i.violates} active={active} diets={shop.diets} /></>}
-                        trailing={i.extraCents > 0 && `+${formatEuro(i.extraCents)}`} />
+                        trailing={i.extraCents > 0 && extra(i.extraCents)} />
                     ))}
                   </fieldset>
                 ))}
@@ -160,11 +162,11 @@ export function Builder({ shop, active, add }: { shop: ShopData; active: string[
               <div className={styles.summary}>
                 <h3>A tua marmita</h3>
                 <ul>
-                  {chosen.map((i, slot) => i && <li key={slot}>{i.code && <span className={styles.code}>{i.code}</span>}<span>{i.name}{i.extraCents > 0 && ` (+${formatEuro(i.extraCents)})`}</span><small>{ownerOf(i.id)!.name}</small></li>)}
+                  {chosen.map((i, slot) => i && <li key={slot}>{i.code && <span className={styles.code}>{i.code}</span>}<span>{i.name}{i.extraCents > 0 && <> ({extra(i.extraCents)})</>}</span><small>{ownerOf(i.id)!.name}</small></li>)}
                 </ul>
                 <div className={styles.summaryRow}>
                   <Segmented aria-label="Tamanho" value={String(sizeId)} onChange={(value) => setSizeId(Number(value))} items={sizes.map((s) => ({ value: String(s.id), label: [s.code, weight(s)].filter(Boolean).join(" · ") }))} />
-                  <b className={styles.price} aria-live="polite">{item && formatEuro(item.unitPriceCents)}</b>
+                  <b className={styles.price} aria-live="polite">{item && <Price cents={item.unitPriceCents} mine={item.unitPriceCents - item.customerDiscountCents} />}</b>
                 </div>
               </div>
               {chosen.map((i, slot) => {

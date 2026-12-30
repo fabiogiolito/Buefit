@@ -53,6 +53,12 @@ export function CustomerForm({ id, version, saved, zones, oldPhones, sessions, h
           </Field>
         </div>
       </Card>
+      <Card title="Preços" description="Mudar o desconto não altera os pedidos já feitos.">
+        <div className={css.stack}>
+          <Field label="Desconto (%)" hint={errors.discountPercent} error={!!errors.discountPercent}><Input inputMode="numeric" autoComplete="off" maxLength={3} placeholder="0" {...field("discountPercent")} /></Field>
+          <Field label="Empresa (opcional)" hint={errors.companyName} error={!!errors.companyName}><Input autoComplete="off" maxLength={120} {...field("companyName")} /></Field>
+        </div>
+      </Card>
       <Card title="Notas internas" description="Só a equipa vê. Uma nova encomenda não as apaga.">
         <Field label="Notas" hint={errors.notes} error={!!errors.notes}><Textarea rows={5} maxLength={10_000} {...field("notes")} /></Field>
       </Card>

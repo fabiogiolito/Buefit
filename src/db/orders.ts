@@ -9,6 +9,7 @@ import {
   type OrderAmounts, type OrderLine, type OrderStatus, type PaymentStatus,
 } from "../lib/orders.ts";
 import { parseEuro } from "../lib/format.ts";
+import { customerDiscount } from "../lib/pricing.ts";
 import type { Period, Week } from "../lib/menu.ts";
 import { normalizePhone } from "../lib/phone.ts";
 import { readCatalog, readSettings } from "./catalog.ts";
@@ -41,6 +42,7 @@ export type OrderDraft = {
   internalNotes: string;
   fee: string; // como foi escrito: '4,00'
   discount: string;
+  applyDiscount: boolean | null; // o desconto do cliente; a percentagem é sempre a do servidor. null = página aberta antes de isto existir: fica como está
   useCredits: boolean; // só conta ao criar; depois muda-se com setUseCredits()
 };
 export type DraftField = "items" | "deliveryDate" | "name" | "phone" | "zoneId" | "fee" | "discount";
@@ -69,6 +71,7 @@ export function parseDraft(input: unknown): OrderDraft {
     internalNotes: text(v.internalNotes, 2000),
     fee: text(v.fee, 20),
     discount: text(v.discount, 20),
+    applyDiscount: typeof v.applyDiscount === "boolean" ? v.applyDiscount : null,
     useCredits: v.useCredits === true,
   };
 }
@@ -84,6 +87,9 @@ async function loadLines(db: Source, orderIds: number[]) {
   const byItem = Map.groupBy(components, (c) => c.orderItemId);
   return Map.groupBy(items.map((i) => ({ ...i, components: byItem.get(i.id) ?? [] })), (i) => i.orderId);
 }
+
+/* discountCents = cliente + pacotes + manual. */
+const packCents = (row: OrderRow) => row.discountCents - row.customerDiscountCents - row.manualDiscountCents;
 
 type Saved = { row: OrderRow; lines: (OrderLine & { id: number })[] };
 
@@ -105,6 +111,13 @@ export async function resolveDraft(db: Source, draft: OrderDraft, saved: Saved |
   // Só se carrega quando faz falta: lê os ficheiros do site antigo.
   const legacyItems = draft.legacyCode ? (await (await import("./legacy-import.ts")).importLegacy(db, draft.legacyCode)).lines : [];
 
+  /* A percentagem do pedido vale sobre a de hoje; só um pedido sem desconto usa a do cliente deste número. */
+  const phone = normalizePhone(draft.phone);
+  const savedPercent = saved?.row.customerDiscountPercent ?? 0;
+  const discountPercent = savedPercent || ((phone && (await customerByPhone(db, phone))?.discountPercent) || 0);
+  const percent = draft.applyDiscount ?? savedPercent > 0 ? discountPercent : 0;
+  const withDiscount = (line: OrderLine): OrderLine => ({ ...line, customerDiscountCents: customerDiscount(line, percent) });
+
   const seen = new Set<number>();
   const lines = draft.items.flatMap(({ id, ref, legacy, quantity }): OrderLine[] => {
     if (!quantity || quantity > MAX_QUANTITY) errors.items = `As quantidades vão de 1 a ${MAX_QUANTITY}.`;
@@ -112,11 +125,11 @@ export async function resolveDraft(db: Source, draft: OrderDraft, saved: Saved |
       const line = saved?.lines.find((l) => l.id === id);
       if (line && !seen.has(id)) {
         seen.add(id);
-        return [{ ...line, quantity }];
+        return [percent === savedPercent ? { ...line, quantity } : withDiscount({ ...line, quantity })];
       }
     } else {
       const item = legacy === undefined ? ref && resolveItem(ref, shop) : legacyItems.find((l) => l.index === legacy)?.item;
-      if (item) return [{ ...item, id: null, ref, legacy, quantity }];
+      if (item) return [withDiscount({ ...item, id: null, ref, legacy, quantity })];
     }
     errors.items = "Um dos itens já não está disponível. Remove-o e escolhe outro.";
     return [];
@@ -129,8 +142,8 @@ export async function resolveDraft(db: Source, draft: OrderDraft, saved: Saved |
   const feeCents = parseEuro(draft.fee);
   const discountCents = draft.discount ? parseEuro(draft.discount) : 0;
   const amounts = orderAmounts({
-    lines: merged, groups: catalog.priceGroups, feeCents: feeCents ?? 0, manualDiscountCents: discountCents ?? 0,
-    saved: saved && { lines: saved.lines, packDiscountCents: saved.row.discountCents - saved.row.manualDiscountCents, packs: saved.row.packs },
+    lines: merged, groups: catalog.priceGroups, discountPercent: percent, feeCents: feeCents ?? 0, manualDiscountCents: discountCents ?? 0,
+    saved: saved && percent === savedPercent ? { lines: saved.lines, packDiscountCents: packCents(saved.row), packs: saved.row.packs } : null,
   });
   if (feeCents === null) errors.fee = "Escreve um valor, por exemplo 4,00.";
   if (discountCents === null) errors.discount = "Escreve um valor, por exemplo 5,00.";
@@ -138,7 +151,6 @@ export async function resolveDraft(db: Source, draft: OrderDraft, saved: Saved |
   // O limite do Postgres para um inteiro fica muito acima; isto só apanha enganos absurdos.
   if (amounts.subtotalCents > 1e8) errors.items ??= "O valor do pedido é demasiado alto.";
 
-  const phone = normalizePhone(draft.phone);
   const erased = saved?.row.customerId === null;
   if (!phone && !erased) errors.phone = "Número inválido. Fora de Portugal, começa pelo indicativo.";
   // Os créditos descontados são do cliente a que o pedido está ligado.
@@ -148,17 +160,18 @@ export async function resolveDraft(db: Source, draft: OrderDraft, saved: Saved |
   if (!isDate(draft.deliveryDate) || !/^20/.test(draft.deliveryDate)) errors.deliveryDate = "Escolhe o dia de entrega.";
   if (!zone || !(zone.active || zone.id === saved?.row.zoneId)) errors.zoneId = "Escolhe a zona.";
 
-  return { errors, lines: merged, amounts, phone, zone };
+  return { errors, lines: merged, amounts, phone, zone, discountPercent };
 }
 
 const loadSaved = async (db: Source, row: OrderRow): Promise<Saved> => ({ row, lines: (await loadLines(db, [row.id])).get(row.id) ?? [] });
 
-export type ViewLine = Pick<OrderLine, "id" | "ref" | "legacy" | "kind" | "name" | "description" | "categoryName" | "sizeName" | "unitPriceCents" | "quantity">;
-export const viewLine = ({ id, ref, legacy, kind, name, description, categoryName, sizeName, unitPriceCents, quantity }: OrderLine): ViewLine =>
-  ({ id, ref, legacy, kind, name, description, categoryName, sizeName, unitPriceCents, quantity });
+export type ViewLine = Pick<OrderLine, "id" | "ref" | "legacy" | "kind" | "name" | "description" | "categoryName" | "sizeName" | "unitPriceCents" | "customerDiscountCents" | "quantity">;
+export const viewLine = ({ id, ref, legacy, kind, name, description, categoryName, sizeName, unitPriceCents, customerDiscountCents, quantity }: OrderLine): ViewLine =>
+  ({ id, ref, legacy, kind, name, description, categoryName, sizeName, unitPriceCents, customerDiscountCents, quantity });
 
 export type KnownCustomer = { name: string | null; zoneId: number | null; address: string | null; balanceCents: number };
-export type Preview = { lines: ViewLine[]; amounts: OrderAmounts; errors: DraftErrors; customer: KnownCustomer | null; savedDate: string | null; menus: (Week & Period)[] };
+/* `discountPercent` é a que a caixa do desconto aplica, esteja ou não ligada. */
+export type Preview = { discountPercent: number; lines: ViewLine[]; amounts: OrderAmounts; errors: DraftErrors; customer: KnownCustomer | null; savedDate: string | null; menus: (Week & Period)[] };
 
 /* Os menus de que vêm estes pratos, para avisar de um dia fora das datas deles. */
 const menusOf = async (db: Source, menuItemIds: number[]): Promise<(Week & Period)[]> => menuItemIds.length
@@ -176,20 +189,22 @@ export async function approvalDetails(db: Source, id: number) {
 /* Totais e avisos ao mexer no formulário; não grava nada. */
 export async function previewDraft(db: Source, orderId: number | null, draft: OrderDraft): Promise<Preview> {
   const [row] = orderId ? await db.select().from(t.orders).where(eq(t.orders.id, orderId)) : [];
-  const { errors, lines, amounts, phone } = await resolveDraft(db, draft, row ? await loadSaved(db, row) : null);
+  const { errors, lines, amounts, phone, discountPercent } = await resolveDraft(db, draft, row ? await loadSaved(db, row) : null);
   // Só interessa quando o número é outro: a ficha a que o pedido vai ficar ligado.
   const customer = phone && phone !== row?.customerPhone ? await customerByPhone(db, phone) : undefined;
   const menus = await menusOf(db, lines.flatMap((l) => l.menuItemId ?? []));
-  return { errors, lines: lines.map(viewLine), menus, amounts,
+  return { errors, lines: lines.map(viewLine), menus, amounts, discountPercent,
     customer: customer ? { name: customer.name, zoneId: customer.lastZoneId, address: customer.lastAddress, balanceCents: (await balanceOf(db, customer.id)).totalCents } : null,
     savedDate: row && row.status !== "arquivado" ? row.deliveryDate : null };
 }
 
 /* ---------- Gravar ---------- */
 
-const amountColumns = (a: OrderAmounts) => ({
+export const amountColumns = (a: OrderAmounts) => ({
   subtotalCents: a.subtotalCents,
-  discountCents: a.packDiscountCents + a.manualDiscountCents,
+  discountCents: a.customerDiscountCents + a.packDiscountCents + a.manualDiscountCents,
+  customerDiscountPercent: a.customerDiscountPercent,
+  customerDiscountCents: a.customerDiscountCents,
   manualDiscountCents: a.manualDiscountCents,
   deliveryFeeCents: a.feeCents,
   totalCents: a.totalCents,
@@ -197,9 +212,9 @@ const amountColumns = (a: OrderAmounts) => ({
 });
 
 export async function insertLine(tx: Tx, orderId: number, line: OrderLine, position: number) {
-  const { components, categoryId, categoryName, kind, sizeId, sizeName, menuItemId, productId, name, description, unitPriceCents, extraCents, quantity } = line;
+  const { components, categoryId, categoryName, kind, sizeId, sizeName, menuItemId, productId, name, description, unitPriceCents, extraCents, customerDiscountCents, quantity } = line;
   const [item] = await tx.insert(t.orderItems).values({
-    orderId, position, categoryId, categoryName, kind, sizeId, sizeName, menuItemId, productId, name, description, unitPriceCents, extraCents, quantity,
+    orderId, position, categoryId, categoryName, kind, sizeId, sizeName, menuItemId, productId, name, description, unitPriceCents, extraCents, customerDiscountCents, quantity,
   }).returning({ id: t.orderItems.id });
   if (components.length) {
     await tx.insert(t.orderItemComponents).values(components.map(({ ingredientId, pokeOptionId, role, name, extraCents }, i) =>
@@ -268,7 +283,7 @@ export async function updateOrder(tx: Tx, id: number, version: string, draft: Or
   await tx.delete(t.orderItems).where(and(eq(t.orderItems.orderId, id), kept.length ? notInArray(t.orderItems.id, kept) : undefined));
   for (const [position, line] of lines.entries()) {
     if (line.id === null) await insertLine(tx, id, line, position);
-    else await tx.update(t.orderItems).set({ position, quantity: line.quantity }).where(eq(t.orderItems.id, line.id));
+    else await tx.update(t.orderItems).set({ position, quantity: line.quantity, customerDiscountCents: line.customerDiscountCents }).where(eq(t.orderItems.id, line.id));
   }
   return { ok: true, ...(credits.beforeCents !== credits.afterCents && { credits }) };
 }
@@ -346,9 +361,10 @@ export async function getOrder(db: Source, id: number) {
     zoneId: row.zoneId, zoneName: row.zoneName, address: row.address, notes: row.notes ?? "", internalNotes: row.internalNotes ?? "",
     deliveryDate: row.deliveryDate, lines: lines.map(viewLine),
     amounts: {
-      subtotalCents: row.subtotalCents, packDiscountCents: row.discountCents - row.manualDiscountCents, manualDiscountCents: row.manualDiscountCents,
+      subtotalCents: row.subtotalCents, customerDiscountPercent: row.customerDiscountPercent, customerDiscountCents: row.customerDiscountCents, packDiscountCents: packCents(row), manualDiscountCents: row.manualDiscountCents,
       feeCents: row.deliveryFeeCents, totalCents: row.totalCents, packs: row.packs,
     } satisfies OrderAmounts,
+    discountPercent: row.customerDiscountPercent || ((row.customerPhone && (await customerByPhone(db, row.customerPhone))?.discountPercent) || 0), // como em resolveDraft()
     totalCents: row.totalCents, useCredits: row.useCredits, creditCents: row.creditCents, tradeCreditCents: row.tradeCreditCents, receivedCents: row.receivedCents, dueCents: dueCents(row),
     balanceCents: row.customerId === null ? 0 : (await balanceOf(db, row.customerId)).totalCents,
     history,
@@ -388,7 +404,7 @@ export function parseFilters(params: Record<string, string | string[] | undefine
 
 const { orders, customers } = t;
 /* A referência encontra-se com ou sem '#', em maiúsculas ou minúsculas. Os algarismos são também o número antigo, que é o id e está
-   em mensagens já enviadas, e o telemóvel a partir de 3. Com '#' é sempre um pedido; o resto é nome, e 'Sandra' pode ser as duas coisas. */
+   em mensagens já enviadas, e o telemóvel a partir de 3. Com '#' é sempre um pedido; o resto é nome ou empresa, e 'Sandra' pode ser as duas coisas. */
 function searchCondition(search: string): SQL {
   const digits = digitsOf(search.replace(/^#/, ""));
   const reference = parseReference(search);
@@ -397,7 +413,7 @@ function searchCondition(search: string): SQL {
   if (digits && digits.length <= 9) found.push(eq(orders.id, Number(digits)));
   if (!search.startsWith("#")) {
     if (!digits) {
-      const name = plainSql(sql`coalesce(${orders.customerName}, '') || ' ' || coalesce(${customers.name}, '')`);
+      const name = plainSql(sql`coalesce(${orders.customerName}, '') || ' ' || coalesce(${customers.name}, '') || ' ' || coalesce(${customers.companyName}, '')`);
       found.push(and(...plain(search).split(/\s+/).map((word) => sql`strpos(${name}, ${word}) > 0`))!);
     } else if (digits.length >= 3) found.push(sql`strpos(${orders.customerPhone}, ${digits}) > 0`);
   }
@@ -432,7 +448,7 @@ export async function listOrders(db: Source, filters: OrderFilters, today: strin
 
   const rows = await db.select({
     id: orders.id, reference: orders.reference, status: orders.status, paymentStatus: orders.paymentStatus, createdAt: orders.createdAt, deliveryDate: orders.deliveryDate,
-    erased: sql<boolean>`${orders.customerId} is null`, name: sql<string | null>`coalesce(${orders.customerName}, ${customers.name})`, phone: orders.customerPhone, phoneVerified: orders.phoneVerified,
+    erased: sql<boolean>`${orders.customerId} is null`, name: sql<string | null>`coalesce(${orders.customerName}, ${customers.name})`, companyName: customers.companyName, phone: orders.customerPhone, phoneVerified: orders.phoneVerified,
     zoneName: orders.zoneName, address: orders.address, totalCents: orders.totalCents,
     useCredits: orders.useCredits, creditCents: orders.creditCents, receivedCents: orders.receivedCents, balanceCents: waitingBalance,
     dayCount: sql<number>`(count(*) over (partition by ${orders.deliveryDate}))::int`, // do dia inteiro, não só desta página

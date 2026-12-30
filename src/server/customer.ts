@@ -24,7 +24,7 @@ export const currentCustomer = cache(async () => {
   const token = await sessionToken();
   const customer = token && await customerBySession(db, token);
   if (!customer) return null;
-  const { id, publicId, name, phone, address, zoneId } = customer;
-  return { id: publicId, name, phone, address: address ?? "", zoneId, balanceCents: (await balanceOf(db, id)).totalCents };
+  const { id, publicId, name, phone, address, zoneId, companyName, discountPercent } = customer;
+  return { id: publicId, name, phone, address: address ?? "", zoneId, companyName, discountPercent, balanceCents: (await balanceOf(db, id)).totalCents };
 });
 export type Me = NonNullable<Awaited<ReturnType<typeof currentCustomer>>>;

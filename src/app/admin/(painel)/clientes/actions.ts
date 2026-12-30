@@ -28,7 +28,7 @@ function optional(value: unknown, field: string, max: number): string | null {
   return text || null;
 }
 
-export type CustomerForm = { name: string; phone: string; address: string; zoneId: string; notes: string };
+export type CustomerForm = { name: string; phone: string; address: string; zoneId: string; notes: string; companyName: string; discountPercent: string };
 /* `other`: o telemóvel já é deste cliente. Nada foi gravado, e o ecrã propõe juntar os dois. */
 export type SavedCustomer = { other: { id: number; name: string | null } | null };
 
@@ -37,7 +37,8 @@ async function readCustomer(input: CustomerForm): Promise<CustomerEdit> {
   if (!phone) throw new ActionError("Número inválido.", { phone: "Número inválido. Fora de Portugal, começa pelo indicativo." });
   const zoneId = input.zoneId ? readInt(Number(input.zoneId), "zoneId", "Escolhe uma zona da lista.", 1, 2 ** 31 - 1) : null;
   if (zoneId && !(await db.$count(zones, eq(zones.id, zoneId)))) throw new ActionError("Escolhe uma zona da lista.", { zoneId: "Escolhe uma zona da lista." });
-  return { name: optional(input.name, "name", 120), phone, address: optional(input.address, "address", 500), zoneId, notes: optional(input.notes, "notes", 10_000) };
+  const discountPercent = readInt(Number(input.discountPercent || 0), "discountPercent", "Escreve um número inteiro de 0 a 100.", 0, 100);
+  return { name: optional(input.name, "name", 120), companyName: optional(input.companyName, "companyName", 120), discountPercent, phone, address: optional(input.address, "address", 500), zoneId, notes: optional(input.notes, "notes", 10_000) };
 }
 
 export async function saveCustomer(id: number, version: string, input: CustomerForm): Promise<Result<SavedCustomer>> {

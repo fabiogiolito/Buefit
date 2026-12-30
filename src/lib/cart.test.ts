@@ -27,6 +27,7 @@ const shop: ShopData = {
     { categoryId: 5, sizeId: null, kind: "simples", label: "Sopas", tiers: tiers([1, 280]) },
   ],
   menu: { startsOn: "2026-12-28", endsOn: "2027-01-03" },
+  discountPercent: 0,
 };
 const line = (ref: CartRef, quantity = 1) => ({ ref, quantity, seen: { name: "x", unitPriceCents: 1 } });
 
@@ -96,4 +97,25 @@ test("zona pelo id ou pelo nome antigo, e dietas por classificar", () => {
   const zones = [{ id: 1, name: "Lisboa", feeCents: 400 }];
   assert.deepEqual(["1", "Lisboa", "Porto", ""].map((z) => findZone(z, zones)?.id ?? null), [1, 1, null, null]);
   assert.deepEqual([dietConflicts(null, []), dietConflicts(null, ["ovo"]), dietConflicts(["ovo"], ["ovo", "soja"]), dietConflicts([], ["ovo"])], [[], null, ["ovo"], []]);
+});
+
+test("desconto do cliente em todos os tipos de linha: o total é a soma das parcelas, e com 0% nada muda", () => {
+  const cart = [
+    line({ kind: "semanal", itemId: 10, sizeId: 1 }, 10),
+    line({ kind: "propria", ingredientIds: [3, 1, 2], sizeId: 1 }, 2),
+    line({ kind: "poke", typeId: 1, baseId: 2, ingredientIds: [5, 3, 4] }),
+    line({ kind: "simples", productId: 10 }, 3),
+    line({ kind: "simples", itemId: 11 }),
+  ];
+  const normal = resolveCart(cart, shop);
+  for (const percent of [0, 10, 15, 33, 100]) {
+    const off = (cents: number) => Math.round((cents * (100 - percent)) / 100);
+    const { lines, totals } = resolveCart(cart, { ...shop, discountPercent: percent });
+    const mine = [off(760), off(900) + off(300), off(1000) + off(400) + off(150), off(350) + off(50), off(280)];
+    assert.deepEqual(lines.map((l) => l.unitPriceCents - l.customerDiscountCents), mine, `${percent}%`);
+    assert.deepEqual(lines.map((l) => l.unitPriceCents), normal.lines.map((l) => l.unitPriceCents)); // o preço gravado é sempre o normal
+    assert.equal(totals.totalCents, 10 * off(740) + 2 * mine[1] + mine[2] + 3 * mine[3] + mine[4], `${percent}%`);
+    assert.equal(totals.subtotalCents - totals.customerDiscountCents - totals.packDiscountCents, totals.totalCents);
+  }
+  assert.deepEqual(resolveCart(cart, { ...shop, discountPercent: 0 }), normal);
 });

@@ -77,7 +77,7 @@ async function fixture(tx: Tx) {
 }
 
 const list = (tx: Tx, patch: Partial<Parameters<typeof listCustomers>[1]> = {}, day = today, inactiveDays = 45) =>
-  listCustomers(tx, { search: "", sort: "ultima", ascending: false, only: null, credits: false, zoneId: null, page: 1, ...patch }, day, inactiveDays);
+  listCustomers(tx, { search: "", sort: "ultima", ascending: false, only: null, credits: false, discount: false, zoneId: null, page: 1, ...patch }, day, inactiveDays);
 
 test("totais, período anterior e nunca recebidos", options, inTransaction(async (tx) => {
   await fixture(tx);
@@ -97,7 +97,7 @@ test("dias, semanas, métodos e zonas", options, inTransaction(async (tx) => {
   assert.deepEqual(new Set(days.map((d) => d.start)).size, 31);
   const day = days.find((d) => d.start === "2026-10-16")!;
   assert.deepEqual([day.orders, day.meals, day.totalCents], [2, 2, 4630]);
-  assert.deepEqual(days[0], { start: "2026-10-01", orders: 0, meals: 0, subtotalCents: 0, discountCents: 0, feeCents: 0, paidCents: 0, prepaidCents: 0, dueCents: 0, tradeCents: 0, totalCents: 0 });
+  assert.deepEqual(days[0], { start: "2026-10-01", orders: 0, meals: 0, subtotalCents: 0, discountCents: 0, customerDiscountCents: 0, feeCents: 0, paidCents: 0, prepaidCents: 0, dueCents: 0, tradeCents: 0, totalCents: 0 });
 
   const weeks = await stats.totalsByTime(tx, october, "semana");
   assert.deepEqual(weeks.map((w) => [w.start, w.totalCents]), [["2026-09-28", 7800], ["2026-10-05", 0], ["2026-10-12", 4630], ["2026-10-19", 0], ["2026-10-26", 0]]);
@@ -153,8 +153,60 @@ test("exportações: a coluna total soma a receita do ecrã", options, inTransac
   const totals = await table("totais");
   const view = (name: string) => totals.filter((row) => row[0] === `"${name}"`);
   for (const name of ["Período", "Dia", "Mês", "Método", "Zona"]) assert.equal(view(name).reduce((sum, row) => sum + cents(row[9]), 0), 12430, name);
-  assert.deepEqual(view("Nunca recebidos")[0].slice(2), ["1", "1", "7,60", "0,00", "4,00", "", "", "", "", ""]);
+  assert.deepEqual(view("Nunca recebidos")[0].slice(2), ["1", "1", "7,60", "0,00", "4,00", "", "", "", "", "", "0,00"]);
   for (const kind of ["pedidos", "itens", "totais", "creditos"] as const) assert.doesNotMatch(await exportKinds[kind](tx, october), /Nota da equipa|Nota interna/);
+}));
+
+test("desconto do cliente: à parte nas estatísticas e no fim dos três CSV, já incluído nos descontos", options, inTransaction(async (tx) => {
+  const { orders } = await fixture(tx);
+  await tx.update(t.orderItems).set({ customerDiscountCents: 76 }).where(eq(t.orderItems.orderId, orders.a));
+  await tx.update(t.orders).set({ customerDiscountPercent: 10, customerDiscountCents: 760, discountCents: 960, totalCents: 7040, receivedCents: 7040 }).where(eq(t.orders.id, orders.a));
+  const total = await stats.periodTotals(tx, october);
+  assert.deepEqual([total.discountCents, total.customerDiscountCents, total.totalCents], [960, 760, 12430 - 760]);
+  for (const list of [await stats.totalsByTime(tx, october, "dia"), await stats.totalsByMethod(tx, october), await stats.totalsByZone(tx, october, september)])
+    assert.equal(list.reduce((sum, m) => sum + m.customerDiscountCents, 0), 760);
+  const table = async (kind: keyof typeof exportKinds) => (await exportKinds[kind](tx, october)).slice(1).trimEnd().split("\r\n").map((line) => line.split(";"));
+  const sum = (rows: string[][]) => rows.reduce((s, row) => s + Number(row.at(-1)!.replace(",", "")), 0);
+  for (const kind of ["pedidos", "itens", "totais"] as const) {
+    const [head, ...rows] = await table(kind);
+    assert.equal(head.at(-1), '"Desconto do cliente"');
+    if (kind !== "totais") assert.equal(sum(rows), -760, kind);
+    else for (const name of ["Período", "Dia", "Mês", "Método", "Zona"]) assert.equal(sum(rows.filter((row) => row[0] === `"${name}"`)), -760, name);
+  }
+}));
+
+test("clientes com desconto: filtro, pesquisa pela empresa, juntar nos dois sentidos e apagar", options, inTransaction(async (tx) => {
+  const { ana, bruno, orders } = await fixture(tx);
+  const set = (id: number, companyName: string | null, discountPercent: number) => tx.update(t.customers).set({ companyName, discountPercent }).where(eq(t.customers.id, id));
+  const ids = async (patch: object) => (await list(tx, patch, "2026-12-01")).customers.map((c) => c.id);
+  await set(ana.id, "Clínica São João", 10);
+  assert.deepEqual(await ids({ discount: true }), [ana.id]);
+  assert.deepEqual(await ids({ discount: true, only: "inativos", search: "ana" }), [ana.id]);
+  assert.deepEqual([await ids({ discount: true, credits: true }), await ids({ discount: true, search: "bruno" })], [[], []]);
+  for (const search of ["clinica", "SÃO joão", "ana clínica"]) assert.deepEqual(await ids({ search }), [ana.id], search);
+  const found = (await listOrders(tx, parseFilters({ q: "sao joao" }), today)).orders;
+  assert.ok(found.length > 0 && found.every((o) => o.companyName === "Clínica São João"));
+
+  // Fica o desconto de quem fica, mesmo zero; a empresa só se copia se faltar.
+  const merged = async (keep: number, gone: number) => {
+    let result: unknown;
+    await tx.transaction(async (inner) => {
+      await mergeCustomers(inner, keep, gone);
+      const rows = await inner.select().from(t.customers);
+      result = [keep, gone].map((id) => { const c = rows.find((r) => r.id === id)!; return [c.companyName, c.discountPercent]; });
+      throw new Rollback();
+    }).catch((e) => { if (!(e instanceof Rollback)) throw e; });
+    return result;
+  };
+  assert.deepEqual(await merged(bruno.id, ana.id), [["Clínica São João", 0], [null, 0]]);
+  await set(bruno.id, "Oficina", 15);
+  assert.deepEqual(await merged(bruno.id, ana.id), [["Oficina", 15], [null, 0]]);
+  assert.deepEqual(await merged(ana.id, bruno.id), [["Clínica São João", 10], [null, 0]]);
+
+  await tx.update(t.orders).set({ status: "entregue" }).where(eq(t.orders.id, orders.b));
+  assert.deepEqual(await eraseCustomer(tx, ana.id), { ok: true });
+  for (const table of ["customers", "orders"]) assert.equal((await tx.execute(sql`select 1 from ${sql.identifier(table)} x where x::text ~ 'São João'`)).rows.length, 0);
+  assert.deepEqual(await ids({ discount: true }), [bruno.id]);
 }));
 
 test("clientes: valores, ordenação, pesquisa e quem deixou de comprar", options, inTransaction(async (tx) => {
@@ -251,7 +303,7 @@ test("juntar: pedidos movidos, somas iguais e o telemóvel antigo vai para o reg
 
 test("editar: telemóvel de outro propõe juntar, o antigo do próprio troca, e há aviso de conflito", options, inTransaction(async (tx) => {
   const { ana, bruno, orders } = await fixture(tx);
-  const edit = { name: "Ana Nova", phone: ana.phone, address: null, zoneId: null, notes: "x" };
+  const edit = { name: "Ana Nova", phone: ana.phone, companyName: null, discountPercent: 0, address: null, zoneId: null, notes: "x" };
   const version = async () => (await tx.select().from(t.customers).where(eq(t.customers.id, ana.id)))[0].updatedAt.toISOString();
   assert.deepEqual(await updateCustomer(tx, ana.id, "outra", edit), { ok: false, reason: "conflict" });
   assert.deepEqual(await updateCustomer(tx, ana.id, await version(), { ...edit, phone: bruno.phone }), { ok: false, reason: "phone", other: { id: bruno.id, name: bruno.name } });

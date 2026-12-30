@@ -56,7 +56,7 @@ export async function importLegacy(db: Db | Tx, input: string): Promise<LegacyIm
     const item: ResolvedItem = {
       kind, categoryId: category.id, categoryName: category.name, sizeId: sizes.find((s) => s.code === size)?.id ?? null, sizeName: size,
       menuItemId: null, productId: null, name: clean(kind === "semanal" ? old.desc : old.title), description: null,
-      unitPriceCents, extraCents: cents(old.extra), components: [],
+      unitPriceCents, extraCents: cents(old.extra), customerDiscountCents: 0, components: [],
     };
     if (kind === "propria") {
       // O título traz os códigos: 'Marmita B1+A2+P3'. É por eles que a cozinha conta os ingredientes.

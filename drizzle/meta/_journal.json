@@ -92,6 +92,13 @@
       "when": 1798626244584,
       "tag": "0012_compras_por_entrega",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798627107817,
+      "tag": "0013_desconto_por_cliente",
+      "breakpoints": true
     }
   ]
 }

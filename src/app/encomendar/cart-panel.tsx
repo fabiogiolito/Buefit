@@ -5,7 +5,7 @@ import { Banner, Button, CopyButton, Field, Select, Text } from "uizg";
 import { findZone, isWeekly, lineKey, MAX_QUANTITY, mergeLines, openDays, resolveCart, type CartLine, type ShopData, type ShopZone } from "@/lib/cart";
 import type { DeliveryDay } from "@/lib/delivery";
 import { formatEuro } from "@/lib/format";
-import { packProgress } from "@/lib/pricing";
+import { customerGroups, packProgress } from "@/lib/pricing";
 import { MenuClosed } from "./panels";
 import { cart, lastOrder, zoneChoice } from "./store";
 import { LinePrice, Totals } from "./totals";
@@ -21,7 +21,7 @@ export function useCart(shop: ShopData, zones: ShopZone[], days: DeliveryDay[]) 
   const weekly = resolved.lines.some((line) => isWeekly(line.ref));
   const open = openDays(days, weekly, shop.menu);
   return {
-    ...resolved, saved, weekly,
+    ...resolved, saved, weekly, discounted: shop.discountPercent > 0,
     days: open, // os que servem para tudo o que está no carrinho
     menuClosed: weekly && !open.length && days.some((d) => d.available), // sem os itens do menu da semana já há dias
     zone, zoneGone: savedZone !== "" && !zone, count: saved.reduce((sum, line) => sum + line.quantity, 0),
@@ -35,7 +35,7 @@ export const removeMissing = (current: Cart) => cart.set(cart.get().filter((line
 
 export const removeWeekly = () => cart.set(cart.get().filter((line) => !isWeekly(line.ref)));
 
-/* O que mudou desde a última visita. Também aparece ao finalizar. */
+/* O que mudou desde a última visita, sempre pelo preço normal: entrar ou sair não é uma mudança. Também aparece ao finalizar. */
 export function CartNotices({ current }: { current: Cart }) {
   const changed = current.lines.flatMap((line) => {
     const seen = current.saved.find((s) => lineKey(s.ref) === line.key)?.seen;
@@ -50,7 +50,7 @@ export function CartNotices({ current }: { current: Cart }) {
       {changed.length > 0 && (
         <Banner color="warning" title={changed.length === 1 ? "Um preço mudou" : "Alguns preços mudaram"} actionsPosition="bottom"
           description={changed.map(({ line, before }) => (
-            <span key={line.key} className={styles.block}>O preço de {line.name}{line.sizeName && ` (${line.sizeName})`} passou de {formatEuro(before)} para {formatEuro(line.unitPriceCents)}.</span>
+            <span key={line.key} className={styles.block}>O preço {current.discounted && "normal "}de {line.name}{line.sizeName && ` (${line.sizeName})`} passou de {formatEuro(before)} para {formatEuro(line.unitPriceCents)}.</span>
           ))}
           actions={<Button size="sm" onClick={accept}>Está bem</Button>} />
       )}
@@ -73,7 +73,7 @@ export function ZoneSelect({ zones, current, error }: { zones: ShopZone[]; curre
 
 /* Perto de um pacote melhor, ou acabado de desbloquear. */
 export function PackNudge({ current, shop, unlockedCents, className }: { current: Cart; shop: ShopData; unlockedCents: number | null; className?: string }) {
-  const next = packProgress(current.lines, shop.priceGroups);
+  const next = packProgress(current.lines, customerGroups(shop.priceGroups, shop.discountPercent));
   const near = next && next.gap <= PACK_WINDOW && next.extraSavingCents > 0 ? next : null;
   if (unlockedCents === null && !near) return null;
   const done = unlockedCents !== null ? PACK_WINDOW : PACK_WINDOW - near!.gap;
@@ -173,7 +173,7 @@ export function CartPanel({ current, shop, zones, texts, whatsapp, payments, unl
       <div className={styles.cartFoot}>
         <PackNudge current={current} shop={shop} unlockedCents={unlocked?.cents ?? null} />
         <ZoneSelect zones={zones} current={current} />
-        <Totals {...totals} discountCents={unlocked?.hideDiscount ? 0 : totals.discountCents} feeCents={saved.length ? zone?.feeCents ?? null : null} />
+        <Totals {...totals} discountCents={unlocked?.hideDiscount ? totals.customerDiscountCents : totals.discountCents} feeCents={saved.length ? zone?.feeCents ?? null : null} />
         {current.lines.length > 0 && !current.missing.length && !current.menuClosed
           ? <Button href="/encomendar/finalizar" onClick={onLeave} variant="fill" color="primary" size="lg" block>Escolher dia e finalizar</Button>
           : <Button disabled variant="fill" color="primary" size="lg" block>Escolher dia e finalizar</Button>}

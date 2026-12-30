@@ -17,7 +17,7 @@ import css from "./clientes.module.css";
 import { GrantCredits } from "./credit-drawer";
 import { CustomerFilters, InactiveDays } from "./customer-filters";
 import { NewCustomer } from "./new-customer";
-import { customerFields, customersHref, frequency, inactiveLabel, noCustomerFilters, ordersLabel, waitingLabel } from "./query";
+import { customerFields, customersHref, discountLabel, frequency, inactiveLabel, noCustomerFilters, ordersLabel, waitingLabel } from "./query";
 
 export const metadata: Metadata = { title: "Clientes" };
 
@@ -76,7 +76,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
               <tbody>
                 {customers.map((c) => (
                   <tr key={c.id}>
-                    <th scope="row"><Link href={`/admin/clientes/${c.id}`}>{c.name || "Sem nome"}</Link><Text size="sm" tone="muted">{formatPhone(c.phone)}</Text></th>
+                    <th scope="row"><Link href={`/admin/clientes/${c.id}`}>{c.name || "Sem nome"}</Link>{c.companyName && <Text size="sm">{c.companyName}</Text>}<Text size="sm" tone="muted">{formatPhone(c.phone)}</Text>{c.discountPercent > 0 && <Badge color="primary" variant="flat">{discountLabel(c.discountPercent)}</Badge>}</th>
                     <td><LastOrder customer={c} /></td>
                     <td className={css.number}>{c.orders}{c.orders === 0 && c.waiting > 0 && <Text size="sm" tone="muted">{waitingLabel(c.waiting)}</Text>}</td>
                     <td className={css.number}>{formatEuro(c.totalCents)}</td>
@@ -91,9 +91,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
                 <li key={c.id}>
                   <Link href={`/admin/clientes/${c.id}`} className={css.card}>
                     <strong>{c.name || "Sem nome"}</strong><span>{formatEuro(c.totalCents)}</span>
+                    {c.companyName && <Text as="span" size="sm" className={css.wide}>{c.companyName}</Text>}
                     <Text as="span" size="sm" tone="muted">{c.lastDate ? `Última compra: ${formatDate(c.lastDate, "numeric")}` : "Sem compras"}</Text>
                     <Text as="span" size="sm" tone="muted">{ordersLabel(c.orders)}</Text>
                     {c.balanceCents > 0 && <Text as="span" size="sm" className={css.wide}>{formatEuro(c.balanceCents)} em créditos</Text>}
+                    {c.discountPercent > 0 && <span className={css.wide}><Badge color="primary" variant="flat">{discountLabel(c.discountPercent)}</Badge></span>}
                     {c.inactive && <span className={css.wide}><Badge color="warning" variant="flat" icon="clock">{inactiveLabel(c.daysSince!)}</Badge></span>}
                     {c.orders === 0 && c.waiting > 0 && <Text as="span" size="sm" className={css.wide}>{waitingLabel(c.waiting)}</Text>}
                   </Link>

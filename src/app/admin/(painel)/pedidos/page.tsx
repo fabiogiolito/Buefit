@@ -94,6 +94,7 @@ function OrderRow({ order, now, asked }: { order: ListedOrder; now: Date; asked:
     <article className={styles.order} data-status={order.status} aria-label={`${orderNumber(order.reference)}, ${name}`}>
       <div className={styles.who}>
         <Link href={`/admin/pedidos/${order.id}`}><span className={styles.number}>{orderNumber(order.reference)}</span> {name}</Link>
+        {order.companyName && <Text size="sm" tone="muted">{order.companyName}</Text>}
         <div className={styles.badges}><StatusBadge status={order.status} /><PaymentBadge status={order.paymentStatus} /><PhoneBadge verified={phoneVerified} asked={asked} />
           {useCredits && !isConfirmed(status) && status !== "arquivado" && <Badge color="primary" variant="outline">Quer usar créditos</Badge>}
         </div>
