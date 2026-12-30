@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { evaluate, legacyExists, parsePrices, readLegacy } from "../../scripts/legacy.ts";
-import { orderTotals, packProgress, pokePrice, tierPrice, type PricedItem, type PriceGroup } from "./pricing.ts";
+import { orderTotals, packProgress, packTable, pokePrice, tierPrice, type PricedItem, type PriceGroup } from "./pricing.ts";
 
 const weekM: PriceGroup = {
   categoryId: 1, sizeId: 1, kind: "semanal", label: "Menu da semana M",
@@ -27,6 +27,16 @@ test("ingredientes de poke acima dos incluídos pagam-se", () => {
   const choice = (extraCents: number) => ({ extraCents });
   const rules = { includedIngredients: 5, extraIngredientCents: 150 };
   assert.equal(pokePrice(1000, { type: choice(400), base: choice(0), ingredients: Array(7).fill(choice(0)) }, rules), 1700);
+});
+
+test("tabela de pacotes: preço por unidade, poupança nunca negativa e quantidades em falta", () => {
+  const large: PriceGroup = { ...weekM, sizeId: 2, tiers: [{ quantity: 1, priceCents: 900 }, { quantity: 5, priceCents: 4600 }] };
+  assert.deepEqual(packTable([weekM, large]), [
+    { quantity: 1, cells: [{ eachCents: 760, savingCents: 0 }, { eachCents: 900, savingCents: 0 }] },
+    { quantity: 5, cells: [null, { eachCents: 920, savingCents: 0 }] },
+    { quantity: 10, cells: [{ eachCents: 740, savingCents: 200 }, null] },
+    { quantity: 15, cells: [{ eachCents: 720, savingCents: 600 }, null] },
+  ]);
 });
 
 /* Compara com a implementação original em milhares de carrinhos. Só deixa de correr quando os ficheiros
