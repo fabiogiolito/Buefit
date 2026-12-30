@@ -56,6 +56,8 @@ O menu entra no site sozinho à hora marcada e substitui o anterior. Podes prepa
 | Número de WhatsApp e mensagens | **Loja** |
 | Textos, fotos e vídeos da página inicial | **Site** |
 
+O topo da página inicial tem três colunas de fotos em movimento, com três fotos ou vídeos cada: mudam-se em **Site** → **Textos** → **Apresentação**. Um lugar vazio leva uma foto da galeria.
+
 Carrega em **Gravar**: o site muda logo. Os pedidos já feitos ficam com os preços antigos. Para tirar um item da loja sem o perder, esconde-o ou arquiva-o.
 
 ## Dias de entrega

@@ -35,7 +35,10 @@
 
   /* Forma */
   --radius: 10px;
-  --shadow-sm: 0 1px 2px rgb(59 66 41 / 0.08), 0 0 0 1px rgb(59 66 41 / 0.08);
+  --border-width: 2px;
+  --button-shadow: 0 0 #0000; /* o contorno já chega; "none" não se pode juntar ao anel de foco */
+  --input-shadow: 0 0 #0000;
+  --shadow-sm: 0 1px 2px rgb(59 66 41 / 0.08);
   --shadow: 0 10px 30px -18px rgb(59 66 41 / 0.35), 0 0 0 1px rgb(59 66 41 / 0.08);
   --shadow-lg: 0 18px 44px -16px rgb(59 66 41 / 0.4), 0 0 0 1px rgb(59 66 41 / 0.08);
   --control-height: 40px;
@@ -53,6 +56,19 @@ h1, h2, h3, .text--display, .text--title, .text-pair--title .text-pair__title {
 
 /* O contorno por omissão quase não se vê sobre branco (WCAG 1.4.11) */
 .input, .textarea, .select__control { border-color: var(--color-border-strong); }
+
+/* Botões em pílula. É metade da altura do maior, e não 9999px, para um botão com várias linhas não virar um ovo. */
+.button { border-radius: calc(var(--control-height-lg) / 2); }
+.button--icon-only { flex: none; } /* redondo também quando falta espaço */
+.button-group, .segmented, .toolbar { --radius: calc(var(--control-height-lg) / 2); }
+
+/* Os 2px são para contornos. As linhas dentro de tabelas, listas e gavetas ficam finas. */
+.table__cell, .table__head-cell, .table__foot-cell, .data-list__label, .data-list__value,
+.app-shell__header, .tabs, .side-nav__panel, .side-nav__header, .side-nav__footer, .modal__body, .list__section { border-width: 1px; }
+.choice-list > .choice + .choice, .card--sections > :not(:first-child), .collapsible-group--list > .collapsible + .collapsible { border-top-width: 1px; }
+
+/* Escolhido: a cor chega, sem duplicar os 2px */
+.choice:has(.choice__input:checked) { box-shadow: none; }
 
 /* O "x" de limpar uma pesquisa, que o browser desenha no azul dele */
 input[type="search"]::-webkit-search-cancel-button {

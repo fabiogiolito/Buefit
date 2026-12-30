@@ -177,14 +177,14 @@ export function CartPanel({ current, shop, zones, texts, whatsapp, payments, unl
         {current.lines.length > 0 && !current.missing.length && !current.menuClosed
           ? <Button href="/encomendar/finalizar" onClick={onLeave} variant="fill" color="primary" size="lg" block>Escolher dia e finalizar</Button>
           : <Button disabled variant="fill" color="primary" size="lg" block>Escolher dia e finalizar</Button>}
-        <Text size="sm" tone="muted">{texts.confirmNote}</Text>
-        {whatsapp && (
-          <div className={styles.contact}>
-            <Text as="span" size="sm" tone="muted">WhatsApp:</Text>
-            <CopyButton size="sm" variant="ghost" value={whatsapp} copiedLabel="Número copiado" aria-label={`Copiar o número ${whatsapp}`}>{whatsapp}</CopyButton>
-          </div>
-        )}
-        {payments.length > 0 && <Text size="sm" tone="muted">Pagamento: {payments.join(" · ")}</Text>}
+      </div>
+
+      <div className={styles.cartInfo}>
+        <p>{texts.confirmNote}</p>
+        <dl>
+          {whatsapp && <div><dt>WhatsApp</dt><dd><CopyButton size="sm" variant="ghost" value={whatsapp} copiedLabel="Número copiado" aria-label={`Copiar o número ${whatsapp}`}>{whatsapp}</CopyButton></dd></div>}
+          {payments.length > 0 && <div><dt>Pagamento</dt><dd>{payments.join(" · ")}</dd></div>}
+        </dl>
       </div>
     </div>
   );

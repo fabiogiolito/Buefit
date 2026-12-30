@@ -176,3 +176,13 @@ test("12. um separador antigo é avisado de que há uma versão nova", async ({ 
   await page.getByRole("button", { name: "Recarregar" }).click();
   await expect(text).toBeHidden();
 });
+
+test("13. as restrições desativam os ingredientes incompatíveis", async ({ page }) => {
+  await page.goto("/encomendar#build");
+  const build = page.getByRole("tabpanel", { name: "Monta a tua" });
+  const couscous = build.getByRole("radio", { name: /Cuscuz Simples/ });
+  await expect(couscous).toBeEnabled();
+  await build.getByRole("button", { name: "Restrições alimentares" }).click();
+  await page.getByRole("dialog").getByText("Sem glúten").click();
+  await expect(couscous).toBeDisabled();
+});

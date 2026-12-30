@@ -3,7 +3,7 @@
 import { eq, max } from "drizzle-orm";
 import { db } from "@/db";
 import * as t from "@/db/schema";
-import { defaultSettings } from "@/db/settings";
+import { withDefaults } from "@/db/settings";
 import { isHttps, isVideo, mediaError } from "@/lib/catalog";
 import { flattenTexts, replaceTexts, type Json } from "@/lib/texts";
 import { ActionError, attempt, conflict, readId, readText, type Result } from "@/server/admin";
@@ -34,7 +34,7 @@ export async function saveTexts(texts: Record<string, string>, versions: Record<
     if (Object.keys(fields).length) throw new ActionError(Object.values(fields)[0], fields);
     await db.transaction(async (tx) => {
       for (const [key, changes] of Object.entries(byKey)) {
-        const current = { ...(defaultSettings as Record<string, object>)[key], ...saved[key] } as { [k: string]: Json };
+        const current = withDefaults(key, saved[key]) as { [k: string]: Json };
         const known = flattenTexts(current);
         if (Object.keys(changes).some((path) => !Object.hasOwn(known, path))) throw conflict();
         if (!(await saveSettingsIfUnchanged(tx, key, replaceTexts(current, changes), versions?.[key]))) throw conflict();
