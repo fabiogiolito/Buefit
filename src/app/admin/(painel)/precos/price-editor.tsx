@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Fragment, useState } from "react";
 import { Badge, Button, confirm, Field, Input, NumberInput, Switch, Text, toast } from "uizg";
 import { formatEuro } from "@/lib/format";
@@ -84,7 +85,7 @@ export function PriceEditor({ tables, sizes, pokeCents }: { tables: PriceTable[]
 
       <section className={css.tight} aria-label="Pokes">
         <Text as="h2" size="lg" weight="medium">Pokes</Text>
-        <Text>Preço base: {pokeCents === null ? "por definir" : formatEuro(pokeCents)}. Os pokes não têm pacotes. <a href="/admin/loja#pokes">Mudar em Loja</a></Text>
+        <Text>Preço base: {pokeCents === null ? "por definir" : formatEuro(pokeCents)}. Os pokes não têm pacotes. <Link href="/admin/loja#pokes">Mudar em Loja</Link></Text>
       </section>
       <SaveBar dirty={dirty} saving={saving} onSave={save} onDiscard={() => { discard(); setErrors({}); }} />
       {editing && <SizeDrawer size={size} onClose={() => setEditing(null)} />}

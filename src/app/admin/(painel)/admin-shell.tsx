@@ -56,7 +56,8 @@ export function AdminShell({ user, children }: { user: { name: string; email: st
       >
         {children}
       </AppShell>
-      <Toaster />
+      {/* Em cima, para não tapar a barra de alterações por gravar. */}
+      <Toaster position="top-right" />
       <Confirmer />
     </div>
   );

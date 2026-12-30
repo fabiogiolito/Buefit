@@ -10,7 +10,7 @@ import { ActionError, attempt, conflict, readId, readText, type Result } from "@
 import { requireUser } from "@/server/auth";
 import { publish } from "@/server/cache";
 import { readSettings, saveSettingsIfUnchanged } from "@/server/settings";
-import { isMediaPath, notHere } from "./fields";
+import { isMediaPath, isOptional, notHere } from "./fields";
 
 /* `texts` por caminho completo ('homepage.heroTitle'). Só muda textos que já existem. */
 export async function saveTexts(texts: Record<string, string>, versions: Record<string, string>): Promise<Result> {
@@ -23,9 +23,9 @@ export async function saveTexts(texts: Record<string, string>, versions: Record<
       const [key, ...rest] = path.split(".");
       if (notHere(path)) throw new ActionError("Campo inválido.");
       const text = String(value).trim();
-      const error = !text ? "Este campo não pode ficar vazio."
+      const error = !text ? (isOptional(path) ? null : "Este campo não pode ficar vazio.")
         : text.length > 2000 ? "Máximo de 2000 caracteres."
-        : isMediaPath(path) ? mediaError(text)
+        : isMediaPath(path) ? (path === "seo.shareImageUrl" && isVideo(text) ? "Tem de ser uma imagem." : mediaError(text))
         : path === "contacts.instagramUrl" && !isHttps(text) ? "Usa um endereço começado por https://"
         : null;
       if (error) fields[path] = error;

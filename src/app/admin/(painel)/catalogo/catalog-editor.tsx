@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Banner, Button, EmptyState, Field, Input, Segmented, Select, Tabs, Text, toast } from "uizg";
 import type { DietInfo } from "@/lib/catalog";
@@ -38,7 +39,7 @@ export function CatalogEditor({ meals, pokes, categories, diets }: { meals: Cata
         <Text size="title" as="h1">Catálogo</Text>
         <Button icon="plus" onClick={() => setEditing({ id: null })}>Nova categoria</Button>
       </div>
-      <Text tone="muted">As sopas e os sumos mudam todas as semanas: estão no <a href="/admin/menu">menu da semana</a>.</Text>
+      <Text tone="muted">As sopas e os sumos mudam todas as semanas: estão no <Link href="/admin/menu">menu da semana</Link>.</Text>
       <div style={{ overflowX: "auto" }}>
         <Tabs aria-label="Catálogo" value={tab} onChange={setTab} items={[
           { value: "marmitas", label: "Marmitas" }, { value: "pokes", label: "Pokes" },

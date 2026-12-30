@@ -67,7 +67,11 @@ function CreateDialog({ menus, choices, proposed, initialCopy, onClose }: { menu
   const create = async () => {
     setSaving(true);
     const result = await run(() => createMenu(week, copy ? Number(copy) : null));
-    if (result.ok) return router.push(`/admin/menu/${week}`);
+    if (result.ok) {
+      // Fechar primeiro: o Next guarda esta página escondida e uma janela aberta bloquearia a seguinte.
+      onClose();
+      return router.push(`/admin/menu/${week}`);
+    }
     setSaving(false);
     setError(result.error);
   };
