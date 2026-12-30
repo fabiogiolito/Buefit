@@ -3,13 +3,14 @@
    Repetir apaga e recria apenas os que usam o prefixo de telemóvel reservado (+351 900 000 0xx). */
 import { randomBytes } from "node:crypto";
 import { asc, eq, inArray, like, or } from "drizzle-orm";
-import { loadCatalog, loadPokeRules } from "../src/db/catalog.ts";
+import { readCatalog, readSettings } from "../src/db/catalog.ts";
 import { db } from "../src/db/index.ts";
 import { isLocalDatabase } from "../src/db/local.ts";
 import { insertLine } from "../src/db/orders.ts";
 import * as t from "../src/db/schema.ts";
 import { addDays, isoWeek, lisbonNow, weekday } from "../src/lib/dates.ts";
-import { buildItem, mergeLines, orderAmounts, type ItemRef, type OrderLine, type OrderStatus, type PaymentStatus } from "../src/lib/orders.ts";
+import { resolveItem, shopData, type CartRef } from "../src/lib/cart.ts";
+import { mergeLines, orderAmounts, type OrderLine, type OrderStatus, type PaymentStatus } from "../src/lib/orders.ts";
 
 if (process.env.NODE_ENV === "production" || !isLocalDatabase()) {
   console.error("Os dados de exemplo só se criam numa base de dados local.");
@@ -39,13 +40,13 @@ const notes = [
   "Entregar depois das 18h.", "Pouco sal.",
 ];
 
-const catalog = await loadCatalog(db);
-const pokeRules = await loadPokeRules(db);
+const catalog = await readCatalog(db);
 const zones = await db.select().from(t.zones).where(eq(t.zones.active, true)).orderBy(asc(t.zones.position));
 const methods = await db.select().from(t.paymentMethods).where(eq(t.paymentMethods.active, true)).orderBy(asc(t.paymentMethods.position));
 const [rules] = await db.select().from(t.deliveryRules);
 const menus = await db.select().from(t.weeklyMenus).where(eq(t.weeklyMenus.status, "publicado")).orderBy(asc(t.weeklyMenus.year), asc(t.weeklyMenus.week));
 const menuItems = await db.select().from(t.weeklyMenuItems).where(eq(t.weeklyMenuItems.active, true)).orderBy(asc(t.weeklyMenuItems.id));
+const shop = shopData(catalog, { items: menuItems }, (await readSettings(db)).poke);
 const [user] = await db.select({ id: t.users.id }).from(t.users).where(eq(t.users.active, true)).orderBy(asc(t.users.id)).limit(1);
 if (!zones.length || !methods.length || !rules || !menus.length || !catalog.priceGroups.length) {
   console.error("Falta o catálogo: corre primeiro npm run db:setup.");
@@ -65,10 +66,10 @@ function menuFor(date: string) {
 
 const byKind = (kind: string) => catalog.categories.filter((c) => c.kind === kind).map((c) => c.id);
 const sizesOf = (kind: string) => catalog.priceGroups.filter((g) => g.kind === kind && g.sizeId).map((g) => g.sizeId!);
-function randomRef(kind: ItemRef["kind"], date: string): ItemRef | null {
+function randomRef(kind: CartRef["kind"], date: string): CartRef | null {
   if (kind === "semanal") {
     const dishes = menuFor(date).filter((i) => byKind("semanal").includes(i.categoryId));
-    return dishes.length ? { kind, menuItemId: pick(dishes).id, sizeId: pick(sizesOf(kind)) } : null;
+    return dishes.length ? { kind, itemId: pick(dishes).id, sizeId: pick(sizesOf(kind)) } : null;
   }
   if (kind === "propria") // às vezes dupla proteína
     return { kind, sizeId: pick(sizesOf(kind)), ingredientIds: catalog.ingredientCategories.map((c, i, all) => pick((i === 1 && chance(15) ? all.at(-1)! : c).ingredients).id) };
@@ -77,7 +78,7 @@ function randomRef(kind: ItemRef["kind"], date: string): ItemRef | null {
   const category = pick(catalog.categories.filter((c) => c.kind === "simples"));
   if (!category.weekly) return category.products.length ? { kind, productId: pick(category.products).id } : null;
   const items = menuFor(date).filter((i) => i.categoryId === category.id);
-  return items.length ? { kind, menuItemId: pick(items).id } : null;
+  return items.length ? { kind, itemId: pick(items).id } : null;
 }
 
 function randomLines(date: string): OrderLine[] {
@@ -85,7 +86,7 @@ function randomLines(date: string): OrderLine[] {
   while (!lines.length || chance(62)) {
     const kind = pick(["semanal", "semanal", "semanal", "propria", "propria", "poke", "simples", "simples"] as const);
     const ref = randomRef(kind, date);
-    const item = ref && buildItem(ref, catalog, menuItems, pokeRules);
+    const item = ref && resolveItem(ref, shop);
     if (item) lines.push({ ...item, id: null, quantity: kind === "semanal" || kind === "propria" ? pick([1, 2, 2, 3, 5, 5, 10]) : 1 + random(3) });
   }
   return mergeLines(lines);

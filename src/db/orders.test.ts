@@ -7,7 +7,7 @@ import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { addDays, lisbonNow } from "../lib/dates.ts";
-import type { ItemRef } from "../lib/orders.ts";
+import type { CartRef } from "../lib/cart.ts";
 import type { Tx } from "./index.ts";
 import { isLocalDatabase } from "./local.ts";
 import * as t from "./schema.ts";
@@ -40,16 +40,16 @@ async function fixture(tx: Tx) {
   await tx.update(t.priceTiers).set({ active: false }).where(eq(t.priceTiers.categoryId, category.id));
   await tx.update(t.priceTiers).set({ active: true, priceCents: 760 }).where(eq(t.priceTiers.quantity, 1));
   await tx.update(t.priceTiers).set({ active: true, priceCents: 7400 }).where(eq(t.priceTiers.quantity, 10));
-  const ref: ItemRef = { kind: "semanal", menuItemId: dish.id, sizeId: size.id };
+  const ref: CartRef = { kind: "semanal", itemId: dish.id, sizeId: size.id };
   const draft = {
-    items: [{ id: null as number | null, ref: ref as ItemRef | undefined, quantity: 10 }], deliveryDate: addDays(lisbonNow().date, 3), name: "Conceição Ávila", phone, zoneId: zone.id,
+    items: [{ id: null as number | null, ref: ref as CartRef | undefined, quantity: 10 }], deliveryDate: addDays(lisbonNow().date, 3), name: "Conceição Ávila", phone, zoneId: zone.id,
     address: "", notes: "", internalNotes: "", fee: "4,00", discount: "1,00",
   };
   const token = randomBytes(16).toString("base64url");
   const created = await createOrder(tx, parseDraft(draft), token, user.id);
   assert.ok("id" in created);
   const read = async () => (await getOrder(tx, created.id))!;
-  const edit = { ...draft, items: [{ id: (await read()).lines[0].id, ref: undefined as ItemRef | undefined, quantity: 10 }] };
+  const edit = { ...draft, items: [{ id: (await read()).lines[0].id, ref: undefined as CartRef | undefined, quantity: 10 }] };
   return { user, category, dish, otherZone, ref, draft, edit, token, id: created.id, read };
 }
 
@@ -93,7 +93,7 @@ test("editar: a morada não muda valores e um item antigo mantém o preço", opt
     return !r.ok && r.reason === "invalid" ? Object.keys(r.errors) : r;
   };
   assert.deepEqual(await refused({ items: [{ id: 2 ** 30, quantity: 1 }] }), ["items"]);
-  assert.deepEqual(await refused({ items: [{ id: null, ref: { ...ref, menuItemId: 2 ** 30 }, quantity: 1 }] }), ["items"]);
+  assert.deepEqual(await refused({ items: [{ id: null, ref: { ...ref, itemId: 2 ** 30 }, quantity: 1 }] }), ["items"]);
   assert.deepEqual(await refused({ discount: "76,01" }), ["discount"]);
   await tx.update(t.categories).set({ active: false }).where(eq(t.categories.id, category.id));
   assert.deepEqual(await refused({ items: [{ id: null, ref, quantity: 1 }] }), ["items"]);

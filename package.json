@@ -11,12 +11,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint && tsc --noEmit",
-    "test": "node --env-file-if-exists=.env.local --test \"src/**/*.test.ts\"",
+    "test": "node --env-file-if-exists=.env.local --import ./scripts/test-hooks.ts --test \"src/**/*.test.ts\"",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.ts",
     "db:seed": "node --env-file-if-exists=.env.local scripts/seed.ts",
-    "db:setup": "npm run db:migrate && npm run db:seed",
     "db:exemplo": "node --env-file-if-exists=.env.local scripts/example-data.ts",
+    "db:setup": "npm run db:migrate && npm run db:seed",
     "user:create": "node --env-file-if-exists=.env.local scripts/create-user.ts"
   },
   "dependencies": {

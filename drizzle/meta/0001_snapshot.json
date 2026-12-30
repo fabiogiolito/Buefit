@@ -1,5 +1,5 @@
 {
-  "id": "3f124be8-ff52-4b13-b89e-a160bcb57058",
+  "id": "58aa2e90-80b4-4e2f-bb6e-5cd87600b8ea",
   "prevId": "0e2f8a75-0c3d-4544-a79d-c2e85fc00ad2",
   "version": "7",
   "dialect": "postgresql",
@@ -852,6 +852,65 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.order_attempts": {
+      "name": "order_attempts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "order_attempts_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "ip": {
+          "name": "ip",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "order_attempts_created_at_index": {
+          "name": "order_attempts_created_at_index",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.order_item_components": {
       "name": "order_item_components",
       "schema": "",
@@ -1354,6 +1413,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "status": {
           "name": "status",
           "type": "order_status",
@@ -1453,13 +1518,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
-        },
-        "manual_discount_cents": {
-          "name": "manual_discount_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         },
         "delivery_fee_cents": {
           "name": "delivery_fee_cents",
@@ -1603,6 +1661,13 @@
           "columns": [
             "token"
           ]
+        },
+        "orders_idempotencyKey_unique": {
+          "name": "orders_idempotencyKey_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "idempotency_key"
+          ]
         }
       },
       "policies": {},
@@ -1614,10 +1679,6 @@
         "orders_amounts": {
           "name": "orders_amounts",
           "value": "\"orders\".\"subtotal_cents\" >= 0 and \"orders\".\"discount_cents\" between 0 and \"orders\".\"subtotal_cents\" and \"orders\".\"delivery_fee_cents\" >= 0"
-        },
-        "orders_manual_discount": {
-          "name": "orders_manual_discount",
-          "value": "\"orders\".\"manual_discount_cents\" between 0 and \"orders\".\"discount_cents\""
         },
         "orders_paid_at": {
           "name": "orders_paid_at",

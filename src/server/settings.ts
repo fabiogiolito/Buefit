@@ -1,9 +1,10 @@
 import "server-only";
 import { asc, eq } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
-import { db } from "@/db";
+import { db, type Db, type Tx } from "@/db";
+import { readSettings } from "@/db/catalog";
 import * as t from "@/db/schema";
-import { defaultSettings, type Settings, type SettingsKey } from "@/db/settings";
+import type { Settings, SettingsKey } from "@/db/settings";
 import { requireUser } from "./auth";
 import { publish, tags } from "./cache";
 
@@ -11,9 +12,10 @@ export async function getSettings(): Promise<Settings> {
   "use cache";
   cacheTag(tags.site);
   cacheLife("hours");
-  const saved = Object.fromEntries((await db.select().from(t.settings)).map((row) => [row.key, row.value]));
-  return Object.fromEntries(Object.entries(defaultSettings).map(([key, initial]) => [key, { ...initial, ...saved[key] }])) as Settings;
+  return readSettings(db);
 }
+
+export { readSettings };
 
 /* Grava uma chave inteira e publica. Só em server actions; valida os campos antes de chamar. */
 export async function saveSettings<K extends SettingsKey>(key: K, value: Settings[K]) {
@@ -33,7 +35,11 @@ export async function getZones() {
   "use cache";
   cacheTag(tags.loja);
   cacheLife("hours");
-  return db.select().from(t.zones).where(eq(t.zones.active, true)).orderBy(asc(t.zones.position), asc(t.zones.id));
+  return readZones(db);
+}
+
+export async function readZones(source: Db | Tx) {
+  return source.select().from(t.zones).where(eq(t.zones.active, true)).orderBy(asc(t.zones.position), asc(t.zones.id));
 }
 
 export async function getPaymentMethods() {

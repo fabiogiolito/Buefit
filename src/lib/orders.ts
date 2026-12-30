@@ -1,9 +1,9 @@
-/* Regras dos pedidos no admin: estados, construção dos itens a partir do catálogo e valores.
+/* Regras dos pedidos no admin: estados, linhas e valores.
    Puro e sem base de dados; quem lê e grava é src/db/orders.ts. */
-import type { Catalog } from "../db/catalog.ts";
 import type { AppliedPack } from "../db/schema.ts";
+import type { CartRef, ResolvedItem } from "./cart.ts";
 import type { DeliveryDay } from "./delivery.ts";
-import { orderTotals, pokePrice, unitPrice, type CategoryKind, type PriceGroup } from "./pricing.ts";
+import { orderTotals, type CategoryKind, type PriceGroup } from "./pricing.ts";
 
 /* ---------- Estados ---------- */
 
@@ -27,78 +27,8 @@ export const nextStep: Partial<Record<OrderStatus, { to: OrderStatus; label: str
 
 /* ---------- Itens ---------- */
 
-/* O que o browser envia de um item novo: só referências ao catálogo, nunca nomes nem preços. */
-export type ItemRef =
-  | { kind: "semanal"; menuItemId: number; sizeId: number }
-  | { kind: "propria"; sizeId: number; ingredientIds: number[] }
-  | { kind: "poke"; typeId: number; baseId: number; ingredientIds: number[] }
-  | { kind: "simples"; menuItemId: number }
-  | { kind: "simples"; productId: number };
-
-export type ItemComponent = { ingredientId: number | null; pokeOptionId: number | null; role: string; name: string; extraCents: number };
-
-/* Um item como fica gravado em order_items, com os seus componentes. */
-export type ItemCopy = {
-  kind: CategoryKind;
-  categoryId: number; categoryName: string;
-  sizeId: number | null; sizeName: string | null;
-  menuItemId: number | null; productId: number | null;
-  name: string; description: string | null;
-  unitPriceCents: number; extraCents: number;
-  components: ItemComponent[];
-};
-
+/* Um prato na gaveta de itens. Os itens novos resolvem-se com resolveItem(), de cart.ts, como na loja. */
 export type MenuItem = { id: number; categoryId: number; name: string; extraCents: number };
-export type PokeRules = { includedIngredients: number; extraIngredientCents: number };
-
-/* Copia um item do catálogo com o preço atual. null = a escolha é inválida ou já não está à venda. */
-export function buildItem(ref: ItemRef, catalog: Catalog, menuItems: MenuItem[], pokeRules: PokeRules): ItemCopy | null {
-  const menuItem = "menuItemId" in ref ? menuItems.find((i) => i.id === ref.menuItemId) : undefined;
-  const product = "productId" in ref ? catalog.categories.flatMap((c) => c.products).find((p) => p.id === ref.productId) : undefined;
-  const source = menuItem ?? product;
-  const category = catalog.categories.find((c) => c.kind === ref.kind && (source ? c.id === source.categoryId : c.kind !== "simples" && c.kind !== "semanal"));
-  if (!category) return null;
-
-  const sizeId = "sizeId" in ref ? ref.sizeId : null;
-  const group = catalog.priceGroups.find((g) => g.categoryId === category.id && g.sizeId === sizeId);
-  const base = group && unitPrice(group.tiers);
-  if (base === undefined || base === null) return null;
-  const item = {
-    kind: ref.kind, categoryId: category.id, categoryName: category.name,
-    sizeId, sizeName: catalog.sizes.find((s) => s.id === sizeId)?.code ?? null,
-    menuItemId: menuItem?.id ?? null, productId: product?.id ?? null, description: null, components: [],
-  };
-
-  if (ref.kind === "propria") {
-    const components = ref.ingredientIds.map((id) => {
-      const from = catalog.ingredientCategories.find((c) => c.ingredients.some((i) => i.id === id));
-      const ingredient = from?.ingredients.find((i) => i.id === id);
-      return from && ingredient && { ingredientId: id, pokeOptionId: null, role: from.name, name: ingredient.name, extraCents: ingredient.extraCents };
-    });
-    // Um compartimento por categoria de ingredientes, cada um com um ingrediente de qualquer categoria.
-    if (components.length !== catalog.ingredientCategories.length || !components.every((c) => c !== undefined)) return null;
-    const extraCents = components.reduce((sum, c) => sum + c.extraCents, 0);
-    return { ...item, name: "Marmita personalizada", description: components.map((c) => c.name).join(" + "), unitPriceCents: base + extraCents, extraCents, components };
-  }
-
-  if (ref.kind === "poke") {
-    const type = catalog.poke.types.find((o) => o.id === ref.typeId);
-    const pokeBase = catalog.poke.bases.find((o) => o.id === ref.baseId);
-    const ids = new Set(ref.ingredientIds);
-    const ingredients = catalog.poke.ingredients.filter((o) => ids.has(o.id));
-    if (!type || !pokeBase || !ingredients.length || ingredients.length !== ref.ingredientIds.length) return null;
-    const unitPriceCents = pokePrice(base, { type, base: pokeBase, ingredients }, pokeRules);
-    const component = (role: string) => (o: typeof type) => ({ ingredientId: null, pokeOptionId: o.id, role, name: o.name, extraCents: o.extraCents });
-    return {
-      ...item, name: `Poke de ${type.name}`, description: `Base: ${pokeBase.name} · ${ingredients.map((o) => o.name).join(", ")}`,
-      unitPriceCents, extraCents: unitPriceCents - base,
-      components: [component("Proteína")(type), component("Base")(pokeBase), ...ingredients.map(component("Ingrediente"))],
-    };
-  }
-
-  if (!source) return null;
-  return { ...item, name: source.name, unitPriceCents: base + source.extraCents, extraCents: source.extraCents };
-}
 
 const componentKey = (c: { ingredientId: number | null; pokeOptionId: number | null; name: string }) =>
   c.ingredientId ? `i${c.ingredientId}` : c.pokeOptionId ? `p${c.pokeOptionId}` : c.name;
@@ -107,11 +37,11 @@ const componentKey = (c: { ingredientId: number | null; pokeOptionId: number | n
 export const combinationKey = (components: Parameters<typeof componentKey>[0][]) => components.map(componentKey).sort().join("|");
 
 /* Dois itens com a mesma chave são o mesmo produto ao mesmo preço, e juntam-se numa linha. */
-const itemKey = (i: ItemCopy) =>
+const itemKey = (i: ResolvedItem) =>
   [i.kind, i.categoryId, i.sizeId, i.menuItemId, i.productId, i.name, i.unitPriceCents, combinationKey(i.components)].join("/");
 
 /* `ref` e `legacy` dizem de onde vem um item novo: do catálogo, ou da posição no código de um pedido antigo. */
-export type OrderLine = ItemCopy & { id: number | null; ref?: ItemRef; legacy?: number; quantity: number };
+export type OrderLine = ResolvedItem & { id: number | null; ref?: CartRef; legacy?: number; quantity: number };
 
 export const MAX_QUANTITY = 999;
 

@@ -1,12 +1,12 @@
-/* Leitura do catálogo ativo, sem cache: serve o admin, os scripts e os testes.
-   A loja usa getCatalog(), em src/server/catalog.ts, que é esta com cache. */
-import { asc, eq } from "drizzle-orm";
+/* Leituras sem cache do que está ativo: para gravar pedidos, para o admin, os scripts e os testes.
+   As páginas da loja usam as versões com cache, em src/server. */
+import { and, asc, desc, eq } from "drizzle-orm";
 import type { PriceGroup } from "../lib/pricing.ts";
 import type { Db, Tx } from "./index.ts";
 import * as t from "./schema.ts";
-import { defaultSettings } from "./settings.ts";
+import { defaultSettings, type Settings } from "./settings.ts";
 
-export async function loadCatalog(db: Db | Tx) {
+export async function readCatalog(db: Db | Tx) {
   // Uma de cada vez: dentro de uma transação há uma só ligação.
   const diets = await db.select().from(t.diets).where(eq(t.diets.active, true)).orderBy(asc(t.diets.position));
   const sizes = await db.select().from(t.mealSizes).where(eq(t.mealSizes.active, true)).orderBy(asc(t.mealSizes.position), asc(t.mealSizes.id));
@@ -49,9 +49,21 @@ export async function loadCatalog(db: Db | Tx) {
     },
   };
 }
-export type Catalog = Awaited<ReturnType<typeof loadCatalog>>;
+export type Catalog = Awaited<ReturnType<typeof readCatalog>>;
 
-export async function loadPokeRules(db: Db | Tx) {
-  const [row] = await db.select().from(t.settings).where(eq(t.settings.key, "poke"));
-  return { ...defaultSettings.poke, ...row?.value } as typeof defaultSettings.poke;
+/* Menu ativo: o publicado mais recente, como no site antigo. Um menu futuro fica em rascunho até ser a vez dele. */
+export async function readActiveMenu(db: Db | Tx) {
+  const [menu] = await db.select().from(t.weeklyMenus).where(eq(t.weeklyMenus.status, "publicado"))
+    .orderBy(desc(t.weeklyMenus.year), desc(t.weeklyMenus.week)).limit(1);
+  if (!menu) return null;
+  const items = await db.select().from(t.weeklyMenuItems)
+    .where(and(eq(t.weeklyMenuItems.menuId, menu.id), eq(t.weeklyMenuItems.active, true)))
+    .orderBy(asc(t.weeklyMenuItems.position), asc(t.weeklyMenuItems.id));
+  return { id: menu.id, year: menu.year, week: menu.week, items }; // items.categoryId liga a readCatalog().categories
+}
+export type ActiveMenu = NonNullable<Awaited<ReturnType<typeof readActiveMenu>>>;
+
+export async function readSettings(db: Db | Tx): Promise<Settings> {
+  const saved = Object.fromEntries((await db.select().from(t.settings)).map((row) => [row.key, row.value]));
+  return Object.fromEntries(Object.entries(defaultSettings).map(([key, initial]) => [key, { ...initial, ...saved[key] }])) as Settings;
 }

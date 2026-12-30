@@ -1,14 +1,15 @@
 /* Ler, calcular e gravar pedidos no admin. Recebe sempre a ligação ou a transação, e corre também em
    scripts e testes: a sessão verifica-se em quem chama (páginas e server actions). */
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, ne, notInArray, sql, type SQL } from "drizzle-orm";
+import { parseRef, resolveItem, shopData, type CartRef } from "../lib/cart.ts";
 import { isDate, lisbonNow } from "../lib/dates.ts";
 import {
-  buildItem, MAX_QUANTITY, mergeLines, orderAmounts, orderStatuses, paymentStatuses,
-  type ItemRef, type OrderAmounts, type OrderLine, type OrderStatus, type PaymentStatus,
+  MAX_QUANTITY, mergeLines, orderAmounts, orderStatuses, paymentStatuses,
+  type OrderAmounts, type OrderLine, type OrderStatus, type PaymentStatus,
 } from "../lib/orders.ts";
 import { parseEuro } from "../lib/format.ts";
 import { normalizePhone } from "../lib/phone.ts";
-import { loadCatalog, loadPokeRules } from "./catalog.ts";
+import { readCatalog, readSettings } from "./catalog.ts";
 import type { Db, Tx } from "./index.ts";
 import * as t from "./schema.ts";
 
@@ -22,7 +23,7 @@ const versionOf = (row: { updatedAt: Date }) => row.updatedAt.toISOString();
 
 export type OrderDraft = {
   /* id de um item já gravado, ref ao catálogo, ou posição em legacyCode */
-  items: { id: number | null; ref?: ItemRef; legacy?: number; quantity: number }[];
+  items: { id: number | null; ref?: CartRef; legacy?: number; quantity: number }[];
   legacyCode: string; // código de um pedido do site antigo, só ao criar
   deliveryDate: string;
   name: string;
@@ -41,22 +42,6 @@ const MAX_LINES = 200;
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 export const toId = (value: unknown) => (typeof value === "number" && Number.isInteger(value) && value > 0 && value < 2 ** 31 ? value : null);
-const toIds = (value: unknown) => {
-  const ids = Array.isArray(value) && value.length <= 50 ? value.map(toId) : [];
-  return ids.every((id) => id !== null) ? ids : [];
-};
-
-function parseRef(value: unknown): ItemRef | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const v = value as Record<string, unknown>;
-  const [menuItemId, productId, sizeId, typeId, baseId] = [v.menuItemId, v.productId, v.sizeId, v.typeId, v.baseId].map(toId);
-  if (v.kind === "semanal" && menuItemId && sizeId) return { kind: "semanal", menuItemId, sizeId };
-  if (v.kind === "propria" && sizeId) return { kind: "propria", sizeId, ingredientIds: toIds(v.ingredientIds) };
-  if (v.kind === "poke" && typeId && baseId) return { kind: "poke", typeId, baseId, ingredientIds: toIds(v.ingredientIds) };
-  if (v.kind === "simples" && menuItemId) return { kind: "simples", menuItemId };
-  if (v.kind === "simples" && productId) return { kind: "simples", productId };
-}
-
 /* As server actions são endereços públicos: nada do que chega tem o tipo garantido. */
 export function parseDraft(input: unknown): OrderDraft {
   const v = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
@@ -64,7 +49,7 @@ export function parseDraft(input: unknown): OrderDraft {
     items: (Array.isArray(v.items) ? v.items.slice(0, MAX_LINES + 1) : []).map((item) => {
       const i = (typeof item === "object" && item !== null ? item : {}) as Record<string, unknown>;
       const legacy = typeof i.legacy === "number" ? i.legacy : undefined;
-      return { id: toId(i.id), ref: parseRef(i.ref), legacy, quantity: toId(i.quantity) ?? 0 };
+      return { id: toId(i.id), ref: parseRef(i.ref) ?? undefined, legacy, quantity: toId(i.quantity) ?? 0 };
     }),
     legacyCode: text(v.legacyCode, 2000),
     deliveryDate: text(v.deliveryDate, 10),
@@ -97,14 +82,15 @@ type Saved = { row: OrderRow; lines: (OrderLine & { id: number })[] };
    A mesma função serve a pré-visualização, a edição e a criação. */
 export async function resolveDraft(db: Source, draft: OrderDraft, saved: Saved | null) {
   const errors: DraftErrors = {};
-  const menuItemIds = draft.items.flatMap((i) => (i.id === null && i.ref && "menuItemId" in i.ref ? [i.ref.menuItemId] : []));
-  const catalog = await loadCatalog(db);
-  const pokeRules = await loadPokeRules(db);
+  const menuItemIds = draft.items.flatMap((i) => (i.id === null && i.ref && "itemId" in i.ref ? [i.ref.itemId] : []));
+  const catalog = await readCatalog(db);
   const menuItems = menuItemIds.length
-    ? await db.select({ id: t.weeklyMenuItems.id, categoryId: t.weeklyMenuItems.categoryId, name: t.weeklyMenuItems.name, extraCents: t.weeklyMenuItems.extraCents })
+    ? await db.select({ id: t.weeklyMenuItems.id, categoryId: t.weeklyMenuItems.categoryId, name: t.weeklyMenuItems.name, extraCents: t.weeklyMenuItems.extraCents, violates: t.weeklyMenuItems.violates })
       .from(t.weeklyMenuItems).innerJoin(t.weeklyMenus, eq(t.weeklyMenus.id, t.weeklyMenuItems.menuId))
       .where(and(inArray(t.weeklyMenuItems.id, menuItemIds), eq(t.weeklyMenuItems.active, true), eq(t.weeklyMenus.status, "publicado")))
     : [];
+  // Como na loja, mas com os pratos de qualquer semana publicada.
+  const shop = shopData(catalog, { items: menuItems }, (await readSettings(db)).poke);
   const [zone] = draft.zoneId ? await db.select().from(t.zones).where(eq(t.zones.id, draft.zoneId)) : [];
 
   // Só se carrega quando faz falta: lê os ficheiros do site antigo.
@@ -120,7 +106,7 @@ export async function resolveDraft(db: Source, draft: OrderDraft, saved: Saved |
         return [{ ...line, quantity }];
       }
     } else {
-      const item = legacy === undefined ? ref && buildItem(ref, catalog, menuItems, pokeRules) : legacyItems.find((l) => l.index === legacy)?.item;
+      const item = legacy === undefined ? ref && resolveItem(ref, shop) : legacyItems.find((l) => l.index === legacy)?.item;
       if (item) return [{ ...item, id: null, ref, legacy, quantity }];
     }
     errors.items = "Um dos itens já não está disponível. Remove-o e escolhe outro.";

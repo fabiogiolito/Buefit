@@ -2,7 +2,7 @@
    Só o código vem do browser: ao gravar volta a ser descodificado aqui. */
 import { eq, inArray } from "drizzle-orm";
 import { DADOS_ANTIGOS as OLD, decodeOrderCode, orderTotals, semanaRepetida, type LegacyItem } from "../lib/legacy-orders.ts";
-import type { ItemComponent, ItemCopy } from "../lib/orders.ts";
+import type { LineComponent, ResolvedItem } from "../lib/cart.ts";
 import type { Db, Tx } from "./index.ts";
 import * as t from "./schema.ts";
 
@@ -22,7 +22,7 @@ export function codeFrom(input: string): string {
 
 export type LegacyImport = {
   code: string;
-  lines: { index: number; quantity: number; item: ItemCopy }[];
+  lines: { index: number; quantity: number; item: ResolvedItem }[];
   zoneId: number | null;
   feeCents: number | null;
   originalTotalCents: number;
@@ -47,20 +47,20 @@ export async function importLegacy(db: Db | Tx, input: string): Promise<LegacyIm
   const menuItems = menus.length === 1 ? await db.select().from(t.weeklyMenuItems).where(inArray(t.weeklyMenuItems.menuId, menus.map((m) => m.id))) : [];
 
   const slugs: Partial<Record<LegacyItem["kind"], string>> = { sobremesa: "sobremesas", sopa: "sopas", sumo: "sumos" };
-  function copy(old: LegacyItem): ItemCopy | null {
+  function copy(old: LegacyItem): ResolvedItem | null {
     const kind = old.kind === "semanal" || old.kind === "propria" || old.kind === "poke" ? old.kind : "simples";
     const category = categories.find((c) => c.kind === kind && (kind !== "simples" || c.slug === slugs[old.kind]));
     if (!category) return null;
     const size = old.tag === "M" || old.tag === "L" ? old.tag : null;
     const unitPriceCents = cents(old.price);
-    const item: ItemCopy = {
+    const item: ResolvedItem = {
       kind, categoryId: category.id, categoryName: category.name, sizeId: sizes.find((s) => s.code === size)?.id ?? null, sizeName: size,
       menuItemId: null, productId: null, name: clean(kind === "semanal" ? old.desc : old.title), description: null,
       unitPriceCents, extraCents: cents(old.extra), components: [],
     };
     if (kind === "propria") {
       // O título traz os códigos: 'Marmita B1+A2+P3'. É por eles que a cozinha conta os ingredientes.
-      const components = old.title.replace("Marmita ", "").split("+").map((legacyCode): ItemComponent => {
+      const components = old.title.replace("Marmita ", "").split("+").map((legacyCode): LineComponent => {
         const [, name, extra] = [...OLD.BASES, ...OLD.SIDES, ...OLD.PROTS].find((i) => i[0] === legacyCode)!;
         const current = ingredients.find((i) => i.legacyCode === legacyCode);
         const role = { B: "Base", A: "Acompanhamento", P: "Proteína" }[legacyCode[0]]!;
@@ -70,7 +70,7 @@ export async function importLegacy(db: Db | Tx, input: string): Promise<LegacyIm
     }
     if (kind === "poke") {
       const [base, toppings = ""] = old.desc.replace("Base: ", "").split(" · ");
-      const component = (list: typeof OLD.POKE_TYPES, prefix: string, option: "tipo" | "base" | "ingrediente", role: string) => (name: string): ItemComponent => {
+      const component = (list: typeof OLD.POKE_TYPES, prefix: string, option: "tipo" | "base" | "ingrediente", role: string) => (name: string): LineComponent => {
         const i = list.findIndex((o) => o[0] === name);
         const current = pokeOptions.find((o) => o.kind === option && o.legacyCode === `${prefix}${i + 1}`);
         return { ingredientId: null, pokeOptionId: current?.id ?? null, role, name: clean(name), extraCents: cents(list[i]?.[1] ?? 0) };
@@ -78,7 +78,7 @@ export async function importLegacy(db: Db | Tx, input: string): Promise<LegacyIm
       return {
         ...item, description: clean(old.desc), extraCents: unitPriceCents - cents(OLD.PRECOS.poke[1]),
         components: [
-          component(OLD.POKE_TYPES, "K", "tipo", "Proteína")(old.title.replace("Poke de ", "")),
+          component(OLD.POKE_TYPES, "K", "tipo", "Tipo")(old.title.replace("Poke de ", "")),
           component(OLD.POKE_BASES, "B", "base", "Base")(base),
           ...toppings.split(", ").filter(Boolean).map(component(OLD.POKE_INGS, "I", "ingrediente", "Ingrediente")),
         ],

@@ -66,7 +66,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
   /* A página trouxe uma versão mais nova (outra pessoa, ou voltar a uma página guardada). Com alterações
      por gravar não se toca em nada: ao gravar, o servidor avisa do conflito. */
   useEffect(() => {
-    if (fresh && !dirty && fresh.version !== version) onSaved(fresh);
+    if (fresh && !dirty && fresh.version > version) onSaved(fresh); // datas ISO: depois de gravar, a página ainda traz a antiga por instantes
   }, [fresh, dirty, version, onSaved]);
 
   /* Pré-visualização do servidor, um instante depois da última alteração. Só conta a resposta ao que está no ecrã. */

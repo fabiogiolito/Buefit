@@ -3,7 +3,7 @@
    o que já foi usado num pedido. Itens usados arquivam-se com `active = false`. */
 import { sql } from "drizzle-orm";
 import {
-  boolean, check, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, time, timestamp, uniqueIndex,
+  boolean, check, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, time, timestamp, uniqueIndex, uuid,
 } from "drizzle-orm/pg-core";
 
 const id = () => integer().primaryKey().generatedAlwaysAsIdentity();
@@ -235,6 +235,7 @@ export type AppliedPack = { label: string; packs: number[]; quantity: number; sa
 export const orders = pgTable("orders", {
   id: id(), // é também o número do pedido: orderNumber(42) → '#0042'
   token: text().notNull().unique(), // aleatório, para o link público (nunca usar o id)
+  idempotencyKey: uuid().unique(), // criada no browser: repetir o mesmo envio devolve o mesmo pedido
   status: orderStatus().notNull().default("criado"),
   customerId: integer().notNull().references(() => customers.id),
   customerName: text(), // como foi indicado neste pedido
@@ -267,6 +268,13 @@ export const orders = pgTable("orders", {
   check("orders_manual_discount", sql`${t.manualDiscountCents} between 0 and ${t.discountCents}`),
   check("orders_paid_at", sql`(${t.paymentStatus} = 'pago') = (${t.paidAt} is not null)`),
 ]);
+
+/* Tentativas de encomenda na loja, para o limite por IP. Apagam-se ao fim de 24 horas. */
+export const orderAttempts = pgTable("order_attempts", {
+  id: id(),
+  ip: text().notNull(),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.createdAt)]);
 
 export const orderStatusHistory = pgTable("order_status_history", {
   id: id(),

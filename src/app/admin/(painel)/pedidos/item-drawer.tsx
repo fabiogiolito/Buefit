@@ -4,14 +4,15 @@ import { useState, useTransition } from "react";
 import { Button, Choice, Drawer, Field, Input, NumberInput, Select, Text } from "uizg";
 import { MAX_QUANTITY } from "@/lib/orders";
 import { formatEuro } from "@/lib/format";
-import type { ItemRef, MenuItem } from "@/lib/orders";
+import type { CartRef } from "@/lib/cart";
+import type { MenuItem } from "@/lib/orders";
 import { unitPrice } from "@/lib/pricing";
 import { menuItems } from "./actions";
 import { attempt } from "../attempt";
 import type { FormOptions } from "./options";
 import styles from "./pedidos.module.css";
 
-export type NewLine = { ref: ItemRef; quantity: number; kind: ItemRef["kind"]; name: string; description: string | null; categoryName: string; sizeName: string | null; unitPriceCents: number };
+export type NewLine = { ref: CartRef; quantity: number; kind: CartRef["kind"]; name: string; description: string | null; categoryName: string; sizeName: string | null; unitPriceCents: number };
 type Option = { id: number; name: string; extraCents: number; group?: string };
 
 const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -106,8 +107,8 @@ export function ItemDrawer({ open, onClose, options, onAdd }: { open: boolean; o
     }
     const item = list.find((i) => i.id === itemId);
     if (!item) return null;
-    const ref: ItemRef | null = kind === "semanal" ? (size ? { kind, menuItemId: item.id, sizeId: size.id } : null)
-      : category!.weekly ? { kind: "simples", menuItemId: item.id } : { kind: "simples", productId: item.id };
+    const ref: CartRef | null = kind === "semanal" ? (size ? { kind, itemId: item.id, sizeId: size.id } : null)
+      : category!.weekly ? { kind: "simples", itemId: item.id } : { kind: "simples", productId: item.id };
     return ref && { ...common, ref, name: item.name, unitPriceCents: base + item.extraCents };
   }
   const chosen = selection();
