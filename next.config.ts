@@ -4,6 +4,13 @@ const config: NextConfig = {
   cacheComponents: true, // 'use cache' + tags, ver AGENTS.md
   partialPrefetching: true,
   transpilePackages: ["uizg"],
+  // Lidos do disco por src/lib/legacy-orders.ts: sem isto podiam faltar na Vercel.
+  outputFileTracingIncludes: { "/pedido.html": ["./data/*.js"] },
+  // O #separador fica no browser, que o volta a aplicar ao destino.
+  redirects: async () => [
+    { source: "/index.html", destination: "/", permanent: true },
+    { source: "/encomendar.html", destination: "/encomendar", permanent: true },
+  ],
   // Sem isto o Next avisa em desenvolvimento em todas as páginas do admin, que leem a sessão a cada navegação.
   experimental: { instantInsights: { validationLevel: "manual-warning" } },
 };

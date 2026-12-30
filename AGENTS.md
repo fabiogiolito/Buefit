@@ -15,6 +15,7 @@ Next.js (App Router, Cache Components), Postgres com Drizzle, uizg. Código em i
 - Funciona bem a 390px e 1280px, com teclado e leitor de ecrã.
 - Poucas dependências, sem abstrações especulativas. Lógica não trivial leva um teste pequeno com `node:test`.
 - Não editar `data/*.js`: a equipa ainda o edita em `main` e esses commits vão ser trazidos para aqui.
+- `data/*.js` é a fotografia que lê os pedidos antigos (`/pedido.html?c=…`, em `src/lib/legacy-orders.ts`): não alterar nem reordenar. Só `semanas.js` recebe blocos novos, até ao lançamento.
 
 ## Arrancar
 
@@ -32,14 +33,15 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 
 | Pasta | O que tem |
 |---|---|
-| `src/app/` | Páginas. `page.tsx` é provisória |
+| `src/app/` | Páginas. `page.tsx` e `home-*` são a homepage |
+| `src/app/pedido.html/` | Pedidos do site antigo. Não usa a base de dados e os textos ficam no código, de propósito |
 | `src/app/admin/(painel)/<secção>/` | Uma pasta por secção, com os seus componentes e `actions.ts`. A navegação está em `admin-shell.tsx` |
 | `src/app/dev/tema` | Componentes com o tema, só em desenvolvimento |
 | `src/lib/` | Lógica pura, usada no browser, no servidor e nos testes: preços, datas, entregas, formatos, telemóvel |
 | `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`) |
 | `src/server/` | Só servidor: `auth`, `cache`, `catalog`, `settings`, `delivery` |
 | `scripts/` | Migrar, importar, criar utilizador |
-| `index.html`, `encomendar.html`, `pedido.html`, `javascript/`, `styles/` | Site antigo, só referência. Apagar o que se substituir, menos `javascript/funcoes.js`, que os testes de preços usam até ao lançamento |
+| `encomendar.html`, `javascript/`, `styles/` | Site antigo, só referência. Apagar o que se substituir, menos `javascript/funcoes.js`, que os testes de preços e de pedidos antigos usam até ao lançamento |
 
 `src/lib`, `src/db` e `scripts/` também correm diretamente no Node: aí os imports são relativos e com `.ts`, sem `@/` nem `server-only`. No resto usa-se `@/`.
 
