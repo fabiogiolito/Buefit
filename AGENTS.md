@@ -40,10 +40,11 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 | `src/app/pedido.html/` | Pedidos do site antigo. Não usa a base de dados e os textos ficam no código, de propósito |
 | `src/app/admin/(painel)/<secção>/` | Uma pasta por secção, com os seus componentes e `actions.ts`. A navegação está em `admin-shell.tsx` |
 | `src/app/admin/(painel)/components/` | Partilhado pelas páginas de conteúdo: `save.tsx` (rascunho, barra de gravar, gaveta), `item-list.tsx`, `diet-picker.tsx`, `price-input.tsx`, `data-table.tsx` (tabela só de leitura) |
+| `src/app/admin/(painel)/agenda/` | Semana, `[dia]/` (rota, vista do estafeta e folha para imprimir), `disponibilidade/` e `lembrete/` (regista o toque no lembrete) |
 | `src/app/dev/tema` | Componentes com o tema, só em desenvolvimento |
 | `src/app/admin/exportar/[tipo]/` | Os CSV das estatísticas. Fora de `(painel)`: só o `requireUser()` protege a rota |
 | `src/lib/` | Lógica pura, usada no browser, no servidor e nos testes: preços, datas, entregas, formatos, telemóvel |
-| `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`), `catalog.ts` (`readCatalog()`, `readActiveMenu()`, `readSettings()`, sem cache), `orders.ts` (os pedidos no admin e a cozinha), `revenue.ts` (a regra da receita), `stats.ts`, `export.ts`, `customers.ts` (encontrar, juntar e apagar clientes), `team.ts`, `legacy-import.ts` (pedidos antigos por link ou código BF-). Recebem `db`/`tx` e não verificam a sessão: isso é de quem chama |
+| `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`), `catalog.ts` (`readCatalog()`, `readActiveMenu()`, `readSettings()`, sem cache), `orders.ts` (os pedidos no admin e a cozinha), `agenda.ts` (semana, rota, entregar, cobrar, lembretes), `revenue.ts` (a regra da receita), `stats.ts`, `export.ts`, `customers.ts` (encontrar, juntar e apagar clientes), `team.ts`, `legacy-import.ts` (pedidos antigos por link ou código BF-). Recebem `db`/`tx` e não verificam a sessão: isso é de quem chama |
 | `src/server/` | Só servidor: `auth`, `admin` (resultados e leitura de campos das actions de conteúdo), `cache`, `catalog`, `settings`, `delivery`, `orders` (os pedidos da loja: `createOrder()`, `getPublicOrder()`) |
 | `scripts/` | Migrar, importar, criar utilizador, dados de exemplo. `test-hooks.ts` deixa os testes importar `@/` e `src/server` |
 | `javascript/`, `styles/` | Site antigo, só referência. Apagar o que se substituir, menos `javascript/funcoes.js`, que os testes de preços e de pedidos antigos usam até ao lançamento |
@@ -66,6 +67,8 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 - `order_items` e `order_item_components` copiam textos e preços do momento; os ids são só para estatísticas.
 - Mudar o estado de um pedido grava também uma linha em `order_status_history`, na mesma transação. `paymentStatus = 'pago'` exige `paidAt`.
 - Criar um pedido: numa transação, `lockDeliveryDate(tx, data)`, depois `getDeliveryDays(tx)`, recalcular os preços com `src/lib/pricing.ts` e gravar.
+- `src/lib/delivery.ts` é o único sítio que decide se um dia tem entregas. Quem muda regras ou dias especiais passa por `changeAvailability()` (agenda), que chama `lockAvailability(tx)` e devolve os pedidos que ficariam num dia fechado.
+- `routePosition` e o lembrete são do dia: mudar a data de um pedido limpa-os. Gravam-se sem mexer em `updatedAt`, para não dar conflito a quem tem o pedido aberto.
 - `src/lib/cart.ts` transforma referências e catálogo em linhas com preço, igual no browser e no servidor. `readCatalog(tx)`, `readActiveMenu(tx)`, `readSettings(tx)` e `readZones(tx)` leem sem cache, dentro da transação.
 - Os testes de `src/server/orders.test.ts` criam e limpam `<base de dados>_test`, e só correm com o Postgres local.
 - `legacyCode` e `weekly_menus.legacyKey` guardam os códigos do site antigo, para ler links `pedido.html?c=…`. A chave antiga repete-se entre semanas.
@@ -102,6 +105,7 @@ Ao desativar alguém ou mudar uma palavra-passe, apagar também as `sessions` de
 - Procurar primeiro no uizg (https://uizengarden.vercel.app/, lista em `node_modules/uizg/src/components/index.ts`). O uizg não se edita aqui: se faltar algo, dizê-lo no resumo da task.
 - Estilos com os tokens CSS (`var(--space-4)`, `var(--color-text-muted)`…). O tema está em `src/app/theme.css`: só tema claro, títulos em `var(--font-heading)`, contraste AA. Ver em `/dev/tema`.
 - Alguns componentes do uizg têm textos em inglês fixos (`PasswordInput`, recolher do `SideNav`…). Verificar as etiquetas e passar as nossas quando houver prop.
+- Páginas para imprimir: classe `print-page` e `(painel)/print.css`, que tira a moldura do admin.
 - `toast()` e `confirm()` já funcionam em todo o admin.
 
 <!-- BEGIN:nextjs-agent-rules -->

@@ -143,6 +143,10 @@ await db.transaction(async (tx) => {
   };
   for (const [key, value] of Object.entries(initial))
     await once(tx, `definicoes:${key}`, () => tx.insert(t.settings).values({ key, value }).onConflictDoNothing());
+  /* O modelo inicial passou a dizer {quando}. Só muda se ainda for, letra por letra, o texto inicial antigo. */
+  await once(tx, "definicoes:lembrete-quando", () => tx.update(t.settings)
+    .set({ value: sql`jsonb_set(${t.settings.value}, '{reminder}', to_jsonb(${defaultSettings.messages.reminder}::text))` })
+    .where(sql`${t.settings.key} = 'messages' and ${t.settings.value} ->> 'reminder' = 'Olá {nome}! A tua encomenda Bué FIT! {numero} chega {data}.'`));
 });
 
 console.log(`Importação concluída: ${added} itens novos, ${weeks.length} semanas no ficheiro.`);

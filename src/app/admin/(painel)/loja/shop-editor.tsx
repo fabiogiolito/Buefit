@@ -115,7 +115,7 @@ export function ShopEditor({ zones, payments, diets, items, settings, versions }
         <ItemListWithArchive list="paymentMethods" label="Métodos de pagamento" empty="Sem métodos." onEdit={(id) => setEditing({ kind: "pagamento", id })} items={payments.map((p) => ({ id: String(p.id), name: p.name, state: p.state }))} />
       </section>
 
-      <Text tone="muted">Os dias de entrega e a capacidade definem-se na <Link href="/admin/agenda">Agenda</Link>.</Text>
+      <Text tone="muted">Os dias de entrega e a capacidade definem-se em <Link href="/admin/agenda/disponibilidade">Disponibilidade</Link>, na Agenda.</Text>
       <SaveBar dirty={dirty} saving={saving} onSave={save} onDiscard={() => { discard(); setErrors({}); }} />
 
       {editing?.kind === "zona" && <ZoneDrawer zone={zones.find((z) => String(z.id) === editing.id)} onClose={close} />}

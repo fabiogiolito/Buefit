@@ -19,7 +19,14 @@ export async function getDeliveryDays(source: Db | Tx = db) {
   return deliveryDays({ rules: row.rules, now, exceptions, booked: Object.fromEntries(booked.map((b) => [b.date, b.total])) });
 }
 
-/* Dois pedidos simultâneos para o mesmo dia passam um de cada vez, para não ultrapassar a capacidade. */
+/* Dois pedidos simultâneos para o mesmo dia passam um de cada vez, para não ultrapassar a capacidade.
+   Partilham também o bloqueio de lockAvailability(): nenhum pedido entra a meio de uma mudança das regras. */
 export async function lockDeliveryDate(tx: Tx, date: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext('buefit:entregas'))`);
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`buefit:entrega:${date}`}))`);
+}
+
+/* Ao mudar regras ou dias especiais: espera pelos pedidos que estão a ser gravados, de qualquer dia, e segura os seguintes. */
+export async function lockAvailability(tx: Tx) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('buefit:entregas'))`);
 }

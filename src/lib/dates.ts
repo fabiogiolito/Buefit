@@ -54,3 +54,22 @@ export function formatDate(date: string, style: "long" | "short" | "numeric" = "
 export function formatDateTime(instant: Date): string {
   return new Intl.DateTimeFormat("pt-PT", { timeZone: TIME_ZONE, dateStyle: "short", timeStyle: "short" }).format(instant);
 }
+
+/* '17:05' em Lisboa */
+export const formatTime = (instant: Date) => lisbonNow(instant).time;
+
+/* 'hoje' · 'amanhã' · 'na quinta-feira, 14 de janeiro' · 'no sábado, 16 de janeiro' */
+export function whenText(date: string, today: string): string {
+  if (date === today) return "hoje";
+  if (date === addDays(today, 1)) return "amanhã";
+  return `${weekday(date) > 5 ? "no" : "na"} ${formatDate(date)}`;
+}
+
+/* '14 de janeiro' · '1 a 15 de agosto' · '28 de dezembro a 3 de janeiro'. Com `year`: '11 a 17 de janeiro de 2027'. */
+export function formatRange(from: string, to: string, year = false): string {
+  const month = (date: string) => ` de ${new Intl.DateTimeFormat("pt-PT", { month: "long", timeZone: "UTC" }).format(utc(date))}`;
+  const [y1, y2] = [from, to].map((date) => (year ? ` de ${date.slice(0, 4)}` : ""));
+  const end = `${Number(to.slice(8))}${month(to)}${y2}`;
+  if (from === to) return end;
+  return `${Number(from.slice(8))}${from.slice(0, 7) === to.slice(0, 7) ? "" : `${month(from)}${y1 === y2 ? "" : y1}`} a ${end}`;
+}

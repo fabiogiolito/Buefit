@@ -1,0 +1,9 @@
+/* Impressão das páginas com .print-page (cozinha e entregas do dia): só o conteúdo, sem a moldura do admin.
+   CSS global, e não um módulo, porque mexe nas classes do uizg. */
+@media print {
+  @page { size: A4; margin: 14mm; }
+  body:has(.print-page) { background: #fff; }
+  body:has(.print-page) :is(.app-shell__nav, .app-shell__header, .app-shell__backdrop, .toaster) { display: none !important; }
+  /* O admin tem a altura do ecrã e desliza por dentro; no papel tem de correr de página em página. */
+  body:has(.print-page) :is(div:has(> .app-shell), .app-shell, .app-shell__main) { display: block !important; height: auto !important; overflow: visible !important; padding: 0 !important; background: none; container: none !important; }
+}
