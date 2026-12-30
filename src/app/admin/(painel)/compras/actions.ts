@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { db } from "@/db";
 import { addShopping, clearShopping, editShopping, removeShopping, setShoppingDone } from "@/db/shopping";
 import { itemLines } from "@/lib/shopping";
-import { ActionError, attempt, conflict, readId, readList, readText, type Result } from "@/server/admin";
+import { ActionError, attempt, readId, readList, readText, type Result } from "@/server/admin";
 import { requireUser } from "@/server/auth";
 
 /* A lista não está em cache nem aparece na loja: refresh() chega, não há publish(). */
@@ -37,7 +37,8 @@ export async function setDone(id: number, done: boolean) {
 
 export async function editItem(id: number, text: string, previous: string) {
   return change(async () => {
-    if (!(await editShopping(db, readId(id), readText(itemLines(String(text)).join(" "), "text", EMPTY), String(previous)))) throw conflict();
+    if (!(await editShopping(db, readId(id), readText(itemLines(String(text)).join(" "), "text", EMPTY), String(previous))))
+      throw new ActionError("Outra pessoa mudou este item entretanto. Fecha para ver o texto atual.");
   });
 }
 

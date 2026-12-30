@@ -58,7 +58,7 @@ export function ShoppingList({ items, used }: { items: Item[]; used: string[] })
   const remove = async (item: Item, index: number) => {
     moved.current = { done: item.done, index };
     const result = await run(() => removeItem(item.id));
-    if (!result.ok) return void toastError(result.error);
+    if (!result.ok) return result.error; // mostra-se na gaveta, que tapa os toasts
     setEditing(null);
     if (item.done) toast({ title: `Apagado: ${item.text}` });
     else toastUndo(`Apagado: ${item.text}`, async () => {
@@ -168,12 +168,13 @@ function Row({ item, index, moved, onMessage, onEdit }: { item: Item; index: num
   );
 }
 
-function EditItem({ item, onClose, onRemove }: { item: Item; onClose: () => void; onRemove: () => Promise<void> }) {
+function EditItem({ item, onClose, onRemove }: { item: Item; onClose: () => void; onRemove: () => Promise<string | undefined> }) {
   const [text, setText] = useState(item.text);
   const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState("");
   const remove = async () => {
     setRemoving(true);
-    await onRemove();
+    setRemoveError((await onRemove()) ?? "");
     setRemoving(false);
   };
   return (
@@ -182,6 +183,7 @@ function EditItem({ item, onClose, onRemove }: { item: Item; onClose: () => void
         <>
           <Field label="Texto" error={!!errors.text} hint={errors.text}><Input value={text} maxLength={200} onChange={(e) => setText(e.target.value)} /></Field>
           <div><Button color="danger" icon="trash" disabled={removing} onClick={remove}>{removing ? "A apagar…" : "Apagar item"}</Button></div>
+          {removeError && <Banner color="danger" title={removeError} />}
         </>
       )}
     </EditDrawer>
