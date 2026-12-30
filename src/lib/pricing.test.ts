@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { evaluate, legacyExists, parsePrices, readLegacy } from "../../scripts/legacy.ts";
-import { orderTotals, packProgress, packTable, pokePrice, tierPrice, type PricedItem, type PriceGroup } from "./pricing.ts";
+import { customerDiscount, customerGroups, off, orderTotals, packProgress, packTable, pokePrice, tierPrice, type PricedItem, type PriceGroup } from "./pricing.ts";
 
 const weekM: PriceGroup = {
   categoryId: 1, sizeId: 1, kind: "semanal", label: "Menu da semana M",
@@ -96,4 +96,25 @@ test("mesmos resultados que o site antigo", { skip: !files.every(legacyExists) }
       cents(old.pokePriceFor(["", type / 100], ["", base / 100], ingredients.map((e) => ["", e / 100])) - (old.PRECOS.poke[1] as number)),
     );
   }
+});
+
+test("desconto do cliente: o exemplo combinado, 76,00 € que ficam em 66,60 €", () => {
+  const groups = customerGroups([weekM], 10);
+  const mine = (quantity: number): PricedItem => ({ ...item(weekM, quantity), customerDiscountCents: customerDiscount({ unitPriceCents: 760, extraCents: 0, components: [] }, 10) });
+  const totals = orderTotals([mine(10)], groups);
+  assert.deepEqual([totals.subtotalCents, totals.customerDiscountCents, totals.packDiscountCents, totals.discountCents, totals.totalCents], [7600, 760, 180, 940, 6660]);
+  assert.equal(packProgress([mine(8)], groups)!.extraSavingCents, 180); // a poupança também é a preços do cliente
+});
+
+test("desconto do cliente: cada parcela arredonda-se à parte e um pacote que não divide certo fica em cêntimos inteiros", () => {
+  const parts = { unitPriceCents: 1555, extraCents: 555, components: [{ extraCents: 0 }, { extraCents: 255 }] }; // 10,00 + 2,55 + 3,00 de adicionais
+  for (const percent of [10, 15, 33, 100]) assert.equal(1555 - customerDiscount(parts, percent), off(1000, percent) + off(255, percent) + off(300, percent));
+  assert.equal(customerDiscount(parts, 0), 0);
+  // Componentes que somam mais do que o suplemento gravado (pedidos antigos): conta o suplemento inteiro.
+  assert.equal(customerDiscount({ unitPriceCents: 1200, extraCents: 200, components: [{ extraCents: 300 }] }, 15), 180);
+
+  const odd: PriceGroup = { ...weekM, tiers: [{ quantity: 1, priceCents: 760 }, { quantity: 3, priceCents: 2200 }] }; // 7,333… € cada
+  assert.deepEqual([10, 15, 33, 100].map((p) => customerGroups([odd], p)[0].tiers[1].priceCents), [1980, 1869, 1473, 0]);
+  const same = [odd];
+  assert.equal(customerGroups(same, 0), same);
 });

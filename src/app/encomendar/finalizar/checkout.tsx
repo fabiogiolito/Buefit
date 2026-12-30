@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { Banner, Button, Calendar, Checkbox, Collapsible, Field, Input, PhoneInput, Text, Textarea } from "uizg";
 import { settle } from "@/lib/credits";
-import { isWeekly, lineKey, menuDaysText, type ShopData, type ShopZone } from "@/lib/cart";
+import { isWeekly, lineKey, menuDaysText, resolveCart, type ShopData, type ShopZone } from "@/lib/cart";
 import { formatDate } from "@/lib/dates";
 import type { DeliveryDay } from "@/lib/delivery";
 import { inPeriod } from "@/lib/menu";
@@ -64,7 +64,7 @@ function CheckoutForm(props: Props) {
   const useCredits = !!me && me.balanceCents > 0 && creditsOf === me.id;
   const [skipped, setSkipped] = useState(false); // continua sem confirmar o número
   const [tried, setTried] = useState(false);
-  const [refusal, setRefusal] = useState<{ title: string; description?: string; oldTotalCents?: number } | null>(null);
+  const [refused, setRefusal] = useState<{ title: string; description?: string; oldTotalCents?: number; of?: string | null } | null>(null);
   const [dayGone, setDayGone] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -76,6 +76,7 @@ function CheckoutForm(props: Props) {
      porque a ficha acabou de preencher os campos vazios. */
   const entering = useRef(false);
   const myId = me?.id;
+  const refusal = refused?.of === undefined || refused.of === (myId ?? null) ? refused : null; // sair ou entrar tira o aviso dos preços de antes
   useEffect(() => {
     if (!myId || !entering.current) return;
     entering.current = false;
@@ -86,6 +87,11 @@ function CheckoutForm(props: Props) {
       else root?.querySelector<HTMLElement>("[data-identified]")?.focus();
     });
   }, [myId]);
+
+  /* Quem entrou com esta página já aberta viu o total a preços normais: diz-se quanto mudou. `openedAs` é a sessão com que ela abriu. */
+  const [openedAs, setOpenedAs] = useState(myId);
+  if (!myId && openedAs) setOpenedAs(undefined);
+  const joined = !!myId && myId !== openedAs && shop.discountPercent > 0;
 
   /* O Next guarda a página escondida: a encomenda seguinte começa do início. */
   const done = useRef(false);
@@ -130,6 +136,7 @@ function CheckoutForm(props: Props) {
   };
   const errors = tried ? problems : { date: dayGone && !chosen ? dayGone : undefined };
   const totalCents = current.totals.totalCents + (current.zone?.feeCents ?? 0);
+  const normalCents = joined ? resolveCart(current.saved, { ...shop, discountPercent: 0 }).totals.totalCents + (current.zone?.feeCents ?? 0) : totalCents;
   const missingCents = me ? settle({ totalCents, creditCents: 0, receivedCents: 0 }, { active: true, draw: true, balanceCents: me.balanceCents }).dueCents : 0;
 
   const submit = (event: React.SyntheticEvent) => {
@@ -156,6 +163,7 @@ function CheckoutForm(props: Props) {
       if (result.ok) {
         done.current = true;
         setSent(true);
+        setOpenedAs(myId);
         lastOrder.set({ lines: saved });
         zoneChoice.set(String(content.zoneId));
         cart.set([]);
@@ -178,7 +186,8 @@ function CheckoutForm(props: Props) {
         case "catalogo": {
           const { shop, zones } = result;
           setFresh({ over: props.days, data: { ...(fresh?.over === props.days && fresh.data), shop, zones } });
-          setRefusal({ title: "A encomenda mudou entretanto", oldTotalCents: totalCents });
+          setRefusal({ title: "A encomenda mudou entretanto", oldTotalCents: totalCents, of: myId ?? null });
+          if (result.shop.discountPercent !== props.shop.discountPercent) router.refresh(); // a equipa mudou o desconto: a saudação também muda
           break;
         }
         case "confirmar":
@@ -187,7 +196,7 @@ function CheckoutForm(props: Props) {
           router.refresh();
           break;
         case "cliente":
-          setRefusal({ title: "A tua sessão mudou entretanto.", description: "Revê os dados e confirma outra vez." });
+          setRefusal({ title: "A tua sessão mudou entretanto.", oldTotalCents: totalCents });
           router.refresh();
           break;
         case "limite":
@@ -295,6 +304,7 @@ function CheckoutForm(props: Props) {
         <div className={styles.submit}>
           {refusal && <Banner color="danger" title={refusal.title} description={refusal.oldTotalCents === undefined ? refusal.description
             : <>{refusal.oldTotalCents !== totalCents && <>O total passou de {formatEuro(refusal.oldTotalCents)} para <b>{formatEuro(totalCents)}</b>. </>}Revê o resumo e confirma outra vez.</>} />}
+          {joined && !refusal && <Banner color="success" title={`Tens ${shop.discountPercent}% de desconto.`} description={normalCents !== totalCents && <>O total passou de {formatEuro(normalCents)} para <b>{formatEuro(totalCents)}</b>.</>} />}
           <Totals {...current.totals} feeCents={current.zone?.feeCents ?? null} />
           <Button type="submit" variant="fill" color="primary" size="lg" block disabled={pending}>{pending ? "A registar…" : "Confirmar pedido"}</Button>
           <Text size="sm" tone="muted">{note}</Text>

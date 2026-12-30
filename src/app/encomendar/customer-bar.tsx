@@ -57,10 +57,11 @@ export function CustomerBar({ me }: { me: Me | null }) {
   }, [router]);
 
   if (me) {
-    const first = me.name?.trim().split(/\s+/)[0];
+    const percent = me.discountPercent;
+    const name = (percent > 0 && me.companyName) || me.name?.trim().split(/\s+/)[0];
     return (
       <div className={styles.customer}>
-        <p><b>{first ? `Olá, ${first}` : "Olá"}</b>{me.balanceCents > 0 && <span>{formatEuro(me.balanceCents)} em créditos</span>}</p>
+        <p><b>{name ? `Olá, ${name}` : "Olá"}{percent > 0 && !name?.endsWith(".") && "."}</b>{percent > 0 && <span>Tens {percent}% de desconto.</span>}{me.balanceCents > 0 && <span>{formatEuro(me.balanceCents)} em créditos</span>}</p>
         <LeaveButton />
       </div>
     );

@@ -39,11 +39,12 @@ export async function rows<T>(db: Db | Tx, query: SQL): Promise<T[]> {
 /* As somas de um conjunto de pedidos `o`, iguais em todas as vistas. */
 export const measures = sql`
   ${num(sql`count(o.id)`)} as orders, ${num(sql`sum(o.meals)`)} as meals,
-  ${num(sql`sum(o.subtotal_cents)`)} as "subtotalCents", ${num(sql`sum(o.discount_cents)`)} as "discountCents", ${num(sql`sum(o.delivery_fee_cents)`)} as "feeCents",
+  ${num(sql`sum(o.subtotal_cents)`)} as "subtotalCents", ${num(sql`sum(o.discount_cents)`)} as "discountCents", ${num(sql`sum(o.customer_discount_cents)`)} as "customerDiscountCents", ${num(sql`sum(o.delivery_fee_cents)`)} as "feeCents",
   ${num(sql`sum(o.paid_cents)`)} as "paidCents", ${num(sql`sum(o.prepaid_cents)`)} as "prepaidCents", ${num(sql`sum(o.due_cents)`)} as "dueCents",
   ${num(sql`sum(o.trade_credit_cents)`)} as "tradeCents", ${num(sql`sum(o.revenue_cents)`)} as "totalCents"`;
 /* totalCents é a receita: subtotal − descontos − créditos de troca + taxas, ou cobrado + pagos antes + a cobrar. */
 export type Measures = {
   orders: number; meals: number; subtotalCents: number; discountCents: number; feeCents: number;
+  customerDiscountCents: number; // já incluído em discountCents
   paidCents: number; prepaidCents: number; dueCents: number; tradeCents: number; totalCents: number;
 };

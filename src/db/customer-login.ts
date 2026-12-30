@@ -129,7 +129,8 @@ const valid = (token: string) => and(eq(sessions.tokenHash, sha256(token)), gt(s
 
 /* `phone` é o número desta sessão, que pode não ser o principal da ficha. Nunca devolve as notas da equipa. */
 export async function customerBySession(db: Db | Tx, token: string) {
-  const [row] = await db.select({ id: customers.id, publicId: customers.publicId, name: customers.name, phone: sessions.phone, address: customers.lastAddress, zoneId: customers.lastZoneId })
+  const [row] = await db.select({ id: customers.id, publicId: customers.publicId, name: customers.name, phone: sessions.phone, address: customers.lastAddress, zoneId: customers.lastZoneId,
+    companyName: customers.companyName, discountPercent: customers.discountPercent })
     .from(sessions).innerJoin(customers, eq(customers.id, sessions.customerId)).where(valid(token));
   return row ?? null;
 }

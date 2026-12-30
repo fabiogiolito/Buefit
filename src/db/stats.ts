@@ -74,7 +74,7 @@ export const totalsByZone = (db: Source, period: Period, previous: Period) => ro
     now as (select zone_id, (array_agg(zone_name order by delivery_date desc, id desc))[1] as name, ${measures} from o group by zone_id),
     before as (select zone_id, (array_agg(zone_name order by delivery_date desc, id desc))[1] as name, ${num(sql`sum(revenue_cents)`)} as cents from p group by zone_id)
   select zone_id as id, coalesce(now.name, before.name) as name,
-    ${sql.join(["orders", "meals", "subtotalCents", "discountCents", "feeCents", "paidCents", "prepaidCents", "dueCents", "tradeCents", "totalCents"].map((c) => sql`${num(sql`now.${sql.identifier(c)}`)} as ${sql.identifier(c)}`), sql`, `)},
+    ${sql.join(["orders", "meals", "subtotalCents", "discountCents", "customerDiscountCents", "feeCents", "paidCents", "prepaidCents", "dueCents", "tradeCents", "totalCents"].map((c) => sql`${num(sql`now.${sql.identifier(c)}`)} as ${sql.identifier(c)}`), sql`, `)},
     ${num(sql`before.cents`)} as "previousCents"
   from now full join before using (zone_id) order by "totalCents" desc, name`);
 

@@ -82,7 +82,7 @@ export function Shop({ shop, zones, days, texts, whatsapp, payments }: Props) {
       return setNotice(`A encomenda já tem ${MAX_LINES} itens diferentes, o máximo por pedido.`);
     cart.set(after);
     const count = after.reduce((sum, l) => sum + l.quantity, 0);
-    const [old, now] = [before, after].map((lines) => resolveCart(lines, shop).totals.discountCents);
+    const [old, now] = [before, after].map((lines) => resolveCart(lines, shop).totals.packDiscountCents);
     const saving = now > old;
     if (saving) setUnlocked({ cents: now, hideDiscount: !reducedMotion() });
     setSaid(`${name} na encomenda. ${count} ${count === 1 ? "item" : "itens"}.${saving ? " Pacote desbloqueado!" : ""}`);

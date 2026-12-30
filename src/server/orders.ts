@@ -111,7 +111,7 @@ async function insertOrder(tx: Tx, order: OrderInput, sessionToken: string | nul
     .where(and(eq(orders.customerPhone, phone), gt(orders.createdAt, lastHour), session ? eq(orders.phoneVerified, true) : undefined));
   if (recent.total >= LIMITS.phone) return { ok: false, reason: "limite" };
 
-  const shop = shopData(await readCatalog(tx), await readActiveMenu(tx, new Date()), settings.poke);
+  const shop = shopData(await readCatalog(tx), await readActiveMenu(tx, new Date()), settings.poke, session?.discountPercent); // sem sessão não há desconto, nem se diz que o número o tem
   const zones = (await readZones(tx)).map(({ id, name, feeCents }) => ({ id, name, feeCents }));
   const zone = zones.find((z) => z.id === order.zoneId);
   const { lines, missing, totals } = resolveCart(order.entries, shop);
@@ -136,7 +136,8 @@ async function insertOrder(tx: Tx, order: OrderInput, sessionToken: string | nul
     reference: await freeReference(tx), token: randomBytes(16).toString("base64url"), idempotencyKey: order.key,
     customerId, customerName: order.name, customerPhone: phone, phoneVerified: !!session,
     zoneId: zone.id, zoneName: zone.name, address: order.address, notes: order.notes || null, deliveryDate: order.date, useCredits: !!session && order.useCredits,
-    subtotalCents: totals.subtotalCents, discountCents: totals.discountCents, deliveryFeeCents: zone.feeCents, totalCents: totals.totalCents + zone.feeCents,
+    subtotalCents: totals.subtotalCents, discountCents: totals.discountCents, customerDiscountPercent: shop.discountPercent, customerDiscountCents: totals.customerDiscountCents,
+    deliveryFeeCents: zone.feeCents, totalCents: totals.totalCents + zone.feeCents,
     packs: totals.packs.map(({ label, packs, quantity, savingCents }) => ({ label, packs, quantity, savingCents })),
   }).returning({ id: orders.id, token: orders.token });
   await tx.insert(orderStatusHistory).values({ orderId: created.id, toStatus: "criado" });
@@ -144,7 +145,7 @@ async function insertOrder(tx: Tx, order: OrderInput, sessionToken: string | nul
   const items = await tx.insert(orderItems).values(lines.map((line, position) => ({
     orderId: created.id, position, kind: line.kind, categoryId: line.categoryId, categoryName: line.categoryName,
     sizeId: line.sizeId, sizeName: line.sizeName, menuItemId: line.menuItemId, productId: line.productId,
-    name: line.name, description: line.description, unitPriceCents: line.unitPriceCents, extraCents: line.extraCents, quantity: line.quantity,
+    name: line.name, description: line.description, unitPriceCents: line.unitPriceCents, extraCents: line.extraCents, customerDiscountCents: line.customerDiscountCents, quantity: line.quantity,
   }))).returning({ id: orderItems.id, position: orderItems.position });
   const components = items.flatMap((item) => lines[item.position].components.map((component, position) => ({ orderItemId: item.id, position, ...component })));
   if (components.length) await tx.insert(orderItemComponents).values(components);
@@ -158,14 +159,15 @@ export async function getPublicOrder(token: string) {
   const [row] = await db.select({
     id: orders.id, reference: orders.reference, status: orders.status, firstName: sql<string>`split_part(trim(coalesce(${orders.customerName}, '')), ' ', 1)`,
     zoneName: orders.zoneName, deliveryDate: orders.deliveryDate, packs: orders.packs,
-    subtotalCents: orders.subtotalCents, discountCents: orders.discountCents, manualDiscountCents: orders.manualDiscountCents, deliveryFeeCents: orders.deliveryFeeCents, totalCents: orders.totalCents,
+    subtotalCents: orders.subtotalCents, discountCents: orders.discountCents, manualDiscountCents: orders.manualDiscountCents, customerDiscountCents: orders.customerDiscountCents,
+    deliveryFeeCents: orders.deliveryFeeCents, totalCents: orders.totalCents,
     useCredits: orders.useCredits, creditCents: orders.creditCents,
   }).from(orders).where(eq(orders.token, token));
   if (!row) return null;
   const { id: orderId, ...order } = row;
   const items = await db.select({
     id: orderItems.id, categoryName: orderItems.categoryName, sizeName: orderItems.sizeName, name: orderItems.name, description: orderItems.description,
-    unitPriceCents: orderItems.unitPriceCents, extraCents: orderItems.extraCents, quantity: orderItems.quantity,
+    unitPriceCents: orderItems.unitPriceCents, extraCents: orderItems.extraCents, customerDiscountCents: orderItems.customerDiscountCents, quantity: orderItems.quantity,
   }).from(orderItems).where(eq(orderItems.orderId, orderId)).orderBy(asc(orderItems.position), asc(orderItems.id));
   const components = await db.select({ orderItemId: orderItemComponents.orderItemId, role: orderItemComponents.role, name: orderItemComponents.name })
     .from(orderItemComponents).innerJoin(orderItems, eq(orderItems.id, orderItemComponents.orderItemId))

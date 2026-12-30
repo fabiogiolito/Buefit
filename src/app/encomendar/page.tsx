@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { shopData } from "@/lib/cart";
 import { getActiveMenu, getCatalog } from "@/server/catalog";
+import { currentCustomer } from "@/server/customer";
 import { getDeliveryDays } from "@/server/delivery";
 import { getPaymentMethods, getSettings, getZones } from "@/server/settings";
 import { Shop } from "./shop";
@@ -15,12 +16,13 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-/* Faz-se em cada visita: o menu depende da hora, e os dias de entrega dos pedidos já feitos. */
+/* Faz-se em cada visita: o menu depende da hora, os dias de entrega dos pedidos já feitos, e o desconto de quem está identificado.
+   O desconto só entra aqui, fora das funções com cache, que trazem sempre preços normais. */
 async function Loaded() {
-  const [catalog, menu, settings, zones, payments, days] = await Promise.all([getCatalog(), getActiveMenu(), getSettings(), getZones(), getPaymentMethods(), getDeliveryDays()]);
+  const [catalog, menu, settings, zones, payments, days, me] = await Promise.all([getCatalog(), getActiveMenu(), getSettings(), getZones(), getPaymentMethods(), getDeliveryDays(), currentCustomer()]);
   return (
     <Shop
-      shop={shopData(catalog, menu, settings.poke)}
+      shop={shopData(catalog, menu, settings.poke, me?.discountPercent)}
       zones={zones.map(({ id, name, feeCents }) => ({ id, name, feeCents }))}
       days={days}
       texts={{ ...settings.shop, menuEmpty: settings.homepage.menuEmptyText }}

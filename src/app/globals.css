@@ -1,3 +1,6 @@
 @import "uizg/tokens.css";
 @import "uizg/styles.css";
 @import "./theme.css";
+
+/* As caixas e os textos só para leitores de ecrã são absolutos: sem isto, dar-lhes o foco faz deslizar a moldura do admin e o ecrã fica em branco */
+.app-shell__main { position: relative; }

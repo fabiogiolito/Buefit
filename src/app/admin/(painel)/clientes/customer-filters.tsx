@@ -32,9 +32,9 @@ export function CustomerFilters({ filters: applied, counts, zones }: { filters: 
       <Segmented aria-label="Mostrar" block value={filters.only ?? "todos"} onChange={(v) => go({ only: v === "todos" ? null : v as Filters["only"] })}
         items={[{ value: "todos", label: `Todos (${counts.all})` }, { value: "inativos", label: `Deixaram de comprar (${counts.inactive})` }]} />
       <FilterBar
-        fields={customerFields(filters, zones)} search={filters.search} searchLabel="Procurar clientes" placeholder="Nome ou telemóvel"
+        fields={customerFields(filters, zones)} search={filters.search} searchLabel="Procurar clientes" placeholder="Nome, empresa ou telemóvel"
         onSearch={(search, replace) => go({ search }, replace)}
-        onChange={(key, value, search) => go({ search, ...(key === "zona" ? { zoneId: Number(value) || null } : { credits: value !== null }) })}
+        onChange={(key, value, search) => go({ search, ...({ zona: { zoneId: Number(value) || null }, creditos: { credits: value !== null }, desconto: { discount: value !== null } }[key]) })}
         onClear={() => go(noCustomerFilters)}
       />
       <div className={css.mobileSort}>

@@ -4,7 +4,7 @@
 import { datesText, formatDate } from "./dates.ts";
 import type { DeliveryDay } from "./delivery.ts";
 import { inPeriod, type Period } from "./menu.ts";
-import { groupKey, orderTotals, pokePrice, unitPrice, type CategoryKind, type PriceGroup } from "./pricing.ts";
+import { customerDiscount, customerGroups, groupKey, orderTotals, pokePrice, unitPrice, type CategoryKind, type PriceGroup } from "./pricing.ts";
 
 export const MAX_LINES = 50;
 export const MAX_QUANTITY = 99;
@@ -35,7 +35,8 @@ export type ShopData = {
   categories: { id: number; kind: CategoryKind; name: string; description: string | null; weekly: boolean; items: ShopItem[] }[];
   ingredientCategories: { id: number; name: string; groups: { id: number; name: string }[]; ingredients: ShopIngredient[] }[];
   poke: { types: ShopPokeOption[]; bases: ShopPokeOption[]; ingredients: ShopPokeOption[]; includedIngredients: number; extraIngredientCents: number };
-  priceGroups: PriceGroup[];
+  priceGroups: PriceGroup[]; // sempre a preços normais, como os suplementos
+  discountPercent: number; // do cliente identificado; 0 = sem desconto
   menu: Period | null; // dias de entrega do menu que está no site
 };
 
@@ -49,11 +50,12 @@ type CatalogInput = Pick<ShopData, "diets" | "sizes" | "priceGroups"> & {
   poke: Record<"types" | "bases" | "ingredients", ShopPokeOption[]>;
 };
 
-/* Junta catálogo, menu ativo e regras dos pokes, só com os campos de que a loja precisa. */
+/* Junta catálogo, menu ativo e regras dos pokes, só com os campos de que a loja precisa. `discountPercent` é só o de um cliente identificado. */
 export function shopData(
   catalog: CatalogInput,
   menu: ({ items: (Item & { categoryId: number })[] } & Partial<Period>) | null,
   poke: { includedIngredients: number; extraIngredientCents: number },
+  discountPercent = 0,
 ): ShopData {
   const option = (o: ShopPokeOption): ShopPokeOption => ({ ...item(o), color: o.color });
   return {
@@ -74,7 +76,7 @@ export function shopData(
       types: catalog.poke.types.map(option), bases: catalog.poke.bases.map(option), ingredients: catalog.poke.ingredients.map(option),
       includedIngredients: poke.includedIngredients, extraIngredientCents: poke.extraIngredientCents,
     },
-    priceGroups: catalog.priceGroups,
+    priceGroups: catalog.priceGroups, discountPercent,
     menu: menu?.startsOn && menu.endsOn ? { startsOn: menu.startsOn, endsOn: menu.endsOn } : null,
   };
 }
@@ -150,14 +152,20 @@ export type ResolvedItem = {
   productId: number | null;
   name: string;
   description: string | null;
-  unitPriceCents: number; // inclui extraCents
+  unitPriceCents: number; // preço normal, inclui extraCents
   extraCents: number;
+  customerDiscountCents: number; // por unidade: o cliente paga unitPriceCents − customerDiscountCents
   components: LineComponent[];
 };
 export type ResolvedLine = ResolvedItem & CartEntry & { key: string };
 
 /* null = já não existe ou deixou de estar à venda. */
 export function resolveItem(ref: CartRef, shop: ShopData): ResolvedItem | null {
+  const found = findItem(ref, shop);
+  return found && { ...found, customerDiscountCents: customerDiscount(found, shop.discountPercent) };
+}
+
+function findItem(ref: CartRef, shop: ShopData): Omit<ResolvedItem, "customerDiscountCents"> | null {
   const sizeId = "sizeId" in ref ? ref.sizeId : null;
   const size = shop.sizes.find((s) => s.id === sizeId) ?? null;
   if (sizeId !== null && !size) return null;
@@ -222,7 +230,7 @@ export function resolveCart<T extends CartEntry>(entries: T[], shop: ShopData) {
     if (resolved) lines.push({ ...resolved, ref: entry.ref, quantity: entry.quantity, key });
     else missing.push({ ...entry, key });
   }
-  return { lines, missing, totals: orderTotals(lines, shop.priceGroups) };
+  return { lines, missing, totals: orderTotals(lines, customerGroups(shop.priceGroups, shop.discountPercent)) };
 }
 
 /* ---------- Dia de entrega ---------- */

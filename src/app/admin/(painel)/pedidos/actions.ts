@@ -12,7 +12,7 @@ import {
 import { paymentMethods, weeklyMenuItems, weeklyMenus } from "@/db/schema";
 import type { CreditChange } from "@/lib/credits";
 import { isDate, isDay } from "@/lib/dates";
-import { dayWarning, orderStatuses, paymentStatuses, type MenuItem, type OrderStatus } from "@/lib/orders";
+import { dayWarning, missedDiscount, orderStatuses, paymentStatuses, type MenuItem, type OrderStatus } from "@/lib/orders";
 import { menuDayWarning } from "@/lib/menu";
 import { requireUser } from "@/server/auth";
 import { getDeliveryDays, lockDeliveryDate } from "@/server/delivery";
@@ -42,7 +42,7 @@ export async function approvalInfo(id: number) {
   if (!order) return null;
   const { reference, status, deliveryDate, erased, name, phone, phoneVerified, useCredits, totalCents, creditCents, receivedCents, balanceCents } = order;
   const [details, days, message] = await Promise.all([approvalDetails(db, id), getDeliveryDays(), orderMessage(order)]);
-  return { id, reference, status, deliveryDate, erased, name, phone, phoneVerified, useCredits, totalCents, creditCents, receivedCents, balanceCents, ...details, days, message };
+  return { id, reference, status, deliveryDate, erased, name, phone, phoneVerified, useCredits, totalCents, creditCents, receivedCents, balanceCents, missedPercent: missedDiscount(order), ...details, days, message };
 }
 export type ApprovalInfo = NonNullable<Awaited<ReturnType<typeof approvalInfo>>>;
 

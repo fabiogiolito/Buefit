@@ -17,7 +17,7 @@ async function Loaded() {
   const [catalog, menu, settings, zones, days, credits, me] = await Promise.all([getCatalog(), getActiveMenu(), getSettings(), getZones(), getDeliveryDays(), anyCredits(db), currentCustomer()]); // os dois últimos sem cache
   return (
     <Checkout
-      shop={shopData(catalog, menu, settings.poke)}
+      shop={shopData(catalog, menu, settings.poke, me?.discountPercent)}
       zones={zones.map(({ id, name, feeCents }) => ({ id, name, feeCents }))}
       days={days}
       whatsapp={settings.contacts.whatsapp}

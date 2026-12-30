@@ -41,7 +41,7 @@ export function OrderFilters({ filters: applied, zones }: { filters: Filters; zo
       />
       {/* A chave esquece o que se estava a escrever ao mudar de vista. */}
       <FilterBar
-        key={filters.view} fields={orderFields(filters, zones)} search={filters.search} searchLabel="Procurar em todos os pedidos" placeholder="Número, nome ou telemóvel"
+        key={filters.view} fields={orderFields(filters, zones)} search={filters.search} searchLabel="Procurar em todos os pedidos" placeholder="Número, nome, empresa ou telemóvel"
         editors={{ entrega: (apply) => <Dates from={filters.from} to={filters.to} apply={apply} /> }}
         onSearch={(search, replace) => go({ search, alert: null }, replace)} onChange={change} onClear={() => go(noOrderFilters)}
       />

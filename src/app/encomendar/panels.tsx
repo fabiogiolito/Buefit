@@ -2,10 +2,10 @@
 
 import { Banner, Button, Text } from "uizg";
 import type { ShopData, CartRef } from "@/lib/cart";
-import { formatEuro } from "@/lib/format";
-import { groupKey, unitPrice } from "@/lib/pricing";
+import { groupKey, off, offParts, packOff, unitPrice } from "@/lib/pricing";
 import { DietNote, fadedClass } from "./diet-filter";
 import { flyToCart } from "./motion";
+import { Price, priceText } from "./price";
 import styles from "./encomendar.module.css";
 
 export type Add = (ref: CartRef) => void;
@@ -31,18 +31,19 @@ export function SimpleSection({ category, shop, active, add, closed }: PanelProp
     <section className={styles.section}>
       <h2>{category.name}</h2>
       {category.description && <Text tone="muted">{category.description}</Text>}
-      {packs.length > 0 && <Text size="sm" tone="muted">Pacotes: {packs.map((t) => `${t.quantity} por ${formatEuro(t.priceCents)}`).join(" · ")}</Text>}
+      {packs.length > 0 && <Text size="sm" tone="muted">Pacotes: {packs.map((t, i) => <span key={t.quantity}>{i > 0 && " · "}{t.quantity} por <Price cents={t.priceCents} mine={packOff(t, shop.discountPercent)} /></span>)}</Text>}
       <ul className={styles.simple}>
         {category.items.map((item) => {
-          const price = formatEuro(unitPrice(group.tiers)! + item.extraCents);
+          const parts = [unitPrice(group.tiers)!, item.extraCents];
+          const [cents, mine] = [parts[0] + parts[1], offParts(parts, shop.discountPercent)];
           return (
             <li key={item.id} className={fadedClass(item.violates, active)}>
               <div>
                 <b>{item.name}</b><DietNote violates={item.violates} active={active} diets={shop.diets} />
                 {item.description && <p>{item.description}</p>}
               </div>
-              <span>{price}</span>
-              <Button icon="plus" variant="fill" color="primary" disabled={closed} aria-label={`Adicionar ${item.name}, ${price}`} onClick={(e) => {
+              <span><Price cents={cents} mine={mine} /></span>
+              <Button icon="plus" variant="fill" color="primary" disabled={closed} aria-label={`Adicionar ${item.name}, ${priceText(cents, mine)}`} onClick={(e) => {
                 add(category.weekly ? { kind: "simples", itemId: item.id } : { kind: "simples", productId: item.id });
                 flyToCart(e.currentTarget.closest("li"));
               }} />
@@ -66,17 +67,17 @@ export function WeekPanel({ shop, active, add, lead, emptyText, closed, deliveri
           <div className={styles.weekHead}>
             <p className={styles.lead}>{lead}</p>
             {deliveries && !closed && <Text weight="medium">{deliveries}</Text>}
-            <Text size="sm" tone="muted">{sizes.map((s, i) => <span key={s.id}>{i > 0 && " · "}<b>{s.code}</b> {weight(s)}: {formatEuro(s.priceCents)}</span>)}</Text>
+            <Text size="sm" tone="muted">{sizes.map((s, i) => <span key={s.id}>{i > 0 && " · "}<b>{s.code}</b> {weight(s)}: <Price cents={s.priceCents} mine={off(s.priceCents, shop.discountPercent)} /></span>)}</Text>
           </div>
           {closed && <MenuClosed />}
           <ol className={styles.week}>
             {week.items.map((item, i) => (
               <li key={item.id} className={fadedClass(item.violates, active)}>
                 <span className={styles.number} aria-hidden>{String(i + 1).padStart(2, "0")}</span>
-                <p>{item.name}{item.extraCents > 0 && <small> +{formatEuro(item.extraCents)}</small>}<DietNote violates={item.violates} active={active} diets={shop.diets} /></p>
+                <p>{item.name}{item.extraCents > 0 && <small> <Price plus cents={item.extraCents} mine={off(item.extraCents, shop.discountPercent)} /></small>}<DietNote violates={item.violates} active={active} diets={shop.diets} /></p>
                 <div className={styles.sizes}>
                   {sizes.map((s) => (
-                    <Button key={s.id} disabled={closed} aria-label={`Adicionar marmita ${i + 1}, tamanho ${s.code}, ${formatEuro(s.priceCents + item.extraCents)}`} onClick={(e) => {
+                    <Button key={s.id} disabled={closed} aria-label={`Adicionar marmita ${i + 1}, tamanho ${s.code}, ${priceText(s.priceCents + item.extraCents, offParts([s.priceCents, item.extraCents], shop.discountPercent))}`} onClick={(e) => {
                       add({ kind: "semanal", itemId: item.id, sizeId: s.id });
                       flyToCart(e.currentTarget.closest("li"));
                     }}>{s.code}</Button>
@@ -124,7 +125,7 @@ export function PacksPanel({ shop, lead, note }: { shop: ShopData; lead: string;
                     <th scope="row">{quantity} {quantity === 1 ? "marmita" : "marmitas"}</th>
                     {sizes.map((s) => {
                       const tier = s.tiers.find((t) => t.quantity === quantity);
-                      return <td key={s.id}>{tier ? <>{formatEuro(tier.priceCents)}{quantity > 1 && <small>{formatEuro(Math.round(tier.priceCents / quantity))}/un.</small>}</> : "—"}</td>;
+                      return <td key={s.id}>{tier ? <><Price cents={tier.priceCents} mine={packOff(tier, shop.discountPercent)} />{quantity > 1 && <small><Price cents={off(tier.priceCents, 0, quantity)} mine={off(tier.priceCents, shop.discountPercent, quantity)} />/un.</small>}</> : "—"}</td>;
                     })}
                   </tr>
                 ))}

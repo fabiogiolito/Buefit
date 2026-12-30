@@ -244,6 +244,8 @@ export const customers = pgTable("customers", {
   notes: text(), // internas da equipa, nunca mostrar na loja
   lastZoneId: integer().references(() => zones.id),
   lastAddress: text(),
+  companyName: text(), // opcional; só a equipa e o próprio cliente o veem
+  discountPercent: smallint().notNull().default(0), // na loja só conta com o cliente identificado
   /* Registo junto a outro: fica só para reconhecer o telemóvel antigo. Aponta sempre para o registo final, nunca há cadeias. */
   mergedIntoId: integer().references((): AnyPgColumn => customers.id),
   lastLoginAt: at(), // última entrada na loja com código; null = nunca entrou
@@ -252,7 +254,7 @@ export const customers = pgTable("customers", {
   accessCodeAt: at(), // quando a equipa o criou
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index().on(t.mergedIntoId), check("customers_phone_e164", sql`${t.phone} ~ '^\\+[1-9][0-9]{7,14}$'`)]);
+}, (t) => [index().on(t.mergedIntoId), check("customers_phone_e164", sql`${t.phone} ~ '^\\+[1-9][0-9]{7,14}$'`), check("customers_discount", sql`${t.discountPercent} between 0 and 100`)]);
 
 /* Códigos de cliente errados, por IP. Uma linha apaga-se com um código certo ou 24 horas depois de `blockedUntil`. */
 export const codeFailures = pgTable("code_failures", {
@@ -317,8 +319,10 @@ export const orders = pgTable("orders", {
   paymentMethodId: integer().references(() => paymentMethods.id),
   paymentStatus: paymentStatus().notNull().default("por_combinar"),
   paidAt: at(),
-  subtotalCents: integer().notNull(),
-  discountCents: integer().notNull(), // desconto total: pacotes + manual
+  subtotalCents: integer().notNull(), // a preços normais
+  discountCents: integer().notNull(), // desconto total: cliente + pacotes + manual
+  customerDiscountPercent: smallint().notNull().default(0), // a percentagem do cliente com que o pedido foi feito
+  customerDiscountCents: integer().notNull().default(0), // a parte de discountCents que veio dela
   manualDiscountCents: integer().notNull().default(0), // parte de discountCents que a equipa deu à mão
   deliveryFeeCents: integer().notNull(),
   totalCents: integer().notNull(),
@@ -337,7 +341,8 @@ export const orders = pgTable("orders", {
   index().on(t.createdAt),
   check("orders_total", sql`${t.totalCents} = ${t.subtotalCents} - ${t.discountCents} + ${t.deliveryFeeCents}`),
   check("orders_amounts", sql`${t.subtotalCents} >= 0 and ${t.discountCents} between 0 and ${t.subtotalCents} and ${t.deliveryFeeCents} >= 0`),
-  check("orders_manual_discount", sql`${t.manualDiscountCents} between 0 and ${t.discountCents}`),
+  check("orders_manual_discount", sql`${t.manualDiscountCents} >= 0 and ${t.customerDiscountCents} >= 0 and ${t.manualDiscountCents} + ${t.customerDiscountCents} <= ${t.discountCents}`),
+  check("orders_customer_discount", sql`${t.customerDiscountPercent} between 0 and 100`),
   check("orders_credits", sql`${t.creditCents} between 0 and ${t.totalCents} and ${t.tradeCreditCents} between 0 and ${t.creditCents}`),
   check("orders_received", sql`${t.receivedCents} >= 0`),
   check("orders_paid_covered", sql`${t.paymentStatus} <> 'pago' or ${t.creditCents} + ${t.receivedCents} >= ${t.totalCents}`),
@@ -401,14 +406,16 @@ export const orderItems = pgTable("order_items", {
   productId: integer().references(() => products.id),
   name: text().notNull(),
   description: text(),
-  unitPriceCents: integer().notNull(), // inclui extraCents
+  unitPriceCents: integer().notNull(), // preço normal, inclui extraCents
   extraCents: integer().notNull().default(0),
+  customerDiscountCents: integer().notNull().default(0), // desconto do cliente, por unidade
   quantity: integer().notNull(),
 }, (t) => [
   index().on(t.orderId),
   index().on(t.menuItemId),
   index().on(t.productId),
   check("order_items_valid", sql`${t.quantity} > 0 and ${t.extraCents} >= 0 and ${t.unitPriceCents} >= ${t.extraCents}`),
+  check("order_items_customer_discount", sql`${t.customerDiscountCents} between 0 and ${t.unitPriceCents}`),
 ]);
 
 /* Ingredientes de uma marmita personalizada ou poke, um por linha (repetidos contam duas vezes). */

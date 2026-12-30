@@ -7,7 +7,11 @@ import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { addDays, lisbonNow } from "../lib/dates.ts";
+import { defaultSettings } from "./settings.ts";
+import { customerDiscount } from "../lib/pricing.ts";
+import { confirmationMessage } from "../lib/messages.ts";
 import type { CartRef } from "../lib/cart.ts";
+import type { OrderAmounts } from "../lib/orders.ts";
 import type { Tx } from "./index.ts";
 import { isLocalDatabase } from "./local.ts";
 import * as t from "./schema.ts";
@@ -17,7 +21,7 @@ const options = { skip: !isLocalDatabase(url) && "sem base de dados local" };
 const { db } = options.skip ? { db: null! } : await import("./index.ts");
 const { changeStatus, createOrder, getOrder, listOrders, parseDraft, parseFilters, restoreOrder, savePayment, updateOrder } = await import("./orders.ts");
 const { addMovement, balanceOf, setUseCredits } = await import("./credits.ts");
-const { eraseCustomer } = await import("./customers.ts");
+const { eraseCustomer, mergeCustomers } = await import("./customers.ts");
 const { codeFrom, importLegacy } = await import("./legacy-import.ts");
 const { setUserActive } = await import("./team.ts");
 const { clearReminder, dayOrders, markPaid, markReminder, ordersLosingDelivery, readPlan, saveRoute, setDelivered } = await import("./agenda.ts");
@@ -249,6 +253,69 @@ test("pesquisa por número, nome sem acentos e telemóvel parcial", options, inT
   for (const q of [`#${id + 1}`, "%", "conceicao silva", "900000997"]) assert.equal(await found(q), false, q);
 }));
 
+const values = ({ amounts: a }: { amounts: OrderAmounts }) => [a.customerDiscountPercent, a.customerDiscountCents, a.packDiscountCents, a.manualDiscountCents, a.totalCents];
+
+test("desconto do cliente: à mão, desligado, e a percentagem gravada vale sobre a de hoje", options, inTransaction(async (tx) => {
+  const { user, ref, draft, id, read } = await fixture(tx);
+  const customer = eq(t.customers.phone, phone);
+  await tx.update(t.customers).set({ discountPercent: 10, companyName: "Clínica Exemplo" }).where(customer);
+  const make = async (patch: object) => {
+    const created = await createOrder(tx, parseDraft({ ...draft, ...patch }), randomUUID(), user.id);
+    assert.ok("id" in created);
+    return created.id;
+  };
+  const save = async (orderId: number, patch: object = {}) => {
+    const { version, lines } = (await getOrder(tx, orderId))!;
+    assert.deepEqual(await updateOrder(tx, orderId, version, parseDraft({ ...draft, items: lines.map((l) => ({ id: l.id, quantity: l.quantity })), ...patch })), { ok: true });
+    return (await getOrder(tx, orderId))!;
+  };
+  assert.deepEqual(values((await getOrder(tx, await make({ applyDiscount: false })))!), [0, 0, 200, 100, 7700]);
+  assert.deepEqual(values((await getOrder(tx, await make({})))!), [0, 0, 200, 100, 7700]); // página aberta antes de haver descontos
+  const mine = await make({ applyDiscount: true });
+  const saved = (await getOrder(tx, mine))!;
+  assert.deepEqual([values(saved), saved.lines[0].unitPriceCents, saved.lines[0].customerDiscountCents], [[10, 760, 180, 100, 6960], 760, 76]);
+
+  // A ficha muda: o pedido não, nem ao corrigir a morada, com a caixa ligada ou por dizer.
+  await tx.update(t.customers).set({ discountPercent: 50 }).where(customer);
+  assert.deepEqual((await save(mine, { address: "Rua Nova", applyDiscount: true })).amounts, saved.amounts);
+  assert.deepEqual((await save(mine, { address: "Rua Velha" })).amounts, saved.amounts);
+  // Um item novo entra com a percentagem do pedido.
+  const lines = (await getOrder(tx, mine))!.lines;
+  const more = await save(mine, { applyDiscount: true, items: [{ id: lines[0].id, quantity: 10 }, { id: null, ref, quantity: 1 }] });
+  assert.deepEqual([values(more), more.lines.map((l) => l.customerDiscountCents)], [[10, 836, 180, 100, 7644], more.lines.map(() => 76)]);
+  // Desligar, gravar, ligar e gravar passa à percentagem de hoje.
+  assert.deepEqual(values(await save(mine, { applyDiscount: false })), [0, 0, 200, 100, 8460]);
+  assert.deepEqual(values(await save(mine, { applyDiscount: true })), [50, 4180, 100, 100, 4380]);
+
+  // Um pedido sem desconto só o recebe se a caixa for ligada, também quando o número é de um registo junto.
+  assert.deepEqual(values(await save(id)), [0, 0, 200, 100, 7700]);
+  const [keep] = await tx.insert(t.customers).values({ phone: "+351900000998", discountPercent: 15 }).returning();
+  const [old] = await tx.select().from(t.customers).where(customer);
+  await mergeCustomers(tx, keep.id, old.id);
+  assert.equal((await read()).discountPercent, 15);
+  const applied = await save(id, { applyDiscount: true });
+  assert.deepEqual(values(applied), [15, 1140, 170, 100, 6590]); // 646 e 629 por unidade
+  const text = confirmationMessage({ ...applied, totalCents: applied.amounts.totalCents }, defaultSettings.messages, "https://buefit.com");
+  assert.match(text, /Total a pagar: 65,90/);
+}));
+
+test("aplicar e tirar o desconto num pedido com créditos: a diferença volta ao saldo", options, inTransaction(async (tx) => {
+  const { user, edit, id, read } = await fixture(tx);
+  const { customerId } = (await tx.select().from(t.orders).where(eq(t.orders.id, id)))[0];
+  await addMovement(tx, { customerId: customerId!, kind: "atribuicao", source: "troca", amountCents: 7700, paid: null, note: null, key: randomUUID(), userId: user.id });
+  await tx.update(t.customers).set({ discountPercent: 10 }).where(eq(t.customers.id, customerId!));
+  await tx.update(t.orders).set({ phoneVerified: false }).where(eq(t.orders.id, id));
+  await setUseCredits(tx, id, true, user.id);
+  await changeStatus(tx, id, "recebido", "aprovado", user.id);
+  const state = async () => { const o = await read(); return [o.amounts.totalCents, o.creditCents, o.dueCents, (await balanceOf(tx, customerId!)).totalCents]; };
+  const save = async (applyDiscount: boolean) => assert.ok((await updateOrder(tx, id, (await read()).version, parseDraft({ ...edit, useCredits: true, applyDiscount }), user.id)).ok);
+  assert.deepEqual(await state(), [7700, 7700, 0, 0]);
+  await save(true);
+  assert.deepEqual(await state(), [6960, 6960, 0, 740]);
+  await save(false);
+  assert.deepEqual(await state(), [7700, 6960, 740, 740]); // como sempre, subir o total de um pedido aprovado não desconta mais créditos
+}));
+
 /* Verificação do formato antigo: ver codeChecksum em src/lib/legacy-orders.ts. */
 const seal = (body: string) => `BF-${body}-${"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[[...body].reduce((s, c) => (s * 7 + c.charCodeAt(0)) % 36, 0)]}`;
 
@@ -274,6 +341,15 @@ test("importar um pedido antigo: preços antigos, ingredientes ligados e o que n
   const created = await createOrder(tx, parseDraft({ ...draft, discount: "", legacyCode: code, items: read.lines.map((l) => ({ id: null, legacy: l.index, quantity: l.quantity })) }), "importado", user.id);
   assert.ok("id" in created);
   assert.deepEqual((await getOrder(tx, created.id))!.lines.map((l) => l.unitPriceCents), read.lines.map((l) => l.item.unitPriceCents));
+
+  // Com o desconto do cliente, sobre os preços antigos.
+  await tx.update(t.customers).set({ discountPercent: 10 }).where(eq(t.customers.phone, phone));
+  const cheaper = await createOrder(tx, parseDraft({ ...draft, discount: "", applyDiscount: true, legacyCode: code, items: read.lines.map((l) => ({ id: null, legacy: l.index, quantity: l.quantity })) }), "importado-2", user.id);
+  assert.ok("id" in cheaper);
+  const mine = (await getOrder(tx, cheaper.id))!;
+  assert.deepEqual(mine.lines.map((l) => l.unitPriceCents), read.lines.map((l) => l.item.unitPriceCents));
+  assert.deepEqual(mine.lines.map((l) => l.customerDiscountCents), read.lines.map((l) => customerDiscount(l.item, 10)));
+  assert.ok(mine.lines.every((l) => l.customerDiscountCents > 0));
 
   const wrong = await importLegacy(tx, code.slice(0, -1) + (code.endsWith("0") ? "1" : "0"));
   assert.equal(wrong.lines.length, 4);

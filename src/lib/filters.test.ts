@@ -36,11 +36,12 @@ test("pedidos: ida e volta do endereço, com links antigos", () => {
 });
 
 test("clientes: ida e volta do endereço, com links antigos", () => {
-  for (const query of ["", "?ordem=valor&sentido=asc&filtro=inativos", "?filtro=creditos", "?filtro=inativos&creditos=sim&zona=2", "?q=ana&filtro=creditos&zona=2"])
+  for (const query of ["", "?ordem=valor&sentido=asc&filtro=inativos", "?filtro=creditos", "?filtro=inativos&creditos=sim&zona=2", "?q=ana&filtro=creditos&zona=2", "?desconto=sim", "?filtro=inativos&creditos=sim&desconto=sim&zona=2"])
     assert.equal(customersHref(parseCustomerFilters(params(query))), `/admin/clientes${query}`);
   const old = parseCustomerFilters(params("filtro=inativos&ordem=valor&sentido=asc"));
   assert.deepEqual([old.only, old.sort, old.ascending, old.credits], ["inativos", "valor", true, false]);
-  assert.deepEqual(customerFields(parseCustomerFilters(params("filtro=creditos&zona=-1")), []).map((f) => f.value), [null, "sim"]);
+  assert.deepEqual(customerFields(parseCustomerFilters(params("filtro=creditos&zona=-1")), []).map((f) => f.value), [null, "sim", null]);
+  assert.deepEqual(customerFields(parseCustomerFilters(params("desconto=sim")), []).map((f) => f.value), [null, null, "sim"]);
 });
 
 test("menus e catálogo: ida e volta do endereço, sem apagar o que não é deles", () => {

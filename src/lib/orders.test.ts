@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { kitchenTotals, productionLines, type KitchenOrder } from "./kitchen.ts";
-import { approvalDays, approvalWarning, dayWarning, orderAmounts, placesText, timeAgo } from "./orders.ts";
+import { approvalDays, approvalWarning, dayWarning, missedDiscount, orderAmounts, placesText, timeAgo } from "./orders.ts";
 import type { PriceGroup } from "./pricing.ts";
 
 const weekM: PriceGroup = { categoryId: 1, sizeId: 1, kind: "semanal", label: "Menu da semana M", tiers: [{ quantity: 1, priceCents: 760 }, { quantity: 10, priceCents: 7400 }] };
@@ -33,6 +33,19 @@ test("o desconto de pacotes gravado só se recalcula quando mudam itens ou quant
   assert.equal(amounts([line(5, 9, 700)]).packDiscountCents, 0);
   // Tabelas novas maiores do que o preço antigo dos itens: o desconto não passa do subtotal.
   assert.equal(amounts([line(5, 20, 10)]).totalCents, 0);
+});
+
+test("desconto do cliente, dos pacotes e manual somam-se, e nenhum passa do que sobra", () => {
+  const amounts = (percent: number, manualDiscountCents: number) =>
+    orderAmounts({ lines: [{ ...line(null, 10), customerDiscountCents: 760 - Math.round(7.6 * (100 - percent)) }], groups: [weekM], discountPercent: percent, feeCents: 400, manualDiscountCents });
+  const a = amounts(10, 500);
+  assert.deepEqual([a.subtotalCents, a.customerDiscountCents, a.packDiscountCents, a.manualDiscountCents, a.maxManualCents, a.totalCents], [7600, 760, 180, 500, 6660, 6560]);
+  assert.deepEqual([amounts(10, 99999).totalCents, amounts(100, 500).totalCents, amounts(100, 500).manualDiscountCents], [400, 400, 0]);
+});
+
+test("avisa do desconto só num pedido por aprovar, por confirmar e sem desconto", () => {
+  const order = { status: "criado" as const, phoneVerified: false, discountPercent: 10, amounts: { customerDiscountPercent: 0 } };
+  assert.deepEqual([order, { ...order, status: "recebido" as const }, { ...order, status: "aprovado" as const }, { ...order, phoneVerified: true }, { ...order, phoneVerified: null }, { ...order, amounts: { customerDiscountPercent: 10 } }, { ...order, discountPercent: 0 }].map(missedDiscount), [10, 10, 0, 0, 0, 0, 0]);
 });
 
 test("avisos do dia de entrega, sem contar o próprio pedido", () => {

@@ -3,7 +3,7 @@
 import type { AppliedPack } from "../db/schema.ts";
 import type { CartRef, ResolvedItem } from "./cart.ts";
 import type { DeliveryDay } from "./delivery.ts";
-import { orderTotals, type CategoryKind, type PriceGroup } from "./pricing.ts";
+import { customerGroups, orderTotals, type CategoryKind, type PriceGroup } from "./pricing.ts";
 
 /* ---------- Estados ---------- */
 
@@ -38,7 +38,7 @@ export const combinationKey = (components: Parameters<typeof componentKey>[0][])
 
 /* Dois itens com a mesma chave são o mesmo produto ao mesmo preço, e juntam-se numa linha. */
 const itemKey = (i: ResolvedItem) =>
-  [i.kind, i.categoryId, i.sizeId, i.menuItemId, i.productId, i.name, i.unitPriceCents, combinationKey(i.components)].join("/");
+  [i.kind, i.categoryId, i.sizeId, i.menuItemId, i.productId, i.name, i.unitPriceCents, i.customerDiscountCents, combinationKey(i.components)].join("/");
 
 /* `ref` e `legacy` dizem de onde vem um item novo: do catálogo, ou da posição no código de um pedido antigo. */
 export type OrderLine = ResolvedItem & { id: number | null; ref?: CartRef; legacy?: number; quantity: number };
@@ -62,35 +62,42 @@ export const itemTitle = (i: { kind: CategoryKind; name: string; description: st
 /* ---------- Valores ---------- */
 
 export type OrderAmounts = {
-  subtotalCents: number; packDiscountCents: number; manualDiscountCents: number; feeCents: number; totalCents: number; packs: AppliedPack[];
+  subtotalCents: number; customerDiscountPercent: number; customerDiscountCents: number; packDiscountCents: number; manualDiscountCents: number; feeCents: number; totalCents: number; packs: AppliedPack[];
 };
 
 /* A única conta do admin: serve a pré-visualização, a edição e a criação.
    `saved` é o pedido como está gravado: com os mesmos itens e quantidades, o desconto de pacotes não se
    recalcula, para corrigir uma morada nunca mudar o valor de um pedido antigo.
+   O desconto do cliente já vem em cada linha; `discountPercent` serve para os pacotes. Se mudou, quem chama não passa `saved`.
    O desconto manual vem tal como foi escrito; quem grava recusa-o se passar de maxManualCents. */
 export function orderAmounts(input: {
-  lines: { id: number | null; categoryId: number; sizeId: number | null; quantity: number; unitPriceCents: number }[];
-  groups: PriceGroup[];
+  lines: { id: number | null; categoryId: number; sizeId: number | null; quantity: number; unitPriceCents: number; customerDiscountCents?: number }[];
+  groups: PriceGroup[]; // a preços normais
+  discountPercent?: number;
   feeCents: number;
   manualDiscountCents: number;
   saved?: { lines: { id: number | null; quantity: number }[]; packDiscountCents: number; packs: AppliedPack[] } | null;
 }): OrderAmounts & { maxManualCents: number } {
-  const { lines, groups, feeCents, manualDiscountCents, saved } = input;
-  const totals = orderTotals(lines, groups);
-  const { subtotalCents } = totals;
+  const { lines, groups, feeCents, manualDiscountCents, saved, discountPercent = 0 } = input;
+  const totals = orderTotals(lines, customerGroups(groups, discountPercent));
+  const { subtotalCents, customerDiscountCents } = totals;
+  const mineCents = subtotalCents - customerDiscountCents;
   const untouched = saved && lines.length === saved.lines.length
     && lines.every((line) => line.id !== null && saved.lines.some((s) => s.id === line.id && s.quantity === line.quantity));
-  // Itens com preço antigo e tabelas novas: o desconto nunca pode passar do subtotal.
-  const packDiscountCents = untouched ? saved.packDiscountCents : Math.min(totals.discountCents, subtotalCents);
+  // Itens com preço antigo e tabelas novas: o desconto nunca pode passar do que o cliente paga pelos itens.
+  const packDiscountCents = untouched ? saved.packDiscountCents : Math.min(totals.packDiscountCents, mineCents);
   const packs = untouched ? saved.packs : totals.packs.map(({ label, packs, quantity, savingCents }) => ({ label, packs, quantity, savingCents }));
-  const maxManualCents = subtotalCents - packDiscountCents;
+  const maxManualCents = mineCents - packDiscountCents;
   const applied = Math.min(Math.max(0, manualDiscountCents), maxManualCents);
   return {
-    subtotalCents, packDiscountCents, packs, feeCents, maxManualCents, manualDiscountCents: applied,
+    subtotalCents, customerDiscountPercent: discountPercent, customerDiscountCents, packDiscountCents, packs, feeCents, maxManualCents, manualDiscountCents: applied,
     totalCents: maxManualCents - applied + feeCents,
   };
 }
+
+/* Um pedido por aprovar, feito sem identificação e sem desconto, de um número que hoje o tem: a percentagem, para avisar a equipa. 0 = nada a dizer. */
+export const missedDiscount = (o: { status: OrderStatus; phoneVerified: boolean | null; discountPercent: number; amounts: Pick<OrderAmounts, "customerDiscountPercent"> }) =>
+  o.phoneVerified === false && (o.status === "criado" || o.status === "recebido") && !o.amounts.customerDiscountPercent ? o.discountPercent : 0;
 
 /* ---------- Entrega ---------- */
 

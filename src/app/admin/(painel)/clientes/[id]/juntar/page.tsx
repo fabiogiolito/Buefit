@@ -27,7 +27,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   if (other && other.id !== customer.id) {
     const zoneRows = await db.select({ id: zones.id, name: zones.name }).from(zones).orderBy(asc(zones.id));
     const side = (c: CustomerView): Side => ({
-      id: c.id, name: c.name ?? "", phones: [c.phone, ...c.oldPhones].map(formatPhone), address: c.address, zone: zoneRows.find((z) => z.id === c.zoneId)?.name ?? "", notes: c.notes, orders: c.history.length, balanceCents: c.balanceCents, hasCode: !!c.accessCodeAt,
+      id: c.id, name: c.name ?? "", company: c.companyName ?? "", discountPercent: c.discountPercent, phones: [c.phone, ...c.oldPhones].map(formatPhone), address: c.address, zone: zoneRows.find((z) => z.id === c.zoneId)?.name ?? "", notes: c.notes, orders: c.history.length, balanceCents: c.balanceCents, hasCode: !!c.accessCodeAt,
     });
     return (
       <div className={css.page}>
@@ -43,16 +43,16 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     <div className={css.page}>
       <Text size="title" as="h1">Juntar {customer.name || "cliente sem nome"} com outro cliente</Text>
       <Form action={`${base}/juntar`} role="search" className={css.row}>
-        <Input name="q" type="search" icon="search" autoComplete="off" aria-label="Procurar o outro cliente" placeholder="Nome ou telemóvel" defaultValue={search} />
+        <Input name="q" type="search" icon="search" autoComplete="off" aria-label="Procurar o outro cliente" placeholder="Nome, empresa ou telemóvel" defaultValue={search} />
         <Button type="submit">Procurar</Button>
         <Button variant="ghost" href={base}>Cancelar</Button>
       </Form>
-      <div role="status">{search && (found.length ? <Text size="sm" tone="muted">Escolhe o outro registo.</Text> : <EmptyState icon="search" title={`Nenhum outro cliente corresponde a “${search}”`} description="Tenta outra parte do nome ou o telemóvel."
+      <div role="status">{search && (found.length ? <Text size="sm" tone="muted">Escolhe o outro registo.</Text> : <EmptyState icon="search" title={`Nenhum outro cliente corresponde a “${search}”`} description="Tenta outra parte do nome, a empresa ou o telemóvel."
         actions={<ClearFilters label="Limpar pesquisa" href={`${base}/juntar`} focus="main [type=search]" />} />)}</div>
       <ul className={css.results}>
         {found.map((c) => (
           <li key={c.id}>
-            <Button block href={`${base}/juntar?com=${c.id}`}>{c.name || "Sem nome"} · {formatPhone(c.phone)} · {ordersLabel(c.orders)}, {formatEuro(c.totalCents)}</Button>
+            <Button block href={`${base}/juntar?com=${c.id}`}>{c.name || "Sem nome"}{c.companyName && ` · ${c.companyName}`} · {formatPhone(c.phone)} · {ordersLabel(c.orders)}, {formatEuro(c.totalCents)}</Button>
           </li>
         ))}
       </ul>

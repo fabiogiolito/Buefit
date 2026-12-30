@@ -219,7 +219,7 @@ scenario("listas: o saldo só acompanha os pedidos por aprovar que querem usar c
   const done = await f.order(500, "aprovado");
   const listed = (await listOrders(tx, parseFilters({ de: day, ate: day }), day)).orders;
   assert.deepEqual([waiting, done].map((id) => listed.find((o) => o.id === id)!.balanceCents), [500, 0]);
-  const found = await listCustomers(tx, { search: "creditos", sort: "ultima", ascending: false, only: null, credits: true, zoneId: null, page: 1 }, day, 45);
+  const found = await listCustomers(tx, { search: "creditos", sort: "ultima", ascending: false, only: null, credits: true, discount: false, zoneId: null, page: 1 }, day, 45);
   assert.deepEqual([found.counts.all, found.customers.map((c) => [c.id, c.balanceCents])], [1, [[f.ana, 500]]]);
 });
 
@@ -308,7 +308,7 @@ scenario("estatísticas: cobrado + pagos antes + a cobrar = receita em todas as 
   const table = async (kind: keyof typeof exportKinds) => (await exportKinds[kind](tx, period)).slice(1).trimEnd().split("\r\n").map((line) => line.split(";"));
   const cents = (value: string) => Number(value.replace(",", ""));
   const [head, ...orders] = await table("pedidos");
-  assert.deepEqual(head.slice(-2), ['"Créditos de troca"', '"Créditos pagos antes"']);
+  assert.deepEqual(head.slice(-3), ['"Créditos de troca"', '"Créditos pagos antes"', '"Desconto do cliente"']);
   const column = (name: string) => orders.reduce((sum, row) => sum + cents(row[head.indexOf(`"${name}"`)]), 0);
   assert.deepEqual([column("Total"), column("Créditos de troca"), column("Créditos pagos antes")], [11000, -1500, 4000]);
   assert.equal(orders.filter((row) => row.includes('"Só créditos"')).length, 1);

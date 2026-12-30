@@ -2,11 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { Price } from "@/app/encomendar/price";
 import { Banner, Button, Card, Checkbox, EmptyState, Field, Input, Select, Text, Textarea, toast } from "uizg";
 import type { DraftErrors, KnownCustomer, OrderDraft, OrderView, ViewLine } from "@/db/orders";
 import { creditMessage, isConfirmed, settle } from "@/lib/credits";
 import { euroInput, formatEuro, orderNumber } from "@/lib/format";
-import { itemTitle, type OrderAmounts } from "@/lib/orders";
+import { itemTitle, missedDiscount, type OrderAmounts } from "@/lib/orders";
 import { formatPhone } from "@/lib/phone";
 import { create, preview, save, type LegacyRead } from "./actions";
 import { attempt } from "../attempt";
@@ -17,13 +18,14 @@ import styles from "./pedidos.module.css";
 import { useUnsavedGuard } from "./unsaved-guard";
 
 type Fields = Omit<OrderDraft, "items" | "zoneId"> & { zoneId: string };
-const noAmounts: OrderAmounts = { subtotalCents: 0, packDiscountCents: 0, manualDiscountCents: 0, feeCents: 0, totalCents: 0, packs: [] };
+const noAmounts: OrderAmounts = { subtotalCents: 0, customerDiscountPercent: 0, customerDiscountCents: 0, packDiscountCents: 0, manualDiscountCents: 0, feeCents: 0, totalCents: 0, packs: [] };
 
 const fieldsOf = (order: OrderView | null): Fields => ({
   legacyCode: "",
   deliveryDate: order?.deliveryDate ?? "", name: order?.name ?? "", phone: order ? formatPhone(order.phone) : "", zoneId: order ? String(order.zoneId) : "",
   address: order?.address ?? "", notes: order?.notes ?? "", internalNotes: order?.internalNotes ?? "",
   fee: order ? euroInput(order.amounts.feeCents) : "0,00", discount: order?.amounts.manualDiscountCents ? euroInput(order.amounts.manualDiscountCents) : "",
+  applyDiscount: !order || order.amounts.customerDiscountPercent > 0,
   useCredits: false,
 });
 /* Só o que o servidor pode receber: ids, referências e quantidades, nunca preços. */
@@ -43,6 +45,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
   const [fields, setFields] = useState(() => fieldsOf(order));
   const [lines, setLines] = useState<ViewLine[]>(order?.lines ?? []);
   const [amounts, setAmounts] = useState(order?.amounts ?? noAmounts);
+  const [percent, setPercent] = useState(order?.discountPercent ?? 0); // a que a caixa do desconto aplica
   const [errors, setErrors] = useState<DraftErrors>({});
   const [dayWarning, setDayWarning] = useState<string | null>(null);
   const [customer, setCustomer] = useState<KnownCustomer | null>(null);
@@ -59,6 +62,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
     setFields(fieldsOf(order));
     setLines(order?.lines ?? []);
     setAmounts(order?.amounts ?? noAmounts);
+    setPercent(order?.discountPercent ?? 0);
     setErrors({});
     setDayWarning(null);
     setCustomer(null);
@@ -83,6 +87,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
       if (!result || latest.current !== draft) return;
       setChecked(draft);
       setAmounts(result.amounts);
+      setPercent(result.discountPercent);
       setDayWarning(result.dayWarning);
       setCustomer(result.customer);
       if (!result.errors.items) setLines(result.lines); // já com os iguais somados
@@ -101,7 +106,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
     const zone = options.zones.find((z) => String(z.id) === zoneId);
     set({ zoneId, ...(zone && { fee: euroInput(zone.feeCents) }) });
   };
-  const text = (name: Exclude<keyof Fields, "useCredits">) => ({ value: fields[name], onChange: (e: { target: { value: string } }) => set({ [name]: e.target.value }) });
+  const text = (name: Exclude<keyof Fields, "useCredits" | "applyDiscount">) => ({ value: fields[name], onChange: (e: { target: { value: string } }) => set({ [name]: e.target.value }) });
 
   /* Importar outra vez substitui o que veio do código anterior e mantém o que se acrescentou à mão. */
   const importLegacy = (read: LegacyRead) => {
@@ -145,11 +150,17 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
   const money = settle({ totalCents, creditCents, receivedCents }, {
     active: fresh ? fresh.erased || (fresh.useCredits && isConfirmed(fresh.status)) : fields.useCredits, draw: !fresh, balanceCents,
   });
+  /* Só enquanto o número for o do pedido: outro foi a equipa que o escreveu. */
+  const missed = fresh && !fields.applyDiscount && fields.phone === formatPhone(fresh.phone) ? missedDiscount(fresh) : 0;
   const extraCents = receivedCents + money.creditCents - totalCents;
   const totalChanged = order && totalCents !== order.amounts.totalCents;
   const current = options.zones.find((z) => String(z.id) === fields.zoneId);
   return (
     <form ref={form} className={styles.form} noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      {missed > 0 && (
+        <Banner color="warning" title={`Este número tem ${missed}% de desconto`} description="O pedido foi feito sem confirmar o número. Confirma no WhatsApp que é mesmo o cliente antes de aplicar."
+          actionsPosition="bottom" actions={<Button onClick={() => { set({ applyDiscount: true }); requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[data-discount] input")?.focus()); }}>Aplicar desconto</Button>} />
+      )}
       {!order && <LegacyImport onImport={importLegacy} totalCents={amounts.totalCents} />}
       <Card title="Itens" trailing={<Button ref={addButton} icon="plus" data-invalid={!!errors.items} aria-describedby={errors.items ? "erro-itens" : undefined} onClick={() => setDrawer(true)}>Adicionar item</Button>}>
         {errors.items && <p id="erro-itens" className={styles.error}>{errors.items}</p>}
@@ -163,9 +174,9 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
               <li key={line.id ?? `novo-${i}`} className={styles.line}>
                 <div>
                   <Text weight="medium">{itemTitle(line)}{line.sizeName && ` · ${line.sizeName}`}</Text>
-                  <Text size="sm" tone="muted">{line.kind === "poke" ? line.description : line.categoryName} · {formatEuro(line.unitPriceCents)} cada</Text>
+                  <Text size="sm" tone="muted">{line.kind === "poke" ? line.description : line.categoryName} · <Price cents={line.unitPriceCents} mine={line.unitPriceCents - line.customerDiscountCents} /> cada</Text>
                 </div>
-                <Text numeric weight="medium" style={{ textAlign: "end" }}>{formatEuro(line.unitPriceCents * line.quantity)}</Text>
+                <Text numeric weight="medium" style={{ textAlign: "end" }}><Price cents={line.unitPriceCents * line.quantity} mine={(line.unitPriceCents - line.customerDiscountCents) * line.quantity} /></Text>
                 <div className={styles.lineControls}>
                   <Quantity value={line.quantity} onChange={change} label={title} />
                   <Button variant="ghost" icon="trash" aria-label={`Remover ${title}`} onClick={() => setLines(lines.filter((_, j) => j !== i))} />
@@ -180,7 +191,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
         <div className={styles.stack}>
           {order?.erased ? <Banner title="Cliente apagado" description="O nome, o telemóvel, a morada e as notas deste pedido foram apagados." /> : (
             <div className={styles.pair}>
-              <Field label="Telemóvel" hint={errors.phone} error={!!errors.phone}><Input type="tel" autoComplete="off" {...text("phone")} onChange={(e) => set({ phone: e.target.value, useCredits: false })} /></Field>
+              <Field label="Telemóvel" hint={errors.phone} error={!!errors.phone}><Input type="tel" autoComplete="off" {...text("phone")} onChange={(e) => set({ phone: e.target.value, useCredits: false, ...(!order && { applyDiscount: true }) })} /></Field>
               <Field label="Nome" hint={errors.name} error={!!errors.name}><Input autoComplete="off" maxLength={120} {...text("name")} /></Field>
             </div>
           )}
@@ -225,11 +236,15 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
 
       <Card title="Total">
         <div className={styles.stack}>
+          {percent > 0 && (
+            <div data-discount=""><Checkbox checked={!!fields.applyDiscount} onChange={(e) => set({ applyDiscount: e.target.checked })} label={`Aplicar o desconto do cliente (${percent}%)`} /></div>
+          )}
           <Field label="Desconto manual (€)" hint={errors.discount} error={!!errors.discount}>
             <Input inputMode="decimal" autoComplete="off" placeholder="0,00" {...text("discount")} />
           </Field>
           <dl className={styles.totals} aria-busy={draft !== checked}>
             <dt>Subtotal</dt><dd>{formatEuro(amounts.subtotalCents)}</dd>
+            {amounts.customerDiscountPercent > 0 && <><dt>Desconto do cliente ({amounts.customerDiscountPercent}%)</dt><dd>{formatEuro(-amounts.customerDiscountCents)}</dd></>}
             <dt>Desconto de pacotes{amounts.packs.length > 0 && <Text size="sm" tone="muted">{amounts.packs.map((p) => `${p.label}: ${p.packs.join(" + ")}`).join(" · ")}</Text>}</dt>
             <dd>{formatEuro(-amounts.packDiscountCents)}</dd>
             <dt>Desconto manual</dt><dd>{formatEuro(-amounts.manualDiscountCents)}</dd>
@@ -259,7 +274,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
         {order && dirty && <Button variant="ghost" size="lg" onClick={load}>Desfazer alterações</Button>}
         {order && dirty && <Text size="sm" tone="muted">Alterações por gravar</Text>}
       </div>
-      <ItemDrawer open={drawer} onClose={() => setDrawer(false)} options={options} onAdd={(line) => setLines((all) => [...all, { ...line, id: null }])} />
+      <ItemDrawer open={drawer} onClose={() => setDrawer(false)} options={options} onAdd={(line) => setLines((all) => [...all, { ...line, id: null, customerDiscountCents: 0 }])} />
     </form>
   );
 }

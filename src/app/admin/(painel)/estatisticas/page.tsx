@@ -65,7 +65,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           {tile("Marmitas", total.meals, before.meals, count)}
           {tile("Valor médio por encomenda", average(total), average(before), formatEuro)}
         </div>
-        <Text size="sm" tone="muted">Já fora da receita: {formatEuro(total.discountCents)} em descontos e {formatEuro(total.tradeCents)} em créditos de troca.</Text>
+        <Text size="sm" tone="muted">Já fora da receita: {formatEuro(total.discountCents)} em descontos{total.customerDiscountCents > 0 && `, dos quais ${formatEuro(total.customerDiscountCents)} de desconto do cliente,`} e {formatEuro(total.tradeCents)} em créditos de troca.</Text>
         <NeverReceived waiting={waiting} href={`/admin/pedidos?aviso=nunca-recebidos&de=${period.from}&ate=${period.to}`} />
       </section>
 

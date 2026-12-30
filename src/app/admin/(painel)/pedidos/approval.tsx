@@ -244,6 +244,10 @@ function Approval({ request, open }: { request: Request; open: boolean }) {
               </Field>
             )}
             <div role="status">{warnings.length > 0 && <Banner color="warning" title={warnings.join(" ")} description="Podes aprovar na mesma." />}</div>
+            {info.missedPercent > 0 && (
+              <Banner color="warning" title={`Este número tem ${info.missedPercent}% de desconto.`} description="O pedido foi feito sem confirmar o cliente."
+                actionsPosition="bottom" actions={<Button href={`/admin/pedidos/${id}`} onClick={dismiss}>Abrir o pedido</Button>} />
+            )}
             {credits!.creditCents > 0 && <Banner color={info.phoneVerified ? "primary" : "warning"} title={`Descontar ${formatEuro(credits!.creditCents)} de créditos`} description={creditDetails(info)} />}
           </>
         )}

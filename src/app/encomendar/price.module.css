@@ -1,0 +1,4 @@
+/* Os dois preços podem ficar em duas linhas; cada um nunca se parte. As cores são as do sítio onde estão, para manter o contraste. */
+.pair { position: relative; display: inline-flex; flex-wrap: wrap; justify-content: inherit; align-items: baseline; column-gap: 0.4em; font-variant-numeric: tabular-nums; }
+.pair s { font-weight: 400; font-size: 0.85em; white-space: nowrap; }
+.pair b { font-weight: 700; white-space: nowrap; }
