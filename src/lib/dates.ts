@@ -99,6 +99,12 @@ export const formatMoment = (instant: Date) => `${formatDate(lisbonNow(instant).
 /* '17:05' em Lisboa */
 export const formatTime = (instant: Date) => lisbonNow(instant).time;
 
+/* '14/01 às 10:20' em Lisboa */
+export function shortMoment(instant: Date): string {
+  const { date, time } = lisbonNow(instant);
+  return `${date.slice(8)}/${date.slice(5, 7)} às ${time}`;
+}
+
 /* 'hoje' · 'amanhã' · 'na quinta-feira, 14 de janeiro' · 'no sábado, 16 de janeiro' */
 export function whenText(date: string, today: string): string {
   if (date === today) return "hoje";

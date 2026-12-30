@@ -5,6 +5,7 @@ import { Card, CopyButton, Text } from "uizg";
 import type { OrderView } from "@/db/orders";
 import { formatDateTime } from "@/lib/dates";
 import { orderNumber } from "@/lib/format";
+import { isNotified } from "@/lib/notices";
 import { statusLabels } from "@/lib/orders";
 import { PaymentBadge, PhoneBadge, StatusBadge, WhatsAppButton } from "../badges";
 import type { OrderMessage } from "../message";
@@ -14,13 +15,14 @@ import styles from "../pedidos.module.css";
 import { StatusActions } from "../status-actions";
 import { CreditsCard } from "./credits-card";
 import { MessageCard } from "./message-card";
+import { NoticesCard } from "./notices-card";
 import { PaymentCard } from "./payment-card";
 
-type Props = { order: OrderView; options: FormOptions; methods: { id: number; name: string; active: boolean }[]; publicUrl: string; asked: boolean; message: OrderMessage | null };
+type Props = { order: OrderView; options: FormOptions; methods: { id: number; name: string; active: boolean }[]; publicUrl: string; asked: boolean; message: OrderMessage | null; live: boolean }; // live: os avisos saem mesmo, não são simulados
 
 /* `order` chega fresco a cada mudança. O formulário trabalha sobre `base`, o pedido como estava quando
    foi aberto ou gravado, e só passa para o novo se não tiver nada por gravar (ver OrderForm). */
-export function OrderDetail({ order, options, methods, publicUrl, asked, message }: Props) {
+export function OrderDetail({ order, options, methods, publicUrl, asked, message, live }: Props) {
   const [base, setBase] = useState(order);
   const [version, setVersion] = useState(order.version);
   /* Mudar o estado ou o pagamento aqui não é um conflito com o formulário aberto, se ninguém mexeu no meio. */
@@ -46,7 +48,8 @@ export function OrderDetail({ order, options, methods, publicUrl, asked, message
       </div>
       <div className={styles.columns}>
         <div className={styles.side}>
-          {message && <MessageCard message={message} />}
+          {message && <MessageCard message={message} notified={live && order.notices.list.some((n) => n.kind === "confirmado" && isNotified(n.state))} />}
+          <NoticesCard order={order} />
           <CreditsCard order={order} onVersion={onVersion} />
           <PaymentCard order={order} methods={methods} onVersion={onVersion} />
         </div>

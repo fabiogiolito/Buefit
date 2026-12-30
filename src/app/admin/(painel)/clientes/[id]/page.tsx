@@ -18,6 +18,7 @@ import { frequency, inactiveLabel, waitingLabel } from "../query";
 import { Credits } from "./credits";
 import { CustomerForm } from "./customer-form";
 import { EraseCustomer } from "./erase";
+import { CustomerNotices } from "./notices";
 import { loadCustomer } from "./load";
 import { ShopAccess } from "./shop-access";
 
@@ -85,6 +86,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           <Credits id={customer.id} tradeCents={customer.tradeBalanceCents} prepaidCents={customer.balanceCents - customer.tradeBalanceCents} movements={movements}
             methods={methods.map(({ id, name }) => ({ id, name }))} today={lisbonNow().date} />
           <ShopAccess id={customer.id} lastLoginAt={customer.lastLoginAt} accessCodeAt={customer.accessCodeAt} sessions={customer.sessions} />
+          <CustomerNotices id={customer.id} phone={customer.phone} {...customer.notices} />
           <CustomerForm sessions={customer.sessions} hasCode={!!customer.accessCodeAt} id={customer.id} version={customer.version} zones={zoneRows} oldPhones={customer.oldPhones.map(formatPhone)}
             saved={{ name: customer.name ?? "", phone: formatPhone(customer.phone), address: customer.address, zoneId: customer.zoneId ? String(customer.zoneId) : "", notes: customer.notes, companyName: customer.companyName ?? "", discountPercent: customer.discountPercent ? String(customer.discountPercent) : "" }} />
           <EraseCustomer id={customer.id} balanceCents={customer.balanceCents} name={customer.name || "este cliente"}

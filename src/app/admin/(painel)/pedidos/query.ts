@@ -38,6 +38,6 @@ export function orderFields(f: OrderFilters, zones: { id: number; name: string }
     { key: "pagamento", label: "Pagamento", icon: "wallet", value: f.payment, options: paymentStatuses.map((s) => ({ value: s, label: paymentLabels[s] })) },
     { key: "zona", label: "Zona", icon: "mapPin", value: f.zoneId ? String(f.zoneId) : null, options: zones.map((z) => ({ value: String(z.id), label: z.name })) },
     { key: "entrega", label: "Entrega", icon: "calendarDays", value: f.from || f.to ? `${f.from ?? ""}/${f.to ?? ""}` : null, text: datesText(f.from, f.to) },
-    { key: "aviso", label: "Aviso", icon: "triangleAlert", value: f.alert, options: [{ value: "nunca-recebidos", label: "Nunca recebidos" }, { value: "por-fechar", label: "Por fechar" }] },
+    { key: "aviso", label: "Aviso", icon: "triangleAlert", value: f.alert, options: [{ value: "nunca-recebidos", label: "Nunca recebidos" }, { value: "por-fechar", label: "Por fechar" }, { value: "avisos-falhados", label: "Avisos que falharam" }] },
   ];
 }

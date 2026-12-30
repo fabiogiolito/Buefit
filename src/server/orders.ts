@@ -4,6 +4,7 @@ import { and, asc, count, eq, gt, lt, sql } from "drizzle-orm";
 import { db, type Db, type Tx } from "@/db";
 import { customerBySession } from "@/db/customer-login";
 import { findOrCreateCustomer, lockCustomers } from "@/db/customers";
+import { isStopped } from "@/db/notices";
 import { freeReference } from "@/db/orders";
 import { customers, orderAttempts, orderItemComponents, orderItems, orders, orderStatusHistory } from "@/db/schema";
 import { isWeekly, MAX_LINES, openDays, parseEntry, resolveCart, shopData, type CartEntry, type ShopData, type ShopZone } from "@/lib/cart";
@@ -35,6 +36,7 @@ export type OrderInput = {
   useCredits: boolean; // só conta com sessão
   seenCustomerId: string | null; // o cliente que a página mostrava (publicId); null = sem sessão
   seenTotalCents: number;
+  notices: boolean; // a página mostrou a frase dos avisos por WhatsApp
 };
 
 export type OrderResult =
@@ -61,7 +63,7 @@ function parseOrder(input: unknown): OrderInput | null {
   const entries = raw.entries.map(parseEntry).filter((e) => e !== null);
   if (entries.length !== raw.entries.length) return null;
   const seenCustomerId = typeof raw.seenCustomerId === "string" ? raw.seenCustomerId : null;
-  return { key, entries, date, name, phone, address, zoneId: raw.zoneId as number, notes, unconfirmed: raw.unconfirmed === true, useCredits: raw.useCredits === true, seenCustomerId, seenTotalCents: raw.seenTotalCents as number };
+  return { key, entries, date, name, phone, address, zoneId: raw.zoneId as number, notes, unconfirmed: raw.unconfirmed === true, useCredits: raw.useCredits === true, seenCustomerId, seenTotalCents: raw.seenTotalCents as number, notices: raw.notices === true };
 }
 
 const findByKey = async (source: Db | Tx, key: string) =>
@@ -132,9 +134,12 @@ async function insertOrder(tx: Tx, order: OrderInput, sessionToken: string | nul
     }).where(eq(customers.id, customerId));
   }
 
+  /* Sem sessão nunca se diz que o número pediu para parar: vê-se só ao enviar. */
+  const noticesConsent = order.notices && (settings.notices.confirmed || settings.notices.onTheWay) && !(session && await isStopped(tx, phone));
+
   const [created] = await tx.insert(orders).values({
     reference: await freeReference(tx), token: randomBytes(16).toString("base64url"), idempotencyKey: order.key,
-    customerId, customerName: order.name, customerPhone: phone, phoneVerified: !!session,
+    customerId, customerName: order.name, customerPhone: phone, phoneVerified: !!session, noticesConsent,
     zoneId: zone.id, zoneName: zone.name, address: order.address, notes: order.notes || null, deliveryDate: order.date, useCredits: !!session && order.useCredits,
     subtotalCents: totals.subtotalCents, discountCents: totals.discountCents, customerDiscountPercent: shop.discountPercent, customerDiscountCents: totals.customerDiscountCents,
     deliveryFeeCents: zone.feeCents, totalCents: totals.totalCents + zone.feeCents,
@@ -161,7 +166,7 @@ export async function getPublicOrder(token: string) {
     zoneName: orders.zoneName, deliveryDate: orders.deliveryDate, packs: orders.packs,
     subtotalCents: orders.subtotalCents, discountCents: orders.discountCents, manualDiscountCents: orders.manualDiscountCents, customerDiscountCents: orders.customerDiscountCents,
     deliveryFeeCents: orders.deliveryFeeCents, totalCents: orders.totalCents,
-    useCredits: orders.useCredits, creditCents: orders.creditCents,
+    useCredits: orders.useCredits, creditCents: orders.creditCents, dispatchedAt: orders.dispatchedAt,
   }).from(orders).where(eq(orders.token, token));
   if (!row) return null;
   const { id: orderId, ...order } = row;

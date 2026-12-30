@@ -99,6 +99,13 @@
       "when": 1798627107817,
       "tag": "0013_desconto_por_cliente",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798629548701,
+      "tag": "0014_avisos_whatsapp",
+      "breakpoints": true
     }
   ]
 }

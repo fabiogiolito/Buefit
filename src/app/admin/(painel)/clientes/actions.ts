@@ -7,6 +7,7 @@ import { addMovement, type NewMovement } from "@/db/credits";
 import { readSettings } from "@/db/catalog";
 import { endSessions, setCustomerCode } from "@/db/customer-login";
 import { createCustomer, eraseCustomer, findOrCreateCustomer, mergeCustomers, updateCustomer, type CustomerEdit } from "@/db/customers";
+import { setStopped } from "@/db/notices";
 import { paymentMethods, zones } from "@/db/schema";
 import { creditSources, type CreditSource } from "@/lib/credits";
 import { isDate, lisbonNow } from "@/lib/dates";
@@ -170,6 +171,16 @@ export async function endCustomerSessions(id: number): Promise<Result> {
   await requireUser();
   return attempt(async () => {
     await endSessions(db, readId(id));
+    refresh();
+    return undefined;
+  });
+}
+
+/* Para ou retoma os avisos dos pedidos em todos os números do cliente. */
+export async function changeNotices(id: number, on: boolean): Promise<Result> {
+  await requireUser();
+  return attempt(async () => {
+    if (!(await db.transaction((tx) => setStopped(tx, readId(id), on !== true)))) throw new ActionError(GONE);
     refresh();
     return undefined;
   });

@@ -4,6 +4,7 @@ import { asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { OrderStatus } from "../lib/orders.ts";
 import { digitsOf, plain, plainSql } from "./search.ts";
 import type { Db, Tx } from "./index.ts";
+import { customerNotices } from "./notices.ts";
 import { neverReceived, num, revenueOrders, rows } from "./revenue.ts";
 import * as t from "./schema.ts";
 
@@ -140,6 +141,7 @@ export async function getCustomer(db: Source, id: number, today: string, inactiv
   return {
     mergedInto: null, ...stats, version: row.updatedAt.toISOString(), lastLoginAt: row.lastLoginAt, accessCodeAt: row.accessCodeAt, sessions: login.sessions,
     zoneId: row.lastZoneId, address: row.lastAddress ?? "", notes: row.notes ?? "", oldPhones: oldPhones.map((p) => p.phone),
+    notices: await customerNotices(db, [row.phone, ...oldPhones.map((p) => p.phone)]),
     dishes, ingredients, history: orders.map((order) => ({ ...order, items: byOrder.get(order.id) ?? [] })),
   };
 }
@@ -205,25 +207,28 @@ export type EraseResult = { ok: true } | { ok: false; reason: "missing" } | { ok
 /* Apaga o cliente, os registos que lhe foram juntos e os dados pessoais em todos os pedidos dele. Ficam o número, o dia,
    a zona, os itens, os valores, o método e os estados, por isso as estatísticas não mudam. Os movimentos de créditos
    ficam sem cliente e sem motivo, e o saldo perde-se. O link público muda, e o antigo
-   deixa de funcionar. As sessões na loja saem com o registo, por `on delete cascade`, e apagam-se os códigos pedidos para os números dele. As outras tabelas não têm dados de clientes: o histórico guarda só quem da equipa mudou o estado, e
+   deixa de funcionar. As sessões na loja saem com o registo, por `on delete cascade`, e apagam-se os códigos pedidos para os números dele, incluindo os que usou em pedidos, e as respostas aos avisos. As outras tabelas não têm dados de clientes: o histórico guarda só quem da equipa mudou o estado, e
    `order_attempts` guarda IP sem ligação ao pedido e apaga-se ao fim de um dia. */
 export async function eraseCustomer(tx: Tx, id: number): Promise<EraseResult> {
   await lockCustomers(tx, "exclusivo");
   const [customer] = await tx.select().from(t.customers).where(eq(t.customers.id, id)).for("update");
   if (!customer || customer.mergedIntoId) return { ok: false, reason: "missing" };
-  const orders = await tx.select({ id: t.orders.id, status: t.orders.status }).from(t.orders).where(eq(t.orders.customerId, id)).orderBy(asc(t.orders.id)).for("update");
+  const orders = await tx.select({ id: t.orders.id, status: t.orders.status, phone: t.orders.customerPhone }).from(t.orders).where(eq(t.orders.customerId, id)).orderBy(asc(t.orders.id)).for("update");
   const open = orders.filter((o) => undelivered(o.status)).map((o) => o.id);
   if (open.length) return { ok: false, reason: "undelivered", orderIds: open };
 
+  const mine = or(eq(t.customers.id, id), eq(t.customers.mergedIntoId, id));
+  const known = await tx.select({ phone: t.customers.phone }).from(t.customers).where(mine);
+  const phones = [...new Set([...known, ...orders].flatMap((r) => r.phone ?? []))];
   for (const order of orders) {
     await tx.update(t.orders).set({
-      customerId: null, customerName: null, customerPhone: null, phoneVerified: null, address: "", notes: null, internalNotes: null,
+      customerId: null, customerName: null, customerPhone: null, phoneVerified: null, noticesConsent: false, address: "", notes: null, internalNotes: null,
       token: randomBytes(16).toString("base64url"), idempotencyKey: null, // repetir o envio antigo devolvia o link novo
     }).where(eq(t.orders.id, order.id));
   }
   await tx.update(t.creditMovements).set({ customerId: null, note: null }).where(eq(t.creditMovements.customerId, id));
-  const mine = or(eq(t.customers.id, id), eq(t.customers.mergedIntoId, id));
-  await tx.delete(t.loginCodes).where(inArray(t.loginCodes.phone, tx.select({ phone: t.customers.phone }).from(t.customers).where(mine)));
+  await tx.delete(t.loginCodes).where(inArray(t.loginCodes.phone, phones));
+  await tx.delete(t.whatsappContacts).where(inArray(t.whatsappContacts.address, phones));
   await tx.delete(t.customers).where(mine);
   return { ok: true };
 }

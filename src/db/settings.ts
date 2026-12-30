@@ -37,6 +37,11 @@ export const defaultSettings = {
     dailyCodes: 200, // máximo por 24 horas, em toda a loja
     countries: ["351"], // indicativos para onde se envia
   },
+  /* Avisos automáticos por WhatsApp. Os textos são os aprovados pela Meta, em src/lib/notices.ts. */
+  notices: {
+    confirmed: false, // "pedido confirmado", ao aprovar
+    onTheWay: false, // "pedido a caminho", no dia da entrega
+  },
   homepage: {
     heroTitle: "Comida a sério, pronta para a tua semana.",
     heroLead: "Marmitas e poke bowls por encomenda, entregues em tua casa.",

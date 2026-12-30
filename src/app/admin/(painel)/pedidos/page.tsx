@@ -12,6 +12,7 @@ import { describeFilters, hasFilters } from "@/lib/filters";
 import { formatEuro, orderNumber } from "@/lib/format";
 import { itemTitle, timeAgo } from "@/lib/orders";
 import { requireUser } from "@/server/auth";
+import { sendOverdueNotices } from "@/server/notices";
 import { asksCode } from "@/server/whatsapp";
 import { ClearFilters } from "../components/filter-bar";
 import { PaymentBadge, PhoneBadge, StatusBadge, WhatsAppButton } from "./badges";
@@ -31,6 +32,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireUser();
+  await sendOverdueNotices();
   const filters = parseFilters(await searchParams);
   const now = new Date();
   const today = lisbonNow(now).date;
@@ -58,6 +60,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       </div>
       {alerts.neverReceived > 0 && notice("nunca-recebidos", plural(alerts.neverReceived, "pedido criado que nunca foi recebido", "pedidos criados que nunca foram recebidos"))}
       {alerts.leftOpen > 0 && notice("por-fechar", plural(alerts.leftOpen, "pedido com entrega passada por fechar", "pedidos com entrega passada por fechar"))}
+      {alerts.failedNotices > 0 && notice("avisos-falhados", plural(alerts.failedNotices, "pedido com avisos que falharam", "pedidos com avisos que falharam"))}
       <OrderFilters filters={filters} zones={allZones} />
       <Text size="sm" tone="muted" role="status">
         {(total > 0 || filters.page === 1) && `${plural(total, "pedido", "pedidos")}${filters.search && ` para “${filters.search}”, em todas as datas e arquivados`}`}

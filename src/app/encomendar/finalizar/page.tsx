@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { db } from "@/db";
 import { anyCredits } from "@/db/credits";
+import { isStopped } from "@/db/notices";
 import { shopData } from "@/lib/cart";
 import { getActiveMenu, getCatalog } from "@/server/catalog";
 import { currentCustomer } from "@/server/customer";
@@ -15,6 +16,8 @@ export const metadata: Metadata = { title: "Finalizar encomenda · Bué FIT!", r
 
 async function Loaded() {
   const [catalog, menu, settings, zones, days, credits, me] = await Promise.all([getCatalog(), getActiveMenu(), getSettings(), getZones(), getDeliveryDays(), anyCredits(db), currentCustomer()]); // os dois últimos sem cache
+  const { confirmed, onTheWay } = settings.notices;
+  const stopped = (confirmed || onTheWay) && !!me && await isStopped(db, me.phone); // sem sessão não se diz
   return (
     <Checkout
       shop={shopData(catalog, menu, settings.poke, me?.discountPercent)}
@@ -24,6 +27,7 @@ async function Loaded() {
       credits={credits}
       me={me}
       confirm={asksCode(settings.login)}
+      notices={!confirmed && !onTheWay ? null : stopped ? "parados" : "ligados"}
       note={settings.shop.confirmNote}
     />
   );

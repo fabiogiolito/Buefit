@@ -61,7 +61,7 @@ async function Order({ params, searchParams }: PageProps<"/pedido/[token]">) {
       {isNew && order.status === "criado" ? <SendOrder number={number} token={token} message={orderMessage(order, messages.order, token)} whatsapp={contacts.whatsapp} /> : <h1>Pedido {number}</h1>}
       <section className={styles.box}>
         <dl className={styles.facts}>
-          <dt>Estado</dt><dd><Badge variant="flat" color="primary">{STATUS[order.status]}</Badge></dd>
+          <dt>Estado</dt><dd><Badge variant="flat" color="primary">{order.dispatchedAt && order.status !== "entregue" ? "A caminho" : STATUS[order.status]}</Badge></dd>
           {order.firstName && <><dt>Nome</dt><dd>{order.firstName}</dd></>}
           <dt>Entrega</dt><dd>{formatDate(order.deliveryDate)}{!isConfirmed(order.status) && <Text size="sm" tone="muted">O dia ainda vai ser confirmado por nós.</Text>}</dd>
           <dt>Zona</dt><dd>{order.zoneName}</dd>

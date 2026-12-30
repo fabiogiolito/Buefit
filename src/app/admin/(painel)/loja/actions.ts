@@ -98,6 +98,7 @@ export type ShopForm = {
   poke?: { baseCents: number | null; includedIngredients: number | null; extraIngredientCents: number | null };
   whatsapp?: string;
   messages?: Record<string, string>;
+  notices?: Settings["notices"];
   login?: { mode: Settings["login"]["mode"]; dailyCodes: number | null; countries: string }; // indicativos separados por vírgulas
 };
 
@@ -134,6 +135,13 @@ export async function saveShopSettings(input: ShopForm, versions: Record<string,
         messages[key] = text;
       }
       changes.messages = messages;
+    }
+    if (input?.notices) {
+      const notices = { confirmed: input.notices.confirmed === true, onTheWay: input.notices.onTheWay === true };
+      // Com o número a mudar nesta gravação, o erro dele já aparece no campo.
+      if ((notices.confirmed || notices.onTheWay) && input.whatsapp === undefined && !normalizePhone(current("contacts").whatsapp))
+        fields.notices = "Para ligar um aviso, escreve primeiro um número de WhatsApp válido, em cima.";
+      changes.notices = notices;
     }
     if (input?.login) {
       const countries = [...new Set(String(input.login.countries).slice(0, 500).split(/[\s,;]+/).map((c) => c.replace(/^(\+|00)/, "")).filter(Boolean))];

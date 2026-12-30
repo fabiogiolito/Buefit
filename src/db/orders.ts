@@ -17,6 +17,7 @@ import { parseReference, randomReference } from "./codes.ts";
 import { balanceOf, settleOrder, waitingBalance } from "./credits.ts";
 import { customerByPhone, findOrCreateCustomer, lockCustomers } from "./customers.ts";
 import type { Db, Tx } from "./index.ts";
+import { failedNotice, orderNotices, queueNotice } from "./notices.ts";
 import { neverReceived } from "./revenue.ts";
 import * as t from "./schema.ts";
 import { digitsOf, plain, plainSql } from "./search.ts";
@@ -253,6 +254,8 @@ export async function createOrder(tx: Tx, draft: OrderDraft, token: string, user
 /* `credits` só vem quando houve créditos devolvidos. */
 export type UpdateResult = { ok: true; credits?: CreditChange } | { ok: false; reason: "missing" | "conflict" } | { ok: false; reason: "invalid"; errors: DraftErrors };
 
+const dayColumns = { routePosition: null, reminderSentAt: null, reminderUserId: null, dispatchedAt: null };
+
 export async function updateOrder(tx: Tx, id: number, version: string, draft: OrderDraft, userId: number | null = null): Promise<UpdateResult> {
   await lockCustomers(tx, "partilhado"); // antes da linha do pedido, pela ordem de quem apaga ou junta clientes
   const [row] = await tx.select().from(t.orders).where(eq(t.orders.id, id)).for("update");
@@ -271,11 +274,11 @@ export async function updateOrder(tx: Tx, id: number, version: string, draft: Or
     ...(erased ? {} : {
       customerId, customerName: name, customerPhone: phone,
       address: draft.address, notes: draft.notes || null, internalNotes: draft.internalNotes || null,
-      ...(phone !== row.customerPhone && { phoneVerified: null }), // o número novo foi escrito pela equipa
+      ...(phone !== row.customerPhone && { phoneVerified: null, noticesConsent: false }), // o número novo foi escrito pela equipa
     }),
     zoneId: zone.id, zoneName: zone.id === row.zoneId ? row.zoneName : zone.name,
     deliveryDate: draft.deliveryDate,
-    ...(draft.deliveryDate !== row.deliveryDate && { routePosition: null, reminderSentAt: null, reminderUserId: null }), // são de cada dia
+    ...(draft.deliveryDate !== row.deliveryDate && { ...dayColumns }), // são de cada dia
     ...amountColumns(amounts), ...columns,
   }).where(eq(t.orders.id, id));
 
@@ -288,10 +291,11 @@ export async function updateOrder(tx: Tx, id: number, version: string, draft: Or
   return { ok: true, ...(credits.beforeCents !== credits.afterCents && { credits }) };
 }
 
-/* `previousVersion` deixa o formulário aberto acompanhar a mudança sem dar por conflito,
+/* `notice`: há um aviso automático ao cliente por sair.
+   `previousVersion` deixa o formulário aberto acompanhar a mudança sem dar por conflito,
    mas só se tinha exatamente essa versão. */
 export type StatusResult =
-  | { ok: true; from: OrderStatus; to: OrderStatus; paymentStatus: PaymentStatus; credits: CreditChange; day?: DayChange; previousVersion: string; version: string }
+  | { ok: true; from: OrderStatus; to: OrderStatus; paymentStatus: PaymentStatus; credits: CreditChange; notice: boolean; day?: DayChange; previousVersion: string; version: string }
   | { ok: false; current: OrderStatus | null; dayChanged?: true };
 export type DayChange = { from: string; to: string };
 
@@ -307,10 +311,12 @@ export async function changeStatus(db: Source, id: number, from: OrderStatus, to
     const { columns, credits } = await settleOrder(tx, before, { status: to, useCredits: before.useCredits, totalCents: before.totalCents }, !isConfirmed(from) && isConfirmed(to), userId);
     const [after] = await tx.update(t.orders).set({
       status: to, ...columns,
-      ...(day && day.to !== day.from && { deliveryDate: day.to, routePosition: null, reminderSentAt: null, reminderUserId: null }), // são de cada dia
+      ...(day && day.to !== day.from && { deliveryDate: day.to, ...dayColumns }), // são de cada dia
     }).where(and(eq(t.orders.id, id), eq(t.orders.status, from))).returning();
     await tx.insert(t.orderStatusHistory).values({ orderId: id, fromStatus: from, toStatus: to, userId });
-    return { ok: true, from, to, paymentStatus: after.paymentStatus, credits, ...(day && { day }), previousVersion: versionOf(before), version: versionOf(after) };
+    // Repor um arquivado não é aprovar, e um pedido já entregue não precisa de confirmação.
+    const notice = !isConfirmed(from) && from !== "arquivado" && isConfirmed(to) && to !== "entregue" && await queueNotice(tx, after, "confirmado");
+    return { ok: true, from, to, paymentStatus: after.paymentStatus, credits, notice, ...(day && { day }), previousVersion: versionOf(before), version: versionOf(after) };
   });
 }
 
@@ -367,7 +373,7 @@ export async function getOrder(db: Source, id: number) {
     discountPercent: row.customerDiscountPercent || ((row.customerPhone && (await customerByPhone(db, row.customerPhone))?.discountPercent) || 0), // como em resolveDraft()
     totalCents: row.totalCents, useCredits: row.useCredits, creditCents: row.creditCents, tradeCreditCents: row.tradeCreditCents, receivedCents: row.receivedCents, dueCents: dueCents(row),
     balanceCents: row.customerId === null ? 0 : (await balanceOf(db, row.customerId)).totalCents,
-    history,
+    history, notices: await orderNotices(db, row),
   };
 }
 export type OrderView = NonNullable<Awaited<ReturnType<typeof getOrder>>>;
@@ -381,7 +387,7 @@ export type OrderFilters = {
   zoneId: number | null;
   from: string | null;
   to: string | null;
-  alert: "nunca-recebidos" | "por-fechar" | null;
+  alert: "nunca-recebidos" | "por-fechar" | "avisos-falhados" | null;
   page: number;
 };
 
@@ -397,7 +403,7 @@ export function parseFilters(params: Record<string, string | string[] | undefine
     payment: one("pagamento", paymentStatuses),
     zoneId: toId(Number(get("zona"))),
     from: day("de"), to: day("ate"),
-    alert: one("aviso", ["nunca-recebidos", "por-fechar"]),
+    alert: one("aviso", ["nunca-recebidos", "por-fechar", "avisos-falhados"]),
     page: Math.min(toId(Number(get("pagina"))) ?? 1, 1e6),
   };
 }
@@ -435,7 +441,7 @@ export async function listOrders(db: Source, filters: OrderFilters, today: strin
     where.push(searchCondition(search)); // em todos os pedidos, arquivados incluídos
     newestFirst = true;
   } else if (alert) {
-    where.push(alert === "por-fechar" ? leftOpen(today) : neverReceived);
+    where.push({ "por-fechar": leftOpen(today), "nunca-recebidos": neverReceived, "avisos-falhados": failedNotice(today) }[alert]);
   } else if (view === "arquivados") {
     where.push(eq(orders.status, "arquivado"));
     newestFirst = true;
@@ -472,7 +478,7 @@ export async function orderAlerts(db: Source, today: string) {
     neverReceived: sql<number>`(count(*) filter (where ${neverReceived}))::int`,
     leftOpen: sql<number>`(count(*) filter (where ${leftOpen(today)}))::int`,
   }).from(orders);
-  return row;
+  return { ...row, failedNotices: await db.$count(orders, failedNotice(today)) };
 }
 
 /* Tudo o que há para produzir num dia. `part` diz se um componente de poke é o tipo, a base ou um ingrediente. */

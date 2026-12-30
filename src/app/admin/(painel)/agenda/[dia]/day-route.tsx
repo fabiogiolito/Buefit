@@ -2,19 +2,21 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { startTransition, useEffect, useOptimistic, useRef, useState } from "react";
-import { Banner, Button, Card, Collapsible, EmptyState, Segmented, Text, useSortable } from "uizg";
+import { startTransition, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
+import { Banner, Button, Card, Collapsible, confirm, EmptyState, Segmented, Text, useSortable } from "uizg";
 import { formatDate } from "@/lib/dates";
 import { moneyDetail, paidByCredits } from "@/lib/credits";
 import { formatEuro, orderNumber } from "@/lib/format";
 import type { OrderStatus, PaymentStatus } from "@/lib/orders";
+import { isWaiting, SOON_TEXT, type NoticeState } from "@/lib/notices";
 import { formatPhone } from "@/lib/phone";
 import { routeGroups, type RouteGroup } from "@/lib/route";
 import { WhatsAppButton } from "../../pedidos/badges";
-import { run } from "../../components/save";
-import { saveOrder } from "../actions";
+import { run, toastError } from "../../components/save";
+import { useNoticeRefresh } from "../../components/notice-refresh";
+import { changeDispatched, saveOrder } from "../actions";
 import styles from "../agenda.module.css";
-import { DeliveryCard, wantsCredits } from "./delivery-card";
+import { DeliveryCard, done as announce, recall, wantsCredits } from "./delivery-card";
 
 export type Delivery = {
   id: number; reference: string; status: OrderStatus; name: string; phone: string | null; phoneVerified: boolean | null; zoneId: number; zoneName: string; routePosition: number | null;
@@ -22,11 +24,15 @@ export type Delivery = {
   totalCents: number; useCredits: boolean; creditCents: number; receivedCents: number; balanceCents: number; dueCents: number; paymentStatus: PaymentStatus; hasMethod: boolean; methodName: string | null; paidOn: string | null;
   mapUrl: string | null;
   reminderUrl: string | null; // null: já não faz sentido lembrar
+  dispatched: string | null; // 'A caminho desde as 11:20'
+  canDispatch: boolean;
+  notice: { state: NoticeState; error: string | null } | null; // o do "a caminho" deste dia
+  willNotify: boolean; // marcar agora avisa o cliente
   reminder: string | null; // 'Lembrete enviado às 17:32 por Ana'
 };
 export type Method = { id: number; name: string };
 type Zone = { id: number; name: string };
-type Props = { date: string; past: boolean; view: "preparar" | "estafeta"; deliveries: Delivery[]; created: Delivery[]; zones: Zone[]; methods: Method[] };
+type Props = { notices: "ligados" | "simulados" | "desligados"; date: string; past: boolean; view: "preparar" | "estafeta"; deliveries: Delivery[]; created: Delivery[]; zones: Zone[]; methods: Method[] };
 
 /* O que falta cobrar e o dinheiro já cobrado. Os créditos não entram em nenhum dos dois. */
 const due = (list: Delivery[]) => formatEuro(list.reduce((sum, d) => sum + d.dueCents, 0));
@@ -39,7 +45,7 @@ const swap = <T,>(list: T[], i: number, by: number) => {
   return next;
 };
 
-export function DayRoute({ date, past, view, deliveries, created, zones, methods }: Props) {
+export function DayRoute({ notices, date, past, view, deliveries, created, zones, methods }: Props) {
   const router = useRouter();
   /* A ordem nova vê-se logo e vale até o servidor responder; se falhar, volta sozinha à que está gravada. */
   const [moved, setMoved] = useOptimistic<number[] | null>(null);
@@ -89,9 +95,33 @@ export function DayRoute({ date, past, view, deliveries, created, zones, methods
   }, [deliveries]);
   const onChanged = () => { cardMoved.current = true; };
 
+  /* Marca toda a rota que falta. O servidor volta a ignorar o que entretanto mudou. */
+  const waiting = route.filter((d) => d.canDispatch);
+  const [leaving, startLeaving] = useTransition();
+  useNoticeRefresh(route.some((d) => d.dispatched && d.notice && isWaiting(d.notice.state)));
+  const deliveriesText = (n: number) => (n === 1 ? "1 entrega" : `${n} entregas`);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const leave = async () => {
+    if (leaving) return;
+    const told = waiting.filter((d) => d.willNotify).length;
+    const rest = waiting.length - told;
+    const people = (n: number) => (n === 1 ? "1 cliente recebe" : `${n} clientes recebem`);
+    const description = notices === "desligados" ? "O aviso automático está desligado em Loja, por isso ninguém é avisado."
+      : notices === "simulados" ? "O WhatsApp não está ligado: os avisos ficam simulados e nada é enviado."
+      : !told ? "Nenhum cliente recebe o aviso." : `${people(told)} o aviso${rest ? `, ${rest} não` : ""}.`;
+    if (!(await confirm({ title: `Marcar ${deliveriesText(waiting.length)} a caminho?`, description, confirmLabel: "Marcar a caminho", cancelLabel: "Cancelar" }))) return;
+    startLeaving(async () => {
+      const result = await run(() => changeDispatched(waiting.map((d) => d.id), date, true));
+      if (!result.ok) return void toastError(result.error);
+      const { ids, notices: queued } = result.data;
+      toolbar.current?.focus({ preventScroll: true }); // o botão desaparece
+      announce(deliveriesText(ids.length), "a caminho", recall(ids, date), queued ? queued === 1 && ids.length === 1 ? SOON_TEXT : `${queued === 1 ? "1 cliente é avisado" : `${queued} clientes são avisados`} dentro de 30 segundos.` : undefined);
+    });
+  };
+
   const delivered = route.filter((d) => d.status === "entregue");
   const reminded = route.filter((d) => d.reminder).length;
-  const card = (d: Delivery) => <DeliveryCard key={d.id} delivery={d} methods={methods} large={view === "estafeta"} place={route.indexOf(d) + 1} onChanged={onChanged} />;
+  const card = (d: Delivery) => <DeliveryCard key={d.id} date={date} delivery={d} methods={methods} large={view === "estafeta"} place={route.indexOf(d) + 1} onChanged={onChanged} />;
 
   const todo = route.filter((d) => d.status !== "entregue");
   const toCollect = delivered.filter((d) => d.paymentStatus !== "pago");
@@ -106,9 +136,10 @@ export function DayRoute({ date, past, view, deliveries, created, zones, methods
           <div><dt>Cobrado</dt><dd>{collected(route)}</dd></div>
           <div><dt>Lembretes enviados</dt><dd>{reminded} de {route.length}</dd></div>
         </dl>
-        <div className={styles.toolbar}>
+        <div ref={toolbar} tabIndex={-1} role="group" aria-label="Rota" className={styles.toolbar}>
           <Segmented aria-label="Vista" value={view} onChange={(v) => v !== view && router.replace(`/admin/agenda/${date}${v === "estafeta" ? "?vista=estafeta" : ""}`, { scroll: false })}
             items={[{ value: "preparar", label: "Preparar" }, { value: "estafeta", label: "Estafeta" }]} />
+          {waiting.length > 0 && <Button icon="truck" aria-disabled={leaving} onClick={leave}>{leaving ? "A gravar…" : "Rota a caminho"}</Button>}
           <Button icon="printer" onClick={() => window.print()}>Imprimir</Button>
         </div>
         {failed && <Banner color="danger" title="A ordem não ficou gravada" description="Verifica a ligação e tenta outra vez." actions={<Button onClick={() => reorder(failed, "")}>Tentar de novo</Button>} />}

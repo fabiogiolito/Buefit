@@ -36,6 +36,7 @@ type Props = {
   credits: boolean; // há clientes com saldo; não diz quais
   me: Me | null;
   confirm: boolean; // a loja pede para confirmar o número antes de encomendar
+  notices: "ligados" | "parados" | null; // avisos do pedido por WhatsApp; parados: foi este cliente que pediu
 };
 
 function focusField(form: HTMLFormElement | null, name: FieldName) {
@@ -55,7 +56,7 @@ function CheckoutForm(props: Props) {
   /* Quando o servidor recusa, devolve os dados atuais: usam-se em vez dos da página, que podem estar em cache.
      Valem até a página receber dados novos. */
   const [fresh, setFresh] = useState<{ over: DeliveryDay[]; data: Partial<Props> } | null>(null);
-  const { shop, zones, days, whatsapp, note, credits, me, confirm } = { ...props, ...(fresh?.over === props.days ? fresh.data : null) };
+  const { shop, zones, days, whatsapp, note, credits, me, confirm, notices } = { ...props, ...(fresh?.over === props.days ? fresh.data : null) };
   const current = useCart(shop, zones, days);
   const contact = customer.use();
   const { date, notes } = checkoutDraft.use();
@@ -156,7 +157,7 @@ function CheckoutForm(props: Props) {
     startTransition(async () => {
       let result: Awaited<ReturnType<typeof submitOrder>>;
       try {
-        result = await submitOrder({ key: attemptKey(JSON.stringify(content)), ...content });
+        result = await submitOrder({ key: attemptKey(JSON.stringify(content)), ...content, notices: notices === "ligados" }); // os avisos ficam fora da chave: mudarem não faz outro pedido
       } catch {
         result = { ok: false, reason: "erro" };
       }
@@ -306,6 +307,8 @@ function CheckoutForm(props: Props) {
             : <>{refusal.oldTotalCents !== totalCents && <>O total passou de {formatEuro(refusal.oldTotalCents)} para <b>{formatEuro(totalCents)}</b>. </>}Revê o resumo e confirma outra vez.</>} />}
           {joined && !refusal && <Banner color="success" title={`Tens ${shop.discountPercent}% de desconto.`} description={normalCents !== totalCents && <>O total passou de {formatEuro(normalCents)} para <b>{formatEuro(totalCents)}</b>.</>} />}
           <Totals {...current.totals} feeCents={current.zone?.feeCents ?? null} />
+          {notices && <Text size="sm">{notices === "ligados" ? "Ao confirmar, aceitas receber da Bué FIT! os avisos deste pedido por WhatsApp. Podes parar quando quiseres."
+            : "Não recebes avisos por WhatsApp. Para voltar a receber, fala connosco."}</Text>}
           <Button type="submit" variant="fill" color="primary" size="lg" block disabled={pending}>{pending ? "A registar…" : "Confirmar pedido"}</Button>
           <Text size="sm" tone="muted">{note}</Text>
         </div>
