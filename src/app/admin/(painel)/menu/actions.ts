@@ -4,27 +4,31 @@ import { and, asc, eq, gte, lte, ne, notInArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import * as t from "@/db/schema";
 import type { DietInfo } from "@/lib/catalog";
-import { isDate, lisbonNow } from "@/lib/dates";
-import { menuLabel, parseWeekKey, proposeWeek, weekChoices, weekKey, type Period } from "@/lib/menu";
+import { fromLisbonInput, isDate, lisbonNow } from "@/lib/dates";
+import { menuLabel, parseWeekKey, proposeWeek, weekChoices, weekKey, type MenuDates } from "@/lib/menu";
 import { ActionError, attempt, conflict, dietColumns, lockDiets, PRICE_ERROR, readId, readKeys, readList, type Result } from "@/server/admin";
 import { requireUser } from "@/server/auth";
 import { publish } from "@/server/cache";
 
-function readPeriod(value: Period): Period {
-  const { startsOn, endsOn } = value ?? {};
+function readDates(value: MenuDates) {
+  const { startsOn, endsOn, ordersFrom: input, ordersFromEdited } = value ?? {};
   for (const [field, date] of Object.entries({ startsOn, endsOn }))
     if (typeof date !== "string" || !isDate(date) || !date.startsWith("20")) throw new ActionError("Escolhe uma data.", { [field]: "Escolhe uma data." });
   if (endsOn < startsOn) throw new ActionError("O fim não pode ser antes do início.", { endsOn: "O fim não pode ser antes do início." });
-  return { startsOn, endsOn };
+  const ordersFrom = typeof input === "string" ? fromLisbonInput(input) : null;
+  if (!ordersFrom) throw new ActionError("Escolhe a data e a hora.", { ordersFrom: "Escolhe a data e a hora." });
+  const late = "As encomendas não podem abrir depois do último dia de entrega.";
+  if (lisbonNow(ordersFrom).date > endsOn) throw new ActionError(late, { ordersFrom: late });
+  return { startsOn, endsOn, ordersFrom, ordersFromEdited: ordersFromEdited === true };
 }
 
 /* Cria um rascunho, em branco ou cópia. Se a semana já tiver menu, não faz nada: quem chama abre o que existe. */
-export async function createMenu(week: string, copyFrom: number | null, dates: Period): Promise<Result> {
+export async function createMenu(week: string, copyFrom: number | null, dates: MenuDates): Promise<Result> {
   await requireUser();
   return attempt(async () => {
     const value = typeof week === "string" ? parseWeekKey(week) : null;
     if (!value) throw new ActionError("Semana inválida.");
-    const period = readPeriod(dates);
+    const period = readDates(dates);
     const [existing] = await db.select().from(t.weeklyMenus).where(and(eq(t.weeklyMenus.year, value.year), eq(t.weeklyMenus.week, value.week)));
     if (existing) return undefined;
     const today = lisbonNow().date;
@@ -46,12 +50,12 @@ export type MenuItemInput = { id: number | null; categoryId: number; name: strin
 
 /* Grava as datas e a lista inteira e, se pedido, publica. Os pratos tirados ficam inativos, porque podem estar em pedidos.
    Os erros dos pratos vêm com a chave `<índice>.<campo>`. */
-export async function saveMenu(menuId: number, version: string, dates: Period, input: MenuItemInput[], knownDiets: string[], publishNow: boolean): Promise<Result> {
+export async function saveMenu(menuId: number, version: string, dates: MenuDates, input: MenuItemInput[], knownDiets: string[], publishNow: boolean): Promise<Result> {
   await requireUser();
   return attempt(async () => {
     const id = readId(menuId);
     const known = readKeys(knownDiets);
-    const period = readPeriod(dates);
+    const period = readDates(dates);
     const fields: Record<string, string> = {};
     const items = (readList(input, 200) as MenuItemInput[]).map((item, i) => {
       const name = typeof item?.name === "string" ? item.name.trim().replace(/\s+/g, " ") : "";

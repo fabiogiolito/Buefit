@@ -1,4 +1,4 @@
-import { addDays, formatDate, lisbonNow, weekday } from "./dates.ts";
+import { addDays, formatDate, lisbonInstant, lisbonNow, weekday } from "./dates.ts";
 import type { OrderStatus } from "./orders.ts";
 
 export type DeliveryRules = {
@@ -79,6 +79,28 @@ export const awaitsDelivery = (status: OrderStatus) => status !== "arquivado" &&
 export function daysLosingDelivery(before: DeliveryPlan, after: DeliveryPlan, orders: { deliveryDate: string; status: OrderStatus }[], today: string): string[] {
   const dates = new Set(orders.filter((o) => o.deliveryDate >= today && awaitsDelivery(o.status)).map((o) => o.deliveryDate));
   return [...dates].filter((date) => !dayPlan(date, before.rules, before.exceptions).closed && dayPlan(date, after.rules, after.exceptions).closed).sort();
+}
+
+const delivers = (date: string, { rules, exceptions }: DeliveryPlan) => dayPlan(date, rules, exceptions).capacity > 0;
+
+/* Os dias de um intervalo em que há mesmo entregas. */
+export function deliveryDates(from: string, to: string, plan: DeliveryPlan): string[] {
+  const dates: string[] = [];
+  for (let date = from; date <= to; date = addDays(date, 1)) if (delivers(date, plan)) dates.push(date);
+  return dates;
+}
+
+/* O instante em que se deixa de aceitar encomendas para um dia. */
+export function cutoffInstant(rules: DeliveryRules, date: string): Date {
+  const cutoff = cutoffFor(rules, date);
+  return lisbonInstant(cutoff.date, cutoff.time);
+}
+
+/* Quando fecha o prazo do último dia de entrega antes de `date`: é quando abre, por omissão, um menu que começa em `date`.
+   Sem entregas nos 60 dias anteriores, conta a véspera. */
+export function previousCutoff(plan: DeliveryPlan, date: string): Date {
+  const eve = addDays(date, -1);
+  return cutoffInstant(plan.rules, deliveryDates(addDays(date, -60), eve, plan).at(-1) ?? eve);
 }
 
 export type ExceptionRun = { from: string; to: string; closed: boolean; capacity: number | null; note: string | null };

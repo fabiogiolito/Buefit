@@ -57,6 +57,13 @@
       "when": 1798592279328,
       "tag": "0007_lista_de_compras",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798592960004,
+      "tag": "0008_abertura_de_encomendas",
+      "breakpoints": true
     }
   ]
 }

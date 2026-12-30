@@ -2,8 +2,8 @@ import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { connection } from "next/server";
 import { db } from "@/db";
-import { readActiveMenu, readCatalog } from "@/db/catalog";
-import { lisbonNow } from "@/lib/dates";
+import { readActiveMenu, readCatalog, readMenuItems, readPublishedMenus } from "@/db/catalog";
+import { activeMenu } from "@/lib/menu";
 import { tags } from "./cache";
 
 export { readActiveMenu, readCatalog };
@@ -18,16 +18,25 @@ export async function getCatalog() {
   return readCatalog(db);
 }
 
-/* A data lê-se em cada visita e faz parte da chave da cache: à meia-noite de Lisboa a chave é outra e o menu
-   troca sozinho. Por isso o resultado nunca fica na página pré-gerada: chamar sempre dentro de <Suspense>. */
+/* Em cache ficam as datas dos menus e os pratos de cada um, nunca qual deles está no site: isso decide-se em cada
+   visita, com a hora real, e o menu troca sozinho no minuto certo. Por isso o resultado nunca fica na página
+   pré-gerada: chamar sempre dentro de <Suspense>. */
 export async function getActiveMenu() {
   await connection();
-  return menuOn(lisbonNow().date);
+  const menu = activeMenu(await publishedMenus(), new Date());
+  return menu && { ...menu, items: await menuItems(menu.id) };
 }
 
-async function menuOn(today: string) {
+async function publishedMenus() {
   "use cache";
   cacheTag(tags.menu);
   cacheLife("hours");
-  return readActiveMenu(db, today);
+  return readPublishedMenus(db);
+}
+
+async function menuItems(menuId: number) {
+  "use cache";
+  cacheTag(tags.menu);
+  cacheLife("hours");
+  return readMenuItems(db, menuId);
 }

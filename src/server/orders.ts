@@ -5,7 +5,7 @@ import { db, type Db, type Tx } from "@/db";
 import { findOrCreateCustomer } from "@/db/customers";
 import { customers, orderAttempts, orderItemComponents, orderItems, orders, orderStatusHistory } from "@/db/schema";
 import { isWeekly, MAX_LINES, openDays, parseEntry, resolveCart, shopData, type CartEntry, type ShopData, type ShopZone } from "@/lib/cart";
-import { isDate, lisbonNow } from "@/lib/dates";
+import { isDate } from "@/lib/dates";
 import type { DeliveryDay } from "@/lib/delivery";
 import { normalizePhone } from "@/lib/phone";
 import { readActiveMenu, readCatalog } from "./catalog";
@@ -92,7 +92,7 @@ async function insertOrder(tx: Tx, order: OrderInput): Promise<OrderResult> {
   const [recent] = await tx.select({ total: count() }).from(orders).where(and(eq(orders.customerPhone, order.phone), gt(orders.createdAt, lastHour)));
   if (recent.total >= LIMITS.phone) return { ok: false, reason: "limite" };
 
-  const shop = shopData(await readCatalog(tx), await readActiveMenu(tx, lisbonNow().date), (await readSettings(tx)).poke);
+  const shop = shopData(await readCatalog(tx), await readActiveMenu(tx, new Date()), (await readSettings(tx)).poke);
   const zones = (await readZones(tx)).map(({ id, name, feeCents }) => ({ id, name, feeCents }));
   const zone = zones.find((z) => z.id === order.zoneId);
   const { lines, missing, totals } = resolveCart(order.entries, shop);
