@@ -191,7 +191,7 @@ function DishRow({ dish, number, meals, diets, errors, suggestions, repeated, ch
         <div className={css.row} style={{ alignItems: "start" }}>
           {/* O Autocomplete deita fora o texto livre ao perder o foco: lê-se cada letra aqui, e o prato é sempre o que está escrito. */}
           <div className={css.grow} style={{ flexBasis: 220 }}
-            onInputCapture={(e) => change({ name: (e.target as HTMLInputElement).value })}
+            onInput={(e) => change({ name: (e.target as HTMLInputElement).value })}
             onFocusCapture={() => { start.current = { name: dish.name, diets: dish.diets }; }}
             onBlurCapture={() => {
               const before = start.current;
