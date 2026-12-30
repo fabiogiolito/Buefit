@@ -59,6 +59,10 @@ await db.transaction(async (tx) => {
   for (const [i, { legacy, ...category }] of categories.entries())
     await once(tx, `categoria:${legacy}`, () => tx.insert(t.categories).values({ ...category, name: precos.GROUP_LABELS[legacy], position: i }));
 
+  /* Dietas criadas no admin: os ingredientes importados depois ficam por rever para elas. */
+  const known = new Set(ingredientes.DIETAS.map(([key]) => key));
+  const unreviewed = (await tx.select().from(t.diets)).map((d) => d.key).filter((key) => !known.has(key));
+
   /* Os ids leem-se da base de dados; o que a equipa entretanto apagou fica de fora. */
   const bySlug = new Map((await tx.select().from(t.categories)).map((c) => [c.slug, c.id]));
   const categoryId = (legacy: string) => bySlug.get(categories.find((c) => c.legacy === legacy)!.slug);
@@ -82,10 +86,13 @@ await db.transaction(async (tx) => {
       await once(tx, `grupo:${code}:${group}`, () => tx.insert(t.ingredientGroups).values({ categoryId: category.id, name: group, position: j }).onConflictDoNothing());
     const groupIds = new Map((await tx.select().from(t.ingredientGroups).where(eq(t.ingredientGroups.categoryId, category.id))).map((g) => [g.name, g.id]));
     for (const [j, [legacyCode, itemName, extra, icon, group, violates]] of list.entries())
-      await once(tx, `ingrediente:${legacyCode}`, () => tx.insert(t.ingredients).values({
-        categoryId: category.id, groupId: groupIds.get(group), legacyCode, name: clean(itemName), extraCents: cents(extra), icon,
-        violates: violates.split(/[\s,]+/).filter(Boolean), position: j,
-      }));
+      await once(tx, `ingrediente:${legacyCode}`, async () => {
+        const inserted = await tx.insert(t.ingredients).values({
+          categoryId: category.id, groupId: groupIds.get(group), legacyCode, name: clean(itemName), extraCents: cents(extra), icon,
+          violates: violates.split(/[\s,]+/).filter(Boolean), unreviewed, position: j,
+        }).onConflictDoNothing().returning();
+        if (!inserted.length) console.warn(`${legacyCode} ${itemName}: o código já foi usado no admin, não foi importado.`);
+      });
   }
 
   /* Pokes, sobremesas e menus antigos não têm informação de dietas: `violates` fica null (por classificar). */

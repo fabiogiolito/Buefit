@@ -39,10 +39,11 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 | `src/proxy.ts` | Dá o 404 a um token de pedido que não existe, antes de a página começar a ser enviada |
 | `src/app/pedido.html/` | Pedidos do site antigo. Não usa a base de dados e os textos ficam no código, de propósito |
 | `src/app/admin/(painel)/<secção>/` | Uma pasta por secção, com os seus componentes e `actions.ts`. A navegação está em `admin-shell.tsx` |
+| `src/app/admin/(painel)/components/` | Partilhado pelas páginas de conteúdo: `save.tsx` (rascunho, barra de gravar, gaveta), `item-list.tsx`, `diet-picker.tsx`, `price-input.tsx` |
 | `src/app/dev/tema` | Componentes com o tema, só em desenvolvimento |
 | `src/lib/` | Lógica pura, usada no browser, no servidor e nos testes: preços, datas, entregas, formatos, telemóvel |
 | `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`), `catalog.ts` (`readCatalog()`, `readActiveMenu()`, `readSettings()`, sem cache), `orders.ts` (os pedidos no admin e a cozinha), `team.ts`, `legacy-import.ts` (pedidos antigos por link ou código BF-). Recebem `db`/`tx` e não verificam a sessão: isso é de quem chama |
-| `src/server/` | Só servidor: `auth`, `cache`, `catalog`, `settings`, `delivery`, `orders` (os pedidos da loja: `createOrder()`, `getPublicOrder()`) |
+| `src/server/` | Só servidor: `auth`, `admin` (resultados e leitura de campos das actions de conteúdo), `cache`, `catalog`, `settings`, `delivery`, `orders` (os pedidos da loja: `createOrder()`, `getPublicOrder()`) |
 | `scripts/` | Migrar, importar, criar utilizador, dados de exemplo. `test-hooks.ts` deixa os testes importar `@/` e `src/server` |
 | `javascript/`, `styles/` | Site antigo, só referência. Apagar o que se substituir, menos `javascript/funcoes.js`, que os testes de preços e de pedidos antigos usam até ao lançamento |
 
@@ -52,8 +53,9 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 
 - Dinheiro em cêntimos inteiros (`…Cents`). Datas de calendário são texto `AAAA-MM-DD`; instantes são `Date`.
 - Mudar o esquema: editar `schema.ts`, `npm run db:generate -- --name o_que_muda`, `npm run db:migrate`. Nunca editar uma migração já entregue. O esquema cobre a proposta toda, por isso confirmar primeiro que é mesmo preciso.
-- Itens usados arquivam-se (`active = false`). O Postgres recusa apagar o que já está num pedido, por isso editar um menu ou uma lista é atualizar as linhas, não apagar e voltar a inserir.
+- Itens usados arquivam-se: `active = false` esconde, `archivedAt` arquiva (e implica `active = false`). O Postgres recusa apagar o que já está num pedido, por isso editar um menu ou uma lista é atualizar as linhas, não apagar e voltar a inserir.
 - `violates` são as dietas que o item não respeita: `[]` respeita todas, `null` está por classificar. Pokes, sobremesas e menus importados estão a `null`: a loja tem de o dizer e nunca os mostrar como seguros.
+- `unreviewed` são as dietas criadas depois de o item ser classificado e ainda por rever. Fora do admin, passar sempre os itens por `safeDiets()` (`readCatalog()` e `readActiveMenu()` já o fazem), que as junta a `violates`.
 - Preço de um item = patamar de quantidade 1 da categoria (e do tamanho, nas marmitas) + `extraCents`. Sem esse patamar ativo, o grupo não está à venda.
 - `orders.id` é o número do pedido (`orderNumber(42)` dá `#0042`). O link público usa sempre `orders.token` (`randomBytes(16).toString("base64url")`), nunca o id, e não mostra notas internas.
 - `orders.discountCents` é o desconto todo; `manualDiscountCents` é a parte dada à mão, já incluída nele. `packs` só explica o resto.
@@ -69,6 +71,8 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 - Loja: `getCatalog()`, `getActiveMenu()` (o publicado mais recente), `getSettings()`, `getZones()`, `getPaymentMethods()`, `getGallery()`. Têm `"use cache"`, uma tag e só trazem o que está ativo.
 - Admin: ler diretamente com `db`, sem cache, depois de `requireUser()`.
 - Quem grava chama `publish(área)` de `src/server/cache.ts` no fim da server action, com `catalogo`, `menu`, `loja` ou `site`. O site muda no pedido seguinte. `saveSettings()` já o faz.
+- Nos formulários do admin, gravar definições com `saveSettingsIfUnchanged()`: recusa se outra pessoa gravou entretanto. Menus e tabelas de preços têm a mesma proteção.
+- As fotos e os vídeos vão do browser para o Vercel Blob, com autorização de `src/app/admin/ficheiros/route.ts`. Sem `BLOB_READ_WRITE_TOKEN` só se podem indicar endereços.
 - Uma leitura nova com cache leva `"use cache"`, `cacheTag(tags.x)` e `cacheLife("hours")`. Nada de dados de clientes em cache.
 - Com Cache Components, `cookies()`, leituras sem cache e `params` têm de estar dentro de `<Suspense>` (no admin, `(painel)/loading.tsx` já trata disso). `new Date()` numa página só depois de uma leitura dinâmica.
 

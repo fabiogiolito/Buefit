@@ -20,6 +20,7 @@
     "user:create": "node --env-file-if-exists=.env.local scripts/create-user.ts"
   },
   "dependencies": {
+    "@vercel/blob": "^3.0.1",
     "drizzle-orm": "^0.45.4",
     "next": "^16.5.3",
     "pg": "^8.23.1",

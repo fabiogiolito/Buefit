@@ -1,0 +1,79 @@
+.page { display: grid; gap: var(--space-6); max-width: 960px; align-content: start; }
+.page > *, .stack > *, .tight > *, .row > * { min-width: 0; }
+.stack { display: grid; gap: var(--space-4); align-content: start; }
+.tight { display: grid; gap: var(--space-2); align-content: start; }
+.row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.header { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; }
+.grow { flex: 1 1 200px; min-width: 0; }
+.fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.error { color: var(--color-danger); font-size: var(--font-size-sm); }
+.wrap { overflow-wrap: anywhere; }
+
+/* Barra de alterações por gravar: ocupa lugar no fim da página, por isso nunca tapa o último campo. */
+.saveBar {
+  position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+  padding: var(--space-3) var(--space-4); background: var(--color-raised); border-radius: var(--radius); box-shadow: var(--shadow-lg);
+}
+.saveBar > :first-child { flex: 1 1 7em; }
+
+/* Linha de uma lista */
+.item {
+  display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2);
+  background: var(--color-raised); border: 1px solid var(--color-border); border-radius: var(--radius);
+}
+.itemText { flex: 1; min-width: 0; display: grid; gap: 2px; justify-items: start; }
+.itemName {
+  font: inherit; font-weight: var(--font-weight-medium); color: inherit; text-align: start; overflow-wrap: anywhere;
+  background: none; border: 0; padding: 0; min-height: 24px;
+}
+button.itemName { cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-border-strong); text-underline-offset: 3px; }
+button.itemName:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 4px; }
+.off .itemName { color: var(--color-text-muted); }
+.thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; background: var(--color-surface); flex: none; }
+.grid ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+
+/* Dietas */
+.diets { border: 1px solid var(--color-border); border-radius: var(--radius); padding: var(--space-3); margin: 0; min-width: 0; display: grid; gap: var(--space-3); }
+.diets legend { font-weight: var(--font-weight-medium); padding-inline: var(--space-1); }
+.dietOptions { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: var(--space-2) var(--space-3); }
+
+/* Tabelas que passam a cartões no telemóvel */
+.table { width: 100%; border-collapse: collapse; }
+.table th { text-align: start; font-size: var(--font-size-sm); color: var(--color-text-muted); font-weight: var(--font-weight-medium); padding: var(--space-1) var(--space-2); }
+.table td { padding: var(--space-1) var(--space-2); vertical-align: middle; border-top: 1px solid var(--color-border); }
+.table .note { border-top: 0; color: var(--color-warning); font-size: var(--font-size-sm); padding-bottom: var(--space-2); }
+.number { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.short { width: 9rem; }
+@media (max-width: 767px) {
+  .table, .table tbody { display: grid; gap: var(--space-3); }
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table tr { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2) var(--space-3); align-items: end; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius); }
+  .table td { border: 0; padding: 0; min-width: 0; }
+  .table td[data-label]::before { content: attr(data-label); display: block; font-size: var(--font-size-sm); color: var(--color-text-muted); }
+  .table .full { grid-column: 1 / -1; }
+  .table tr.noteRow { display: block; border: 0; padding: 0; margin-top: calc(var(--space-2) * -1); }
+  .table tr.noteRow:empty { display: none; }
+  .short { width: auto; }
+}
+
+/* Escolhas visuais */
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: var(--space-2); border: 0; padding: 0; margin: 0; }
+.swatch { position: relative; display: grid; gap: var(--space-1); justify-items: center; padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius); font-size: var(--font-size-xs); text-align: center; cursor: pointer; }
+.swatch input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.swatch:has(:checked) { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); font-weight: var(--font-weight-bold); }
+.swatch:has(:focus-visible) { box-shadow: var(--focus-ring); }
+.sample { display: block; width: 44px; height: 32px; border-radius: 6px; border: 1px solid rgb(0 0 0 / 0.15); }
+.dot { flex: none; width: 28px; height: 28px; border-radius: 6px; border: 1px solid rgb(0 0 0 / 0.15); padding: 0; }
+button.dot { cursor: pointer; }
+.color { width: 56px; height: var(--control-height); padding: 2px; border: 1px solid var(--color-border-strong); border-radius: var(--radius); background: var(--color-raised); }
+
+/* Pré-visualizações */
+.preview { padding: var(--space-3) var(--space-4); border-radius: var(--radius); background: var(--color-surface); white-space: pre-wrap; overflow-wrap: anywhere; }
+.media { display: block; width: 100%; max-width: 280px; max-height: 220px; object-fit: contain; border-radius: var(--radius); background: var(--color-surface); }
+.dishes { margin: 0; padding-inline-start: var(--space-6); display: grid; gap: var(--space-3); }
+.share { max-width: 420px; overflow: hidden; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-raised); }
+.share img { display: block; width: 100%; aspect-ratio: 1200 / 630; object-fit: cover; background: var(--color-surface); }
+.share div { padding: var(--space-3); display: grid; gap: var(--space-1); }
+
+/* Painel lateral em ecrã inteiro no telemóvel */
+@media (max-width: 639px) { .drawer.drawer { width: 100vw; max-width: 100vw; } }

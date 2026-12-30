@@ -89,6 +89,26 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     assert.deepEqual(after.packs, before.packs);
   });
 
+  test("mudar preços, nomes e arquivar no admin não muda um pedido já feito", async () => {
+    const result = await send({ date: days[10], phone: "912000002" });
+    assert.ok(result.ok);
+    const before = await getOrder(db, result.id);
+    const undo = new Error("desfazer");
+    await assert.rejects(db.transaction(async (tx) => {
+      await tx.update(t.priceTiers).set({ priceCents: 1 });
+      const archive = { name: "Outro nome", extraCents: 999, active: false };
+      for (const table of [t.ingredients, t.pokeOptions, t.products]) await tx.update(table).set({ ...archive, archivedAt: new Date() });
+      await tx.update(t.weeklyMenuItems).set(archive);
+      await tx.update(t.mealSizes).set({ active: false, archivedAt: new Date() });
+      await tx.update(t.zones).set({ feeCents: 1, active: false, archivedAt: new Date() });
+      assert.equal((await readCatalog(tx)).sizes.length, 0);
+      const orders = await tx.select().from(t.orders).where(eq(t.orders.id, result.id));
+      assert.equal(orders[0].totalCents, order.seenTotalCents);
+      assert.deepEqual(await getOrder(tx, result.id), before);
+      throw undo;
+    }), undo);
+  });
+
   test("recusa totais falsos, itens desaparecidos e dados inválidos sem gravar nada", async () => {
     const count = await total();
     const fake = await send({ seenTotalCents: 1 });

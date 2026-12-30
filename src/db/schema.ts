@@ -17,6 +17,11 @@ const legacyCode = () => text();
 /* Chaves de `diets` que o item NÃO respeita. `[]` = respeita todas. `null` = por classificar:
    a loja nunca pode apresentar um item por classificar como seguro para uma restrição. */
 const violates = () => text().array();
+/* Dietas criadas depois de o item ter sido classificado e que ainda ninguém reviu. Só interessa quando
+   `violates` não é null. Um item nunca é seguro para uma dieta que esteja aqui (ver safeDiets em src/lib/catalog.ts). */
+const unreviewed = () => text().array().notNull().default(sql`'{}'::text[]`);
+/* Ativo: active. Escondido: !active. Arquivado: !active e com data; só aparece no filtro "Arquivados" do admin. */
+const archivedAt = () => at();
 
 /* ---------- Equipa ---------- */
 
@@ -53,6 +58,7 @@ export const diets = pgTable("diets", {
   type: text({ enum: ["alergeneo", "dieta"] }).notNull(),
   position: position(),
   active: active(),
+  archivedAt: archivedAt(),
 });
 
 export const mealSizes = pgTable("meal_sizes", {
@@ -61,6 +67,7 @@ export const mealSizes = pgTable("meal_sizes", {
   weightGrams: integer(),
   position: position(),
   active: active(),
+  archivedAt: archivedAt(),
 });
 
 /* Grupos da loja, que são também os grupos de preços/pacotes.
@@ -76,6 +83,7 @@ export const categories = pgTable("categories", {
   weekly: boolean().notNull().default(false),
   position: position(),
   active: active(),
+  archivedAt: archivedAt(),
 }, (t) => [uniqueIndex("categories_single_kind").on(t.kind).where(sql`${t.kind} <> 'simples'`)]);
 
 /* Preço por quantidade. quantity = 1 é o preço unitário e tem de existir para o grupo se vender;
@@ -119,8 +127,10 @@ export const ingredients = pgTable("ingredients", {
   icon: text(), // textura da ilustração, ex. 'f-rice'
   color: text(), // '#RRGGBB'
   violates: violates(),
+  unreviewed: unreviewed(),
   position: position(),
   active: active(),
+  archivedAt: archivedAt(),
 });
 
 export const pokeOptionKind = pgEnum("poke_option_kind", ["tipo", "base", "ingrediente"]);
@@ -132,8 +142,10 @@ export const pokeOptions = pgTable("poke_options", {
   extraCents: integer().notNull().default(0),
   color: text(),
   violates: violates(),
+  unreviewed: unreviewed(),
   position: position(),
   active: active(),
+  archivedAt: archivedAt(),
 }, (t) => [uniqueIndex().on(t.kind, t.legacyCode)]);
 
 /* Produtos fixos das categorias simples. Preço = preço unitário da categoria + extra. */
@@ -146,8 +158,10 @@ export const products = pgTable("products", {
   imageUrl: text(),
   extraCents: integer().notNull().default(0),
   violates: violates(),
+  unreviewed: unreviewed(),
   position: position(),
   active: active(),
+  archivedAt: archivedAt(),
 }, (t) => [index().on(t.categoryId)]);
 
 /* ---------- Menu da semana ---------- */
@@ -171,6 +185,7 @@ export const weeklyMenuItems = pgTable("weekly_menu_items", {
   name: text().notNull(),
   extraCents: integer().notNull().default(0),
   violates: violates(),
+  unreviewed: unreviewed(),
   position: position(),
   active: active(), // false = esgotado ou retirado
 }, (t) => [index().on(t.menuId)]);
@@ -184,6 +199,7 @@ export const zones = pgTable("zones", {
   feeCents: integer().notNull(),
   position: position(),
   active: active(),
+  archivedAt: archivedAt(),
 }, (t) => [check("zones_fee", sql`${t.feeCents} >= 0`)]);
 
 /* Regras gerais de entrega: uma única linha (id = 1). */
@@ -225,6 +241,7 @@ export const paymentMethods = pgTable("payment_methods", {
   name: text().notNull().unique(),
   position: position(),
   active: active(),
+  archivedAt: archivedAt(),
 });
 
 export const orderStatus = pgEnum("order_status", ["criado", "recebido", "aprovado", "em_preparacao", "entregue", "arquivado"]);
@@ -341,6 +358,7 @@ export const galleryItems = pgTable("gallery_items", {
   linkUrl: text(), // null = perfil do Instagram
   position: position(),
   active: active(),
+  archivedAt: archivedAt(),
 });
 
 /* O que a importação dos ficheiros antigos já trouxe. Cada chave entra uma única vez,

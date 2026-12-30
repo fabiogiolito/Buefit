@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { Button } from "uizg";
+import { canOptimize } from "@/lib/catalog";
 import { formatEuro, whatsappUrl } from "@/lib/format";
 import { packTable, unitPrice, type CategoryKind } from "@/lib/pricing";
 import { getActiveMenu, getCatalog, type Catalog } from "@/server/catalog";
@@ -273,8 +274,8 @@ function Media({ src, poster, alt, sizes, preload }: { src: string; poster?: str
       </div>
     );
   }
-  // ponytail: imagens de fora do site vão sem otimização; quando houver Blob, autorizar o domínio em next.config e tirar o unoptimized
-  return <div className={styles.media}><Image src={src} alt={alt} fill sizes={sizes} preload={preload} fetchPriority={preload ? "high" : undefined} unoptimized={!src.startsWith("/")} /></div>;
+  // Imagens de outros domínios vão sem otimização: o next/image recusa os que não estão em next.config.ts.
+  return <div className={styles.media}><Image src={src} alt={alt} fill sizes={sizes} preload={preload} fetchPriority={preload ? "high" : undefined} unoptimized={!canOptimize(src)} /></div>;
 }
 
 /* O selo das tampas: o chef no centro e o nome a rodar à volta. */

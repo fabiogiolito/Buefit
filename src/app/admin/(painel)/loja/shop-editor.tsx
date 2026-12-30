@@ -1,0 +1,234 @@
+"use client";
+
+import Link from "next/link";
+import { Fragment, useRef, useState } from "react";
+import { Badge, Button, confirm, Field, Input, NumberInput, Segmented, Select, Text, Textarea, toast } from "uizg";
+import { isPending, type DietInfo } from "@/lib/catalog";
+import { fillTemplate, formatEuro, whatsappUrl } from "@/lib/format";
+import { messageVariables, requiredVariables, templateError } from "@/lib/messages";
+import { normalizePhone } from "@/lib/phone";
+import { pokePrice } from "@/lib/pricing";
+import type { ItemState } from "../components/actions";
+import css from "../components/admin.module.css";
+import { ItemListWithArchive } from "../components/item-list";
+import { PriceInput } from "../components/price-input";
+import { EditDrawer, run, SaveBar, toastError, useDraft, useErrorFocus } from "../components/save";
+import { classifyDiet, saveDiet, savePaymentMethod, saveShopSettings, saveZone, type ClassifiedList, type DietAnswer, type ShopForm } from "./actions";
+
+export type Classifiable = { list: ClassifiedList; id: number; name: string; where: string; diets: DietInfo };
+type Zone = { id: number; name: string; feeCents: number; state: ItemState };
+type Payment = { id: number; name: string; state: ItemState };
+type Diet = { key: string; name: string; type: "alergeneo" | "dieta"; state: ItemState };
+type Settings = Required<ShopForm>;
+type Editing = { kind: "zona" | "pagamento" | "dieta" | "rever"; id: string | null };
+
+const external = { target: "_blank", rel: "noopener" };
+const typeNames = { alergeneo: "Alergéneos", dieta: "Dietas especiais" };
+const messageNames: Record<string, { label: string; hint: string }> = {
+  order: { label: "Mensagem do pedido", hint: "O cliente envia-a ao terminar a encomenda." },
+  reminder: { label: "Mensagem de lembrete", hint: "A equipa envia-a antes da entrega." },
+};
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+export function ShopEditor({ zones, payments, diets, items, settings, versions }: { zones: Zone[]; payments: Payment[]; diets: Diet[]; items: Classifiable[]; settings: Settings; versions: Record<string, string> }) {
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const { draft, base, version, dirty, setDraft, discard, saved } = useDraft(settings, JSON.stringify(versions));
+  const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const root = useErrorFocus<HTMLFieldSetElement>(errors);
+  const pendingFor = (key: string) => items.filter((i) => isPending(i.diets, key));
+  const close = () => setEditing(null);
+
+  const save = async () => {
+    setSaving(true);
+    const result = await run(() => saveShopSettings({
+      ...(!same(draft.poke, base.poke) && { poke: draft.poke }),
+      ...(draft.whatsapp !== base.whatsapp && { whatsapp: draft.whatsapp }),
+      ...(!same(draft.messages, base.messages) && { messages: draft.messages }),
+    }, JSON.parse(version)));
+    setSaving(false);
+    setErrors(result.ok ? {} : result.fields ?? {});
+    if (!result.ok) return toastError(result.error);
+    saved();
+    toast("Definições da loja gravadas. Já estão no site.");
+  };
+
+  const { poke } = draft;
+  const setPoke = (patch: Partial<typeof poke>) => setDraft((d) => ({ ...d, poke: { ...d.poke, ...patch } }));
+  const free = { extraCents: 0 };
+  const example = (poke.includedIngredients ?? 0) + 2;
+  const phone = normalizePhone(draft.whatsapp);
+
+  return (
+    <div className={css.page}>
+      <Text size="title" as="h1">Loja</Text>
+
+      <section className={css.stack} aria-label="Zonas de entrega">
+        <div className={css.header}><Text as="h2" size="lg" weight="medium">Zonas de entrega</Text><Button size="sm" icon="plus" onClick={() => setEditing({ kind: "zona", id: null })}>Nova zona</Button></div>
+        <ItemListWithArchive list="zones" label="Zonas" empty="Sem zonas." onEdit={(id) => setEditing({ kind: "zona", id })}
+          items={zones.map((z) => ({ id: String(z.id), name: z.name, state: z.state, detail: <Text size="sm" tone="muted">{z.feeCents ? formatEuro(z.feeCents) : "Grátis"}</Text> }))} />
+      </section>
+
+      <fieldset ref={root} disabled={saving} className={`${css.fields} ${css.page}`}>
+        <section id="pokes" className={css.stack} aria-label="Pokes">
+          <Text as="h2" size="lg" weight="medium">Pokes</Text>
+          <Field label="Preço base" error={!!errors.pokeBase} hint={errors.pokeBase}><PriceInput value={poke.baseCents} onChange={(baseCents) => setPoke({ baseCents })} /></Field>
+          <Field label="Ingredientes incluídos" error={!!errors.pokeIncluded} hint={errors.pokeIncluded}><NumberInput hideStepper min={0} max={50} value={poke.includedIngredients} onValueChange={(includedIngredients) => setPoke({ includedIngredients })} /></Field>
+          <Field label="Preço de cada ingrediente a mais" error={!!errors.pokeExtra} hint={errors.pokeExtra}><PriceInput value={poke.extraIngredientCents} onChange={(extraIngredientCents) => setPoke({ extraIngredientCents })} /></Field>
+          {poke.baseCents !== null && poke.includedIngredients !== null && poke.extraIngredientCents !== null && (
+            <Text role="status">Poke com {example} ingredientes: <b>{formatEuro(pokePrice(poke.baseCents, { type: free, base: free, ingredients: Array(example).fill(free) }, { includedIngredients: poke.includedIngredients, extraIngredientCents: poke.extraIngredientCents }))}</b></Text>
+          )}
+        </section>
+
+        <section className={css.stack} aria-label="WhatsApp">
+          <Text as="h2" size="lg" weight="medium">WhatsApp</Text>
+          <Field label="Número que recebe as encomendas" error={!!errors.whatsapp} hint={errors.whatsapp ?? "Por exemplo 911 832 176."}><Input type="tel" value={draft.whatsapp} onChange={(e) => setDraft((d) => ({ ...d, whatsapp: e.target.value }))} /></Field>
+          {phone ? <div><Button size="sm" trailingIcon="arrowUpRight" href={whatsappUrl(phone)} {...external}>Testar número</Button></div> : <Text size="sm" className={css.error}>Este número não é válido.</Text>}
+          {Object.entries(draft.messages).map(([key, text]) => (
+            <MessageField key={key} name={key} value={text} error={errors[`messages.${key}`]} onChange={(value) => setDraft((d) => ({ ...d, messages: { ...d.messages, [key]: value } }))} />
+          ))}
+        </section>
+      </fieldset>
+
+      <section className={css.stack} aria-label="Dietas e alergéneos">
+        <div className={css.header}><Text as="h2" size="lg" weight="medium">Dietas e alergéneos</Text><Button size="sm" icon="plus" onClick={() => setEditing({ kind: "dieta", id: null })}>Nova dieta</Button></div>
+        <Text size="sm" tone="muted">São os filtros da loja. Contam os pratos dos menus atuais e todo o catálogo; o que estiver por rever não aparece como seguro.</Text>
+        <ItemListWithArchive list="diets" label="Dietas" empty="Sem dietas." restoreTo="escondido" onEdit={(id) => setEditing({ kind: "dieta", id })}
+          confirmState={async (item, state) => {
+            const pending = pendingFor(item.id).length;
+            return state !== "ativo" || !pending || confirm({
+              title: `Ativar ${item.name}?`, description: `Ainda há ${pending} itens por rever. Até lá, a loja não os mostra como seguros para esta dieta.`, confirmLabel: "Ativar assim", cancelLabel: "Cancelar",
+            });
+          }}
+          items={diets.map((d) => {
+            const pending = pendingFor(d.key).length;
+            return { id: d.key, name: d.name, state: d.state, detail: (
+              <div className={css.row}><Text size="sm" tone="muted">{typeNames[d.type]}</Text>
+                {pending > 0 && d.state !== "arquivado" && <Button size="sm" variant="flat" color="warning" onClick={() => setEditing({ kind: "rever", id: d.key })}>Por rever em {pending} itens<span className="visually-hidden">: {d.name}</span></Button>}</div>
+            ) };
+          })} />
+      </section>
+
+      <section className={css.stack} aria-label="Métodos de pagamento">
+        <div className={css.header}><Text as="h2" size="lg" weight="medium">Pagamento</Text><Button size="sm" icon="plus" onClick={() => setEditing({ kind: "pagamento", id: null })}>Novo método</Button></div>
+        <Text size="sm" tone="muted">Aparecem no site e são os que a equipa escolhe nos pedidos.</Text>
+        <ItemListWithArchive list="paymentMethods" label="Métodos de pagamento" empty="Sem métodos." onEdit={(id) => setEditing({ kind: "pagamento", id })} items={payments.map((p) => ({ id: String(p.id), name: p.name, state: p.state }))} />
+      </section>
+
+      <Text tone="muted">Os dias de entrega e a capacidade definem-se na <Link href="/admin/agenda">Agenda</Link>.</Text>
+      <SaveBar dirty={dirty} saving={saving} onSave={save} onDiscard={() => { discard(); setErrors({}); }} />
+
+      {editing?.kind === "zona" && <ZoneDrawer zone={zones.find((z) => String(z.id) === editing.id)} onClose={close} />}
+      {editing?.kind === "pagamento" && <PaymentDrawer payment={payments.find((p) => String(p.id) === editing.id)} onClose={close} />}
+      {editing?.kind === "dieta" && <DietDrawer diet={diets.find((d) => d.key === editing.id)} onClose={close} />}
+      {editing?.kind === "rever" && <ReviewDrawer diet={diets.find((d) => d.key === editing.id)!} items={pendingFor(editing.id!)} onClose={close} />}
+    </div>
+  );
+}
+
+function MessageField({ name, value, error, onChange }: { name: string; value: string; error?: string; onChange: (value: string) => void }) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const { label, hint } = messageNames[name] ?? { label: `Mensagem: ${name}`, hint: "" };
+  const problem = error && value.trim() ? templateError(name, value) ?? error : error ?? templateError(name, value);
+  const insert = (variable: string) => {
+    const area = input.current!;
+    const [from, to] = [area.selectionStart, area.selectionEnd];
+    const text = `{${variable}}`;
+    onChange(value.slice(0, from) + text + value.slice(to));
+    requestAnimationFrame(() => { area.focus(); area.setSelectionRange(from + text.length, from + text.length); });
+  };
+  const variables = messageVariables(name);
+  const preview = fillTemplate(value, variables).split(/\*([^*\n]+)\*/);
+  const required = requiredVariables[name];
+  return (
+    <div className={css.tight}>
+      <Field label={label} error={!!problem} hint={problem ?? [hint, required && `Tem de incluir ${required.map((v) => `{${v}}`).join(" e ")}.`, "Texto entre *asteriscos* fica a negrito."].filter(Boolean).join(" ")}>
+        <Textarea ref={input} value={value} maxLength={1000} onChange={(e) => onChange(e.target.value)} />
+      </Field>
+      <div className={css.row} role="group" aria-label={`Juntar à ${label.toLowerCase()}`}>
+        {Object.keys(variables).map((v) => <Button key={v} size="sm" variant="outline" aria-label={`Juntar {${v}}`} onClick={() => insert(v)}>{`{${v}}`}</Button>)}
+      </div>
+      <Text size="sm" tone="muted">Exemplo:</Text>
+      <div className={css.preview}>{preview.map((part, i) => <Fragment key={i}>{i % 2 ? <b>{part}</b> : part}</Fragment>)}</div>
+    </div>
+  );
+}
+
+function ZoneDrawer({ zone, onClose }: { zone?: Zone; onClose: () => void }) {
+  const initial = { name: zone?.name ?? "", feeCents: zone?.feeCents ?? null };
+  const [value, setValue] = useState(initial);
+  return (
+    <EditDrawer title={zone ? `Editar ${zone.name}` : "Nova zona"} dirty={!same(value, initial)} onClose={onClose}
+      onSave={async () => { const result = await saveZone({ id: zone?.id ?? null, ...value }); if (result.ok) toast(`${value.name}: gravada.`); return result; }}>
+      {(errors) => (
+        <>
+          <Field label="Nome" error={!!errors.name} hint={errors.name}><Input value={value.name} maxLength={80} onChange={(e) => setValue({ ...value, name: e.target.value })} /></Field>
+          <Field label="Taxa de entrega" error={!!errors.fee} hint={errors.fee ?? (value.feeCents === 0 ? "Aparece como Grátis." : "Escreve 0 para ser grátis.")}><PriceInput value={value.feeCents} onChange={(feeCents) => setValue({ ...value, feeCents })} /></Field>
+        </>
+      )}
+    </EditDrawer>
+  );
+}
+
+function PaymentDrawer({ payment, onClose }: { payment?: Payment; onClose: () => void }) {
+  const [name, setName] = useState(payment?.name ?? "");
+  return (
+    <EditDrawer title={payment ? `Editar ${payment.name}` : "Novo método"} dirty={name !== (payment?.name ?? "")} onClose={onClose}
+      onSave={async () => { const result = await savePaymentMethod({ id: payment?.id ?? null, name }); if (result.ok) toast(`${name}: gravado.`); return result; }}>
+      {(errors) => <Field label="Nome" error={!!errors.name} hint={errors.name}><Input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></Field>}
+    </EditDrawer>
+  );
+}
+
+function DietDrawer({ diet, onClose }: { diet?: Diet; onClose: () => void }) {
+  const initial = { name: diet?.name ?? "", type: diet?.type ?? ("alergeneo" as const) };
+  const [value, setValue] = useState<{ name: string; type: Diet["type"] }>(initial);
+  return (
+    <EditDrawer title={diet ? `Editar ${diet.name}` : "Nova dieta"} dirty={!same(value, initial)} onClose={onClose}
+      onSave={async () => {
+        const result = await saveDiet({ key: diet?.key ?? null, ...value });
+        if (result.ok) toast(diet ? `${value.name}: gravada.` : `${value.name}: criada e escondida. Revê os itens e depois ativa-a.`);
+        return result;
+      }}>
+      {(errors) => (
+        <>
+          <Field label="Nome no site" error={!!errors.name} hint={errors.name ?? "Por exemplo, Sem sésamo."}><Input value={value.name} maxLength={60} onChange={(e) => setValue({ ...value, name: e.target.value })} /></Field>
+          <Field label="Grupo" error={!!errors.type}><Select block value={value.type} onChange={(e) => setValue({ ...value, type: e.target.value as Diet["type"] })} options={Object.entries(typeNames).map(([key, label]) => ({ value: key, label }))} /></Field>
+          {!diet && <Text size="sm" tone="muted">Começa escondida, porque ainda ninguém disse que pratos e ingredientes são adequados.</Text>}
+        </>
+      )}
+    </EditDrawer>
+  );
+}
+
+/* Uma pergunta por item; os que ficarem sem resposta continuam por rever. */
+function ReviewDrawer({ diet, items: current, onClose }: { diet: Diet; items: Classifiable[]; onClose: () => void }) {
+  const [items] = useState(current); // a lista não encolhe enquanto se responde
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const total = Object.keys(answers).length;
+  return (
+    <EditDrawer title={`${diet.name}: rever itens`} dirty={total > 0} saveLabel={total ? `Gravar ${total}` : "Gravar"} onClose={onClose}
+      onSave={async () => {
+        const list = items.flatMap((i): DietAnswer[] => { const a = answers[`${i.list}-${i.id}`]; return a ? [{ list: i.list, id: i.id, suitable: a === "sim" }] : []; });
+        const result = await classifyDiet(diet.key, list);
+        if (result.ok) toast(`${list.length === 1 ? "1 item revisto" : `${list.length} itens revistos`}.`);
+        return result;
+      }}>
+      {() => (
+        <>
+          <Text>Cada item é adequado para “{diet.name}”? Podes responder só a alguns e continuar depois.</Text>
+          <Badge variant="flat">{total} de {items.length} respondidos</Badge>
+          {items.map((i) => {
+            const key = `${i.list}-${i.id}`;
+            return (
+              <div key={key} className={css.tight}>
+                <Text weight="medium" className={css.wrap}>{i.name} <Text as="span" size="sm" tone="muted">{i.where}</Text></Text>
+                <Segmented aria-label={i.name} block value={answers[key] ?? ""} onChange={(a) => setAnswers((all) => ({ ...all, [key]: a }))} items={[{ value: "sim", label: "Adequado" }, { value: "nao", label: "Não adequado" }]} />
+              </div>
+            );
+          })}
+        </>
+      )}
+    </EditDrawer>
+  );
+}
