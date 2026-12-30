@@ -20,8 +20,6 @@
 .main { padding: var(--space-4) clamp(var(--space-4), 4vw, var(--space-12)) var(--space-12); max-width: 1240px; }
 .filter { margin-bottom: var(--space-4); }
 .tabs { margin-bottom: var(--space-6); }
-.tabs :global(.tabs__list) { overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 4px 4px 0; margin: -4px -4px 0; }
-.tabs :global(.tabs__tab) { flex: none; }
 .shop :global([role="tabpanel"]:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 6px; border-radius: var(--radius); }
 .lead { font-family: var(--font-heading); font-size: 20px; font-weight: 700; margin: 0; }
 .section { max-width: 860px; display: grid; gap: var(--space-2); }
