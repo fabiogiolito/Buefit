@@ -21,6 +21,10 @@ export const defaultSettings = {
     includedIngredients: 5,
     extraIngredientCents: 150,
   },
+  /* Só para o admin: dias sem comprar a partir dos quais um cliente "deixou de comprar". */
+  customers: {
+    inactiveDays: 45,
+  },
   homepage: {
     heroTitle: "Comida a sério, pronta para a tua semana.",
     heroLead: "Marmitas e poke bowls por encomenda, entregues em tua casa.",

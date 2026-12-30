@@ -40,7 +40,7 @@ export default async function Page({ params, searchParams }: Props) {
       address: o.address.trim(), notes: o.notes, internalNotes: o.internalNotes, summary: itemsSummary(o.items),
       totalCents: o.totalCents, paymentStatus: o.paymentStatus, hasMethod: o.paymentMethodId !== null, methodName: o.methodName, paidOn: o.paidAt && lisbonNow(o.paidAt).date,
       mapUrl: o.address.trim() ? mapUrl(o.address.trim(), o.zoneName) : null,
-      reminderUrl: date >= today && inRoute(o.status) && awaitsDelivery(o.status) ? whatsappUrl(o.phone, message) : null,
+      reminderUrl: o.phone && date >= today && inRoute(o.status) && awaitsDelivery(o.status) ? whatsappUrl(o.phone, message) : null,
       reminder: o.reminderSentAt && `Lembrete enviado ${sent === today ? "" : sent === addDays(today, -1) ? "ontem " : `a ${sent!.slice(8)}/${sent!.slice(5, 7)} `}às ${formatTime(o.reminderSentAt)}${o.reminderBy ? ` por ${o.reminderBy}` : ""}`,
     };
   });

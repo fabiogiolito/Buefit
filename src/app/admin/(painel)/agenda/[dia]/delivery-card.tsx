@@ -83,7 +83,7 @@ export function DeliveryCard({ delivery: d, methods, large, place, onChanged }: 
         {delivered && <Badge color="success" variant="flat" icon="checkCheck">Entregue</Badge>}
       </div>
       <div className={styles.details}>
-        {d.address ? <Text>{d.address}{large && `, ${d.zoneName}`}</Text> : <Text className={styles.warn}>Sem morada. <Link href={`/admin/pedidos/${d.id}`} className={styles.link}>Completar no pedido</Link></Text>}
+        {d.address ? <Text>{d.address}{large && `, ${d.zoneName}`}</Text> : !d.phone ? <Text tone="muted">Morada apagada</Text> : <Text className={styles.warn}>Sem morada. <Link href={`/admin/pedidos/${d.id}`} className={styles.link}>Completar no pedido</Link></Text>}
         <Text size={large ? undefined : "sm"} tone="muted">{d.summary}</Text>
         {d.notes && <Text size={large ? undefined : "sm"} className={styles.note}>{d.notes}</Text>}
         {d.internalNotes && <Text size={large ? undefined : "sm"} className={styles.note}>Equipa: {d.internalNotes}</Text>}
@@ -91,11 +91,11 @@ export function DeliveryCard({ delivery: d, methods, large, place, onChanged }: 
           {paid ? `Pago${d.methodName ? ` · ${d.methodName}` : ""}` : d.paymentStatus === "a_cobrar" ? `A cobrar ${formatEuro(d.totalCents)}${d.methodName ? ` · ${d.methodName}` : ""}` : `${formatEuro(d.totalCents)} · pagamento por combinar`}
         </Text>
       </div>
-      <div className={styles.contact}>
+      {d.phone && <div className={styles.contact}>
         <Button icon="phone" href={`tel:${d.phone}`} aria-label={`Ligar a ${d.name}`}>Ligar</Button>
         <WhatsAppButton phone={d.phone} aria-label={`WhatsApp de ${d.name} (abre num separador novo)`}>WhatsApp</WhatsAppButton>
         {d.mapUrl && <Button icon="mapPin" href={d.mapUrl} aria-label={`Mapa da morada de ${d.name} (abre num separador novo)`} {...external}>Mapa</Button>}
-      </div>
+      </div>}
       {(d.reminderUrl || d.reminder) && (
         <div className={styles.reminder}>
           {d.reminder && <Text size="sm" tone="muted">{d.reminder}</Text>}

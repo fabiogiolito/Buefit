@@ -78,7 +78,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
 }
 
 function OrderRow({ order, now }: { order: ListedOrder; now: Date }) {
-  const name = order.name || "Sem nome";
+  const name = order.erased ? "Cliente apagado" : order.name || "Sem nome";
   return (
     <article className={styles.order} data-status={order.status} aria-label={`${orderNumber(order.id)}, ${name}`}>
       <div className={styles.who}>
@@ -93,11 +93,11 @@ function OrderRow({ order, now }: { order: ListedOrder; now: Date }) {
       </ul>
       <div className={styles.where}>
         <Text size="sm" weight="medium">{order.zoneName}</Text>
-        <Text size="sm" tone="muted">{order.address || "Morada por indicar"}</Text>
+        <Text size="sm" tone="muted">{order.erased ? "Morada apagada" : order.address || "Morada por indicar"}</Text>
       </div>
       <Text className={styles.total} weight="bold" numeric>{formatEuro(order.totalCents)}</Text>
       <div className={styles.actions}>
-        <WhatsAppButton phone={order.phone} aria-label={`WhatsApp de ${name} (abre num separador novo)`} />
+        {order.phone && <WhatsAppButton phone={order.phone} aria-label={`WhatsApp de ${name} (abre num separador novo)`} />}
         <StatusActions id={order.id} status={order.status} className={styles.status} />
       </div>
     </article>

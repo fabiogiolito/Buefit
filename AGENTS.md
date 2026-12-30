@@ -39,11 +39,12 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 | `src/proxy.ts` | Dá o 404 a um token de pedido que não existe, antes de a página começar a ser enviada |
 | `src/app/pedido.html/` | Pedidos do site antigo. Não usa a base de dados e os textos ficam no código, de propósito |
 | `src/app/admin/(painel)/<secção>/` | Uma pasta por secção, com os seus componentes e `actions.ts`. A navegação está em `admin-shell.tsx` |
-| `src/app/admin/(painel)/components/` | Partilhado pelas páginas de conteúdo: `save.tsx` (rascunho, barra de gravar, gaveta), `item-list.tsx`, `diet-picker.tsx`, `price-input.tsx` |
+| `src/app/admin/(painel)/components/` | Partilhado pelas páginas de conteúdo: `save.tsx` (rascunho, barra de gravar, gaveta), `item-list.tsx`, `diet-picker.tsx`, `price-input.tsx`, `data-table.tsx` (tabela só de leitura) |
 | `src/app/admin/(painel)/agenda/` | Semana, `[dia]/` (rota, vista do estafeta e folha para imprimir), `disponibilidade/` e `lembrete/` (regista o toque no lembrete) |
 | `src/app/dev/tema` | Componentes com o tema, só em desenvolvimento |
+| `src/app/admin/exportar/[tipo]/` | Os CSV das estatísticas. Fora de `(painel)`: só o `requireUser()` protege a rota |
 | `src/lib/` | Lógica pura, usada no browser, no servidor e nos testes: preços, datas, entregas, formatos, telemóvel |
-| `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`), `catalog.ts` (`readCatalog()`, `readActiveMenu()`, `readSettings()`, sem cache), `orders.ts` (os pedidos no admin e a cozinha), `agenda.ts` (semana, rota, entregar, cobrar, lembretes), `team.ts`, `legacy-import.ts` (pedidos antigos por link ou código BF-). Recebem `db`/`tx` e não verificam a sessão: isso é de quem chama |
+| `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`), `catalog.ts` (`readCatalog()`, `readActiveMenu()`, `readSettings()`, sem cache), `orders.ts` (os pedidos no admin e a cozinha), `agenda.ts` (semana, rota, entregar, cobrar, lembretes), `revenue.ts` (a regra da receita), `stats.ts`, `export.ts`, `customers.ts` (encontrar, juntar e apagar clientes), `team.ts`, `legacy-import.ts` (pedidos antigos por link ou código BF-). Recebem `db`/`tx` e não verificam a sessão: isso é de quem chama |
 | `src/server/` | Só servidor: `auth`, `admin` (resultados e leitura de campos das actions de conteúdo), `cache`, `catalog`, `settings`, `delivery`, `orders` (os pedidos da loja: `createOrder()`, `getPublicOrder()`) |
 | `scripts/` | Migrar, importar, criar utilizador, dados de exemplo. `test-hooks.ts` deixa os testes importar `@/` e `src/server` |
 | `javascript/`, `styles/` | Site antigo, só referência. Apagar o que se substituir, menos `javascript/funcoes.js`, que os testes de preços e de pedidos antigos usam até ao lançamento |
@@ -60,6 +61,9 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 - Preço de um item = patamar de quantidade 1 da categoria (e do tamanho, nas marmitas) + `extraCents`. Sem esse patamar ativo, o grupo não está à venda.
 - `orders.id` é o número do pedido (`orderNumber(42)` dá `#0042`). O link público usa sempre `orders.token` (`randomBytes(16).toString("base64url")`), nunca o id, e não mostra notas internas.
 - `orders.discountCents` é o desconto todo; `manualDiscountCents` é a parte dada à mão, já incluída nele. `packs` só explica o resto.
+- Receita: a regra só existe em `src/db/revenue.ts`. Qualquer soma nova parte de `revenueOrders()`, em SQL. A data é a de entrega.
+- Ligar um telemóvel a um cliente é sempre com `findOrCreateCustomer()`, que segue `customers.mergedIntoId` (registos juntos). Listas de clientes excluem quem o tem preenchido.
+- `orders.customerId` a null é um cliente apagado (RGPD): o pedido fica sem nome, telemóvel, morada nem notas, e mostra-se "Cliente apagado". Uma coluna ou tabela nova com dados de clientes tem de ser limpa em `eraseCustomer()`.
 - `order_items` e `order_item_components` copiam textos e preços do momento; os ids são só para estatísticas.
 - Mudar o estado de um pedido grava também uma linha em `order_status_history`, na mesma transação. `paymentStatus = 'pago'` exige `paidAt`.
 - Criar um pedido: numa transação, `lockDeliveryDate(tx, data)`, depois `getDeliveryDays(tx)`, recalcular os preços com `src/lib/pricing.ts` e gravar.

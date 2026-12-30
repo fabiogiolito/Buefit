@@ -16,7 +16,7 @@ import styles from "../agenda.module.css";
 import { DeliveryCard } from "./delivery-card";
 
 export type Delivery = {
-  id: number; status: OrderStatus; name: string; phone: string; zoneId: number; zoneName: string; routePosition: number | null;
+  id: number; status: OrderStatus; name: string; phone: string | null; zoneId: number; zoneName: string; routePosition: number | null;
   address: string; notes: string | null; internalNotes: string | null; summary: string;
   totalCents: number; paymentStatus: PaymentStatus; hasMethod: boolean; methodName: string | null; paidOn: string | null;
   mapUrl: string | null;
@@ -140,7 +140,7 @@ export function DayRoute({ date, view, deliveries, created, zones, methods }: Pr
               {created.map((d) => (
                 <li key={d.id}>
                   <div><Link href={`/admin/pedidos/${d.id}`}>{orderNumber(d.id)} {d.name}</Link><Text size="sm" tone="muted">{d.zoneName} · {d.summary}</Text></div>
-                  <WhatsAppButton phone={d.phone} aria-label={`WhatsApp de ${d.name} (abre num separador novo)`} />
+                  {d.phone && <WhatsAppButton phone={d.phone} aria-label={`WhatsApp de ${d.name} (abre num separador novo)`} />}
                 </li>
               ))}
             </ul>
@@ -210,8 +210,8 @@ function PrintSheet({ date, groups }: { date: string; groups: RouteGroup<Deliver
           {group.orders.map((d) => (
             <article key={d.id}>
               <div>
-                <p><strong>{route.indexOf(d) + 1}. {orderNumber(d.id)} {d.name}</strong> · {formatPhone(d.phone)}</p>
-                <p>{d.address || "Sem morada"}</p>
+                <p><strong>{route.indexOf(d) + 1}. {orderNumber(d.id)} {d.name}</strong>{d.phone && ` · ${formatPhone(d.phone)}`}</p>
+                <p>{d.address || (d.phone ? "Sem morada" : "Morada apagada")}</p>
                 <p>{d.summary}</p>
                 {d.notes && <p>Notas: {d.notes}</p>}
                 {d.internalNotes && <p>Equipa: {d.internalNotes}</p>}

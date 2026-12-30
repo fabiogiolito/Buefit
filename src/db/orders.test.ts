@@ -16,6 +16,7 @@ const url = process.env.DATABASE_URL;
 const options = { skip: !isLocalDatabase(url) && "sem base de dados local" };
 const { db } = options.skip ? { db: null! } : await import("./index.ts");
 const { changeStatus, createOrder, getOrder, listOrders, parseDraft, parseFilters, restoreOrder, savePayment, updateOrder } = await import("./orders.ts");
+const { eraseCustomer } = await import("./customers.ts");
 const { codeFrom, importLegacy } = await import("./legacy-import.ts");
 const { setUserActive } = await import("./team.ts");
 const { clearReminder, dayOrders, markPaid, markReminder, ordersLosingDelivery, readPlan, saveRoute, setDelivered } = await import("./agenda.ts");
@@ -178,6 +179,23 @@ test("rota e lembrete: gravam sem mudar a versão e mudar a data limpa-os", opti
   assert.deepEqual(await lost(), more);
   await setDelivered(tx, more[0], true, user.id);
   assert.deepEqual(await lost(), [more[1]]);
+}));
+
+test("agenda: um pedido de cliente apagado continua no dia, sem contactos nem lembrete", options, inTransaction(async (tx) => {
+  const { user, id, draft } = await fixture(tx);
+  await setDelivered(tx, id, true, user.id);
+  const [{ customerId }] = await tx.select().from(t.orders).where(eq(t.orders.id, id));
+  assert.deepEqual(await eraseCustomer(tx, customerId!), { ok: true });
+  const found = (await dayOrders(tx, draft.deliveryDate)).find((o) => o.id === id)!;
+  assert.deepEqual([found.name, found.phone, found.address], ["Cliente apagado", null, ""]);
+
+  await setDelivered(tx, id, false, user.id); // desfazer continua a funcionar
+  assert.equal(await markReminder(tx, id, user.id), false);
+  const today = lisbonNow().date;
+  const plan = (await readPlan(tx, today))!;
+  const day = (closed: boolean) => ({ ...plan, exceptions: [{ date: draft.deliveryDate, closed, capacity: null }] });
+  const lost = (await ordersLosingDelivery(tx, day(false), day(true), today)).flatMap((d) => d.orders).find((o) => o.id === id);
+  assert.equal(lost?.phone, null);
 }));
 
 test("pagamento: pago regista a data, sair de pago limpa-a", options, inTransaction(async (tx) => {

@@ -33,8 +33,12 @@ export function OrderDetail({ order, options, methods, publicUrl }: Props) {
       </div>
       <div className={styles.headActions}>
         <StatusActions id={order.id} status={order.status} onVersion={onVersion} className={styles.headStatus} />
-        <WhatsAppButton phone={order.phone}>Abrir WhatsApp</WhatsAppButton>
-        <CopyButton value={publicUrl} copiedLabel="Link copiado">Copiar link</CopyButton>
+        {!order.erased && (
+          <>
+            <WhatsAppButton phone={order.phone}>Abrir WhatsApp</WhatsAppButton>
+            <CopyButton value={publicUrl} copiedLabel="Link copiado">Copiar link</CopyButton>
+          </>
+        )}
       </div>
       <div className={styles.columns}>
         <div className={styles.side}>

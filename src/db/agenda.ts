@@ -1,6 +1,6 @@
 /* Agenda de entregas: ler a semana e o dia, ordenar a rota, entregar, cobrar e registar lembretes.
    Recebe sempre a ligação ou a transação; a sessão verifica-se em quem chama. */
-import { and, asc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
 import { awaitsDelivery, daysLosingDelivery, type DeliveryPlan } from "../lib/delivery.ts";
 import type { OrderStatus, PaymentStatus } from "../lib/orders.ts";
 import { inRoute, isMeal, routeGroups, routeStatuses } from "../lib/route.ts";
@@ -11,7 +11,8 @@ import * as t from "./schema.ts";
 
 type Source = Db | Tx;
 const { orders, customers, users } = t;
-const customerName = sql<string>`coalesce(${orders.customerName}, ${customers.name}, '')`;
+/* Num pedido de um cliente apagado, o telemóvel vem a null e não há contactos a mostrar. */
+const customerName = sql<string>`case when ${orders.customerId} is null then 'Cliente apagado' else coalesce(${orders.customerName}, ${customers.name}, '') end`;
 /* A ordem e o lembrete não fazem parte do formulário do pedido: não mudam a versão, para não dar um falso conflito. */
 const sameVersion = { updatedAt: sql`${orders.updatedAt}` };
 
@@ -29,7 +30,7 @@ export async function readPlan(db: Source, from: string, to?: string): Promise<D
 /* Pedidos dos dias que ficam sem entregas ao passar de `before` para `after`, agrupados por dia. */
 export async function ordersLosingDelivery(db: Source, before: DeliveryPlan, after: DeliveryPlan, today: string) {
   const rows = await db.select({ id: orders.id, deliveryDate: orders.deliveryDate, status: orders.status, name: customerName, phone: orders.customerPhone, zoneName: orders.zoneName })
-    .from(orders).innerJoin(customers, eq(customers.id, orders.customerId))
+    .from(orders).leftJoin(customers, eq(customers.id, orders.customerId))
     .where(and(gte(orders.deliveryDate, today), ne(orders.status, "arquivado"))).orderBy(asc(orders.id));
   return daysLosingDelivery(before, after, rows, today)
     .map((date) => ({ date, orders: rows.filter((o) => o.deliveryDate === date && awaitsDelivery(o.status)) }));
@@ -57,7 +58,7 @@ export async function dayOrders(db: Source, date: string) {
     zoneId: orders.zoneId, zoneName: orders.zoneName, address: orders.address, notes: orders.notes, internalNotes: orders.internalNotes, routePosition: orders.routePosition,
     totalCents: orders.totalCents, paymentStatus: orders.paymentStatus, paymentMethodId: orders.paymentMethodId, methodName: t.paymentMethods.name, paidAt: orders.paidAt,
     reminderSentAt: orders.reminderSentAt, reminderBy: users.name,
-  }).from(orders).innerJoin(customers, eq(customers.id, orders.customerId))
+  }).from(orders).leftJoin(customers, eq(customers.id, orders.customerId))
     .leftJoin(t.paymentMethods, eq(t.paymentMethods.id, orders.paymentMethodId)).leftJoin(users, eq(users.id, orders.reminderUserId))
     .where(and(eq(orders.deliveryDate, date), ne(orders.status, "arquivado"))).orderBy(asc(orders.id));
   const items = rows.length
@@ -119,7 +120,7 @@ export async function markPaid(db: Source, id: number, methodId: number | null):
 /* Regista quem abriu o lembrete e quando. false = o pedido já não espera por ele. */
 export async function markReminder(db: Source, id: number, userId: number, now = new Date()): Promise<boolean> {
   const rows = await db.update(orders).set({ reminderSentAt: now, reminderUserId: userId, ...sameVersion })
-    .where(and(eq(orders.id, id), inArray(orders.status, routeStatuses.filter((s) => s !== "entregue")), gte(orders.deliveryDate, lisbonNow(now).date))).returning({ id: orders.id });
+    .where(and(eq(orders.id, id), isNotNull(orders.customerPhone), inArray(orders.status, routeStatuses.filter((s) => s !== "entregue")), gte(orders.deliveryDate, lisbonNow(now).date))).returning({ id: orders.id });
   return rows.length > 0;
 }
 
