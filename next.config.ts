@@ -17,7 +17,7 @@ const config: NextConfig = {
   cacheComponents: true, // 'use cache' + tags, ver AGENTS.md
   partialPrefetching: true,
   transpilePackages: ["uizg"],
-  images: { remotePatterns: [{ protocol: "https", hostname: "*.public.blob.vercel-storage.com" }] }, // fotos enviadas no admin
+  images: { remotePatterns: [{ protocol: "https", hostname: "*.public.blob.vercel-storage.com" }], formats: ["image/avif", "image/webp"] }, // fotos enviadas no admin
   // Lidos do disco por src/lib/legacy-orders.ts, na página dos links antigos e ao importar no admin: sem isto podiam faltar na Vercel.
   outputFileTracingIncludes: { "/pedido.html": ["./data/*.js"], "/admin/pedidos/**": ["./data/*.js"] },
   // O #separador fica no browser, que o volta a aplicar ao destino.

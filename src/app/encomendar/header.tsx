@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Text } from "uizg";
@@ -15,10 +16,8 @@ export async function ShopHeader() {
   return (
     <header className={styles.header}>
       <Link href="/" className={styles.brand} aria-label="Bué FIT!, página inicial">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/images/logo.png" alt="" width={56} height={56} />
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/images/wordmark.png" alt="" className={styles.wordmark} />
+        <Image src="/images/logo.png" alt="" width={56} height={56} loading="eager" />
+        <Image src="/images/wordmark.png" alt="" width={76} height={40} loading="eager" className={styles.wordmark} />
       </Link>
       <Text size="sm" tone="muted" className={styles.tagline}>{shop.tagline}</Text>
       <Suspense fallback={null}><Customer /></Suspense>

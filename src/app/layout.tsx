@@ -4,8 +4,9 @@ import { siteUrl } from "@/lib/site-url";
 import { Visits } from "./visits";
 import "./globals.css";
 
-const baloo = Baloo_2({ subsets: ["latin", "latin-ext"], variable: "--font-baloo" });
-const nunito = Nunito({ subsets: ["latin", "latin-ext"], variable: "--font-nunito" });
+// Só se pré-carrega o alfabeto básico, que tem os acentos portugueses. Os outros caracteres descarregam-se se aparecerem.
+const baloo = Baloo_2({ subsets: ["latin"], variable: "--font-baloo" });
+const nunito = Nunito({ subsets: ["latin"], variable: "--font-nunito" });
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
