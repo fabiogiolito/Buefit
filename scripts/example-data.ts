@@ -4,6 +4,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, eq, gte, inArray, like, or } from "drizzle-orm";
 import { readCatalog, readSettings } from "../src/db/catalog.ts";
+import { customerCodeHash, randomCustomerCode } from "../src/db/codes.ts";
 import { addMovement, setUseCredits, type NewMovement } from "../src/db/credits.ts";
 import { db } from "../src/db/index.ts";
 import { isLocalDatabase } from "../src/db/local.ts";
@@ -173,6 +174,9 @@ await db.transaction(async (tx) => {
   await tx.update(t.customers).set({ lastLoginAt: now, updatedAt: now }).where(eq(t.customers.phone, known));
   await tx.insert(t.customerSessions).values([1, 2].map(() =>
     ({ tokenHash: randomBytes(32).toString("hex"), customerId: ids.get(known)!, phone: known, expiresAt: new Date(now.getTime() + 365 * 864e5) })));
+
+  /* Outro com link de entrada. O código perde-se aqui, como no admin: para o usar, cria-se outro na ficha. */
+  await tx.update(t.customers).set({ accessCodeHash: customerCodeHash(randomCustomerCode()), accessCodeAt: now, updatedAt: now }).where(eq(t.customers.phone, customers[1].phone));
 
   /* Créditos: um pedido por aprovar que os quer usar, um coberto em parte e um por inteiro, de três clientes. */
   const userId = user?.id ?? null;

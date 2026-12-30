@@ -28,6 +28,7 @@ type Props = {
 export function StatusActions({ order, onVersion, className }: Props) {
   const [pending, startTransition] = useTransition();
   const { id, status } = order;
+  const number = orderNumber(order.reference);
   const next = nextStep[status];
 
   const run = (action: () => Promise<StatusResult>) => startTransition(async () => {
@@ -35,7 +36,7 @@ export function StatusActions({ order, onVersion, className }: Props) {
     if (!result) return;
     if (!result.ok) {
       announce({
-        title: `${orderNumber(id)} já tinha sido alterado`,
+        title: `${number} já tinha sido alterado`,
         description: result.current ? `Está agora como “${statusLabels[result.current]}”. Nada foi mudado.` : "O pedido não foi encontrado.",
         color: "warning",
       });
@@ -44,7 +45,7 @@ export function StatusActions({ order, onVersion, className }: Props) {
     const { from, to } = result;
     onVersion?.(result.previousVersion, result.version);
     announce({
-      title: `${orderNumber(id)}: ${statusLabels[to]}`,
+      title: `${number}: ${statusLabels[to]}`,
       description: [creditMessage(result.credits), to === "aprovado" && result.paymentStatus === "por_combinar" && "Falta registar o método de pagamento."].filter(Boolean).join(" ") || undefined,
       color: "success",
       duration: 8000,
@@ -59,7 +60,7 @@ export function StatusActions({ order, onVersion, className }: Props) {
   if (status === "arquivado") {
     return (
       <div className={className}>
-        <Button icon="archiveRestore" aria-disabled={pending} onClick={() => pending || run(() => restore(id))}>Repor<span className="visually-hidden"> {orderNumber(id)}</span></Button>
+        <Button icon="archiveRestore" aria-disabled={pending} onClick={() => pending || run(() => restore(id))}>Repor<span className="visually-hidden"> {number}</span></Button>
       </div>
     );
   }
@@ -67,10 +68,10 @@ export function StatusActions({ order, onVersion, className }: Props) {
     <div className={className}>
       {next && (
         <Button variant="fill" color="primary" aria-disabled={pending} onClick={() => change(next.to)}>
-          {next.label}<span className="visually-hidden"> {orderNumber(id)}</span>
+          {next.label}<span className="visually-hidden"> {number}</span>
         </Button>
       )}
-      <Dropdown icon="more" hideChevron align="right" menuSize="md" triggerLabel={`Mudar estado de ${orderNumber(id)}`}>
+      <Dropdown icon="more" hideChevron align="right" menuSize="md" triggerLabel={`Mudar estado de ${number}`}>
         {orderStatuses.filter((s) => s !== status && s !== "arquivado").map((s) => (
           <ListItem key={s} label={`Mudar para ${statusLabels[s].toLowerCase()}`} onClick={() => change(s)} />
         ))}

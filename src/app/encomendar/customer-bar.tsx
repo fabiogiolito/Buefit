@@ -1,13 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
-import { Button, Modal, Text } from "uizg";
+import { Button, Text } from "uizg";
 import { formatEuro } from "@/lib/format";
 import type { Me } from "@/server/customer";
 import { leave } from "./login-actions";
-import { PhoneLogin } from "./phone-login";
-import { customer, forgetDevice, owner, OWNER_KEY, pendingCode, zoneChoice } from "./store";
+import { customer, forgetDevice, owner, OWNER_KEY, pendingCode, rememberPlace, zoneChoice } from "./store";
 import styles from "./encomendar.module.css";
 
 /* Põe os dados deste aparelho de acordo com a sessão. Quem nunca entrou não perde nada. */
@@ -27,11 +26,9 @@ function syncDevice(me: Me | null) {
 }
 
 /* O topo da loja: quem está identificado, ou "Entrar". Monta-se uma só vez por página, em header.tsx. */
-export function CustomerBar({ me, login, whatsapp }: { me: Me | null; login: boolean; whatsapp: string }) {
+export function CustomerBar({ me }: { me: Me | null }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const greeting = useRef<HTMLParagraphElement>(null);
-  const entered = useRef(false);
+  const path = usePathname();
 
   const id = me?.id;
   // Só quando muda o cliente: os dados da ficha não se voltam a impor ao que a pessoa escreve.
@@ -43,12 +40,8 @@ export function CustomerBar({ me, login, whatsapp }: { me: Me | null; login: boo
   useEffect(() => {
     const left = before.current && !id;
     before.current = id;
-    // O botão com o foco desapareceu: "Sair" ao sair, e a janela ao entrar por ela.
-    if (left && document.activeElement === document.body) enter.current?.querySelector("button")?.focus({ preventScroll: true });
-    if (id && entered.current) {
-      entered.current = false;
-      greeting.current?.focus();
-    }
+    // O botão "Sair", que tinha o foco, desapareceu.
+    if (left && document.activeElement === document.body) enter.current?.querySelector("a")?.focus({ preventScroll: true });
   }, [id]);
 
   /* Entrar ou sair noutro separador, e voltar atrás para uma página que o browser guardou inteira. */
@@ -63,28 +56,17 @@ export function CustomerBar({ me, login, whatsapp }: { me: Me | null; login: boo
     };
   }, [router]);
 
-  /* O Next guarda a página escondida ao navegar: a janela não pode ficar aberta. */
-  useLayoutEffect(() => () => setOpen(false), []);
-
   if (me) {
     const first = me.name?.trim().split(/\s+/)[0];
     return (
       <div className={styles.customer}>
-        <p ref={greeting} tabIndex={-1}><b>{first ? `Olá, ${first}` : "Olá"}</b>{me.balanceCents > 0 && <span>{formatEuro(me.balanceCents)} em créditos</span>}</p>
+        <p><b>{first ? `Olá, ${first}` : "Olá"}</b>{me.balanceCents > 0 && <span>{formatEuro(me.balanceCents)} em créditos</span>}</p>
         <LeaveButton />
       </div>
     );
   }
-  if (!login) return null;
-  return (
-    <div ref={enter} className={styles.customer}>
-      <Button size="sm" variant="ghost" icon="user" onClick={() => setOpen(true)}>Entrar</Button>
-      <Modal open={open} onClose={() => setOpen(false)} hideClose size="sm" title="Entrar" description="Confirma o teu número para preencheres os teus dados e veres os teus créditos."
-        footer={<Button variant="ghost" onClick={() => setOpen(false)}>Cancelar</Button>}>
-        {open && <PhoneLogin whatsapp={whatsapp} onEntered={() => { entered.current = true; }} onSkip={() => setOpen(false)} />}
-      </Modal>
-    </div>
-  );
+  if (path === "/login") return null;
+  return <div ref={enter} className={styles.customer}><Button size="sm" variant="ghost" icon="user" href="/login" onClick={rememberPlace}>Entrar</Button></div>;
 }
 
 /* A página volta sem sessão, e é isso que limpa os dados do aparelho, em syncDevice(). */

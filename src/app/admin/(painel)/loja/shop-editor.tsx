@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useRef, useState, type RefObject } from "react";
-import { Badge, Button, confirm, EmptyState, Field, Input, NumberInput, Segmented, Select, Text, Textarea, toast } from "uizg";
+import { Badge, Button, confirm, EmptyState, Field, Input, NumberInput, Radio, Segmented, Select, Text, Textarea, toast } from "uizg";
 import { isPending, type DietInfo } from "@/lib/catalog";
 import { fillTemplate, formatEuro, whatsappUrl } from "@/lib/format";
 import { messageVariables, requiredVariables, templateError } from "@/lib/messages";
@@ -28,6 +28,7 @@ const typeNames = { alergeneo: "Alergéneos", dieta: "Dietas especiais" };
 const messageNames: Record<string, { label: string; hint: string }> = {
   order: { label: "Mensagem do pedido", hint: "O cliente envia-a ao terminar a encomenda." },
   reminder: { label: "Mensagem de lembrete", hint: "A equipa envia-a antes da entrega." },
+  login: { label: "Mensagem do link de entrada", hint: "A equipa envia-a ao cliente, a partir da ficha dele." },
 };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -101,10 +102,19 @@ export function ShopEditor({ zones, payments, diets, items, settings, codes, ver
           ))}
         </section>
 
+        <section className={css.stack} aria-label="Como se faz o pedido">
+          <Text as="h2" size="lg" weight="medium">Como se faz o pedido</Text>
+          <Radio name="modo" checked={login.mode === "livre"} onChange={() => setLogin({ mode: "livre" })} label="Pedido livre, enviado por WhatsApp"
+            description="O cliente escreve o telemóvel, faz o pedido e envia a mensagem com o link." />
+          <Radio name="modo" checked={login.mode === "confirmar"} onChange={() => setLogin({ mode: "confirmar" })} label="Confirmar o número antes de encomendar"
+            description="Recebe primeiro um código por WhatsApp. Se o código falhar, encomenda na mesma e o pedido fica “Número por confirmar”." />
+          {!codes && login.mode === "confirmar" && <Text size="sm">O envio de códigos está desligado, porque faltam as chaves. Até lá, funciona como pedido livre.</Text>}
+        </section>
+
         <section className={css.stack} aria-label="Códigos por WhatsApp">
           <Text as="h2" size="lg" weight="medium">Códigos por WhatsApp</Text>
-          <Text size="sm" tone="muted">Confirmam o número de quem encomenda. Se não der para enviar, a encomenda faz-se na mesma e fica “Número por confirmar”.</Text>
-          <Text>{codes ? codesText(codes) : "O envio está desligado: faltam as chaves."}</Text>
+          <Text size="sm" tone="muted">Servem para o cliente entrar na loja e, se escolheres essa opção, para confirmar o número antes de encomendar.</Text>
+          <Text>{codes ? codesText(codes) : "O envio está desligado: faltam as chaves. Os clientes entram com o link ou o código que lhes envias."}</Text>
           <Field label="Máximo de códigos por dia" error={!!errors.loginDaily} hint={errors.loginDaily ?? "Cada código tem um custo. Com 0 não se envia nenhum."}><NumberInput hideStepper min={0} max={5000} value={login.dailyCodes} onValueChange={(dailyCodes) => setLogin({ dailyCodes })} /></Field>
           <Field label="Indicativos permitidos" error={!!errors.loginCountries} hint={errors.loginCountries ?? "Separados por vírgulas, por exemplo 351, 34. Cada país tem outro preço, e o 1 abrange toda a América do Norte e parte das Caraíbas."}>
             <Input autoComplete="off" value={login.countries} onChange={(e) => setLogin({ countries: e.target.value })} />

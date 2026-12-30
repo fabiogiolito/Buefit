@@ -19,11 +19,12 @@ export async function clearSessionCookie() {
 }
 
 /* O cliente desta sessão, ou null. É a única forma de a loja saber quem é e que saldo tem. Uma só leitura por pedido,
-   sempre dentro de <Suspense> e nunca dentro de "use cache". */
+   sempre dentro de <Suspense> e nunca dentro de "use cache". Vai para o browser: `id` é o publicId, nunca o id da base de dados. */
 export const currentCustomer = cache(async () => {
   const token = await sessionToken();
   const customer = token && await customerBySession(db, token);
   if (!customer) return null;
-  return { ...customer, address: customer.address ?? "", balanceCents: (await balanceOf(db, customer.id)).totalCents };
+  const { id, publicId, name, phone, address, zoneId } = customer;
+  return { id: publicId, name, phone, address: address ?? "", zoneId, balanceCents: (await balanceOf(db, id)).totalCents };
 });
 export type Me = NonNullable<Awaited<ReturnType<typeof currentCustomer>>>;

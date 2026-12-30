@@ -1,21 +1,23 @@
-/* Entrada dos clientes na loja: códigos enviados por WhatsApp e sessões. Não envia mensagens nem mexe em cookies.
-   Na base de dados só ficam hashes: nem o código, nem o `challenge`, nem o token da sessão. */
-import { createHash, randomBytes, randomInt } from "node:crypto";
+/* Entrada dos clientes na loja: códigos enviados por WhatsApp, códigos de cliente e sessões. Não envia mensagens nem mexe em cookies.
+   Na base de dados só ficam hashes: nem os códigos, nem o `challenge`, nem o token da sessão. */
+import { randomBytes, randomInt } from "node:crypto";
 import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { lockSeconds } from "../lib/lockout.ts";
+import { customerCodeHash, parseCustomerCode, randomCustomerCode, sha256 } from "./codes.ts";
 import { findOrCreateCustomer, lockCustomers } from "./customers.ts";
 import type { Db, Tx } from "./index.ts";
 import * as t from "./schema.ts";
 
-const { customers, customerSessions: sessions, loginCodes: codes } = t;
+const { codeFailures: failures, customers, customerSessions: sessions, loginCodes: codes } = t;
 
 /* O limite por IP é mais alto porque os operadores móveis partilham o mesmo IP por muitos clientes. */
 const LIMITS = { phoneHour: 3, phoneDay: 6, ipHour: 20 };
 const MAX_ATTEMPTS = 5;
 export const SESSION_DAYS = 365;
 
-const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const newExpiry = () => new Date(Date.now() + SESSION_DAYS * 864e5);
 const lastDay = sql`now() - interval '1 day'`;
+const sameVersion = { updatedAt: sql`${customers.updatedAt}` };
 
 /* ---------- Códigos ---------- */
 
@@ -45,7 +47,19 @@ export async function failCode(db: Db, id: number, error: string) {
   await db.update(codes).set({ error }).where(eq(codes.id, id));
 }
 
-export type CodeResult = { ok: true; token: string; expiresAt: Date } | { ok: false; reason: "errado" | "expirado" };
+export type NewSession = { ok: true; token: string; expiresAt: Date };
+
+/* Abre a sessão de quem provou quem é. */
+async function openSession(tx: Tx, customerId: number, phone: string): Promise<NewSession> {
+  // Entrar não é editar a ficha: `updatedAt` fica igual, para não dar conflito a quem a tem aberta no admin.
+  await tx.update(customers).set({ lastLoginAt: sql`now()`, ...sameVersion }).where(eq(customers.id, customerId));
+  const [token, expiresAt] = [randomBytes(32).toString("base64url"), newExpiry()];
+  await tx.delete(sessions).where(lt(sessions.expiresAt, sql`now()`));
+  await tx.insert(sessions).values({ tokenHash: sha256(token), customerId, phone, expiresAt });
+  return { ok: true, token, expiresAt };
+}
+
+export type CodeResult = NewSession | { ok: false; reason: "errado" | "expirado" };
 
 /* Troca um código certo por uma sessão. Um código errado devolve-se sem lançar erro, para a tentativa ficar gravada. */
 export async function useCode(tx: Tx, challenge: string, code: string): Promise<CodeResult> {
@@ -58,12 +72,7 @@ export async function useCode(tx: Tx, challenge: string, code: string): Promise<
 
   await tx.update(codes).set({ usedAt: sql`now()` }).where(eq(codes.id, row.id));
   const customer = await findOrCreateCustomer(tx, row.phone, { name: null, zoneId: null, address: "" });
-  // Entrar não é editar a ficha: `updatedAt` fica igual, para não dar conflito a quem a tem aberta no admin.
-  await tx.update(customers).set({ lastLoginAt: sql`now()`, updatedAt: sql`${customers.updatedAt}` }).where(eq(customers.id, customer.id));
-  const [token, expiresAt] = [randomBytes(32).toString("base64url"), newExpiry()];
-  await tx.delete(sessions).where(lt(sessions.expiresAt, sql`now()`));
-  await tx.insert(sessions).values({ tokenHash: sha256(token), customerId: customer.id, phone: row.phone, expiresAt });
-  return { ok: true, token, expiresAt };
+  return openSession(tx, customer.id, row.phone);
 }
 
 /* O resumo das últimas 24 horas, para a página Loja. */
@@ -74,13 +83,53 @@ export async function codeSummary(db: Db | Tx) {
   return { ...totals, lastError: last?.error ?? null };
 }
 
+/* ---------- Código de cliente ---------- */
+
+/* Cria o código que a equipa envia, ou anula o que existe com `create = false`. Trocar ou anular termina as sessões do cliente.
+   O código só existe na resposta. null = já não é como o ecrã mostrava: o cliente desapareceu ou alguém mexeu no código. */
+export async function setCustomerCode(tx: Tx, customerId: number, had: boolean, create: boolean): Promise<{ code: string; name: string | null; phone: string } | null> {
+  await lockCustomers(tx, "partilhado");
+  const [row] = await tx.select().from(customers).where(eq(customers.id, customerId)).for("update");
+  if (!row || row.mergedIntoId || (row.accessCodeHash !== null) !== had) return null;
+  const code = create ? randomCustomerCode() : "";
+  await tx.update(customers).set({ accessCodeHash: create ? customerCodeHash(code) : null, accessCodeAt: create ? new Date() : null, ...sameVersion }).where(eq(customers.id, customerId));
+  if (had) await endSessions(tx, customerId);
+  return { code, name: row.name, phone: row.phone };
+}
+
+export type CustomerCodeResult = NewSession | { ok: false; reason: "errado" | "bloqueado"; waitSeconds: number };
+
+/* Troca um código de cliente por uma sessão. Os erros contam por IP e em Postgres, para valerem em todas as instâncias, e um de
+   cada vez: envios simultâneos não escapam à contagem. Durante o bloqueio nem se olha para o código, e tentar não o prolonga.
+   ponytail: um só fecho para toda a loja, como nos códigos por WhatsApp; se houver fila, passar a um por IP. */
+export async function redeemCustomerCode(tx: Tx, input: string, ip: string, now = new Date()): Promise<CustomerCodeResult> {
+  await lockCustomers(tx, "partilhado");
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('buefit:codigo-cliente'))`);
+  await tx.delete(failures).where(lt(failures.blockedUntil, new Date(now.getTime() - 864e5)));
+  const [before] = await tx.select().from(failures).where(eq(failures.ip, ip));
+  const left = before ? Math.ceil((before.blockedUntil.getTime() - now.getTime()) / 1000) : 0;
+  if (left > 0) return { ok: false, reason: "bloqueado", waitSeconds: left };
+
+  const code = parseCustomerCode(input);
+  const [customer] = code ? await tx.select({ id: customers.id, phone: customers.phone }).from(customers).where(eq(customers.accessCodeHash, sha256(code))) : [];
+  if (customer) {
+    await tx.delete(failures).where(eq(failures.ip, ip));
+    return openSession(tx, customer.id, customer.phone);
+  }
+  const total = (before?.failures ?? 0) + 1;
+  const waitSeconds = lockSeconds(total);
+  const values = { failures: total, blockedUntil: new Date(now.getTime() + waitSeconds * 1000) };
+  await tx.insert(failures).values({ ip, ...values }).onConflictDoUpdate({ target: failures.ip, set: values });
+  return { ok: false, reason: "errado", waitSeconds };
+}
+
 /* ---------- Sessões ---------- */
 
 const valid = (token: string) => and(eq(sessions.tokenHash, sha256(token)), gt(sessions.expiresAt, sql`now()`));
 
-/* `phone` é o número confirmado nesta sessão, que pode não ser o principal da ficha. Nunca devolve as notas da equipa. */
+/* `phone` é o número desta sessão, que pode não ser o principal da ficha. Nunca devolve as notas da equipa. */
 export async function customerBySession(db: Db | Tx, token: string) {
-  const [row] = await db.select({ id: customers.id, name: customers.name, phone: sessions.phone, address: customers.lastAddress, zoneId: customers.lastZoneId })
+  const [row] = await db.select({ id: customers.id, publicId: customers.publicId, name: customers.name, phone: sessions.phone, address: customers.lastAddress, zoneId: customers.lastZoneId })
     .from(sessions).innerJoin(customers, eq(customers.id, sessions.customerId)).where(valid(token));
   return row ?? null;
 }

@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { db } from "@/db";
 import { readSettings } from "@/db/catalog";
-import { endSession, failCode, reserveCode, useCode as redeemCode, type CodeResult } from "@/db/customer-login";
+import { endSession, failCode, redeemCustomerCode, reserveCode, useCode as redeemCode, type CodeResult, type CustomerCodeResult, type NewSession } from "@/db/customer-login";
 import { normalizePhone } from "@/lib/phone";
 import { clearSessionCookie, saveSessionCookie, sessionToken } from "@/server/customer";
 import { clientIp, errorCode } from "@/server/request";
@@ -34,6 +34,12 @@ export async function requestCode(input: string): Promise<RequestResult> {
   return { ok: false, reason: "falha" };
 }
 
+async function startSession({ token, expiresAt }: NewSession) {
+  const previous = await sessionToken();
+  if (previous) await endSession(db, previous); // o cookie só guarda uma
+  await saveSessionCookie(token, expiresAt);
+}
+
 export type ConfirmResult = { ok: true } | { ok: false; reason: Extract<CodeResult, { ok: false }>["reason"] | "falha" };
 
 export async function confirmCode(challenge: string, code: string): Promise<ConfirmResult> {
@@ -41,11 +47,27 @@ export async function confirmCode(challenge: string, code: string): Promise<Conf
   try {
     const result = await db.transaction((tx) => redeemCode(tx, challenge, code));
     if (!result.ok) return result;
-    const previous = await sessionToken();
-    if (previous) await endSession(db, previous); // o cookie só guarda uma
-    await saveSessionCookie(result.token, result.expiresAt);
+    await startSession(result);
   } catch (error) {
     console.error("Falha a confirmar um código:", errorCode(error));
+    return { ok: false, reason: "falha" };
+  }
+  refresh();
+  return { ok: true };
+}
+
+export type EnterResult = { ok: true } | Extract<CustomerCodeResult, { ok: false }> | { ok: false; reason: "falha" };
+
+/* Com o código de cliente, escrito ou vindo do link. A resposta a um código errado é sempre a mesma: não diz se existiu, se foi anulado nem de quem era. */
+export async function enterWithCode(input: string): Promise<EnterResult> {
+  if (typeof input !== "string" || !input.trim()) return { ok: false, reason: "falha" };
+  try {
+    const ip = await clientIp();
+    const result = await db.transaction((tx) => redeemCustomerCode(tx, input.slice(0, 2000), ip));
+    if (!result.ok) return result;
+    await startSession(result);
+  } catch (error) {
+    console.error("Falha a entrar com um código de cliente:", errorCode(error));
     return { ok: false, reason: "falha" };
   }
   refresh();

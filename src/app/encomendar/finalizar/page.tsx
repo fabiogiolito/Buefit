@@ -7,7 +7,7 @@ import { getActiveMenu, getCatalog } from "@/server/catalog";
 import { currentCustomer } from "@/server/customer";
 import { getDeliveryDays } from "@/server/delivery";
 import { getSettings, getZones } from "@/server/settings";
-import { whatsappMode } from "@/server/whatsapp";
+import { asksCode } from "@/server/whatsapp";
 import { Checkout } from "./checkout";
 import styles from "../encomendar.module.css";
 
@@ -23,7 +23,7 @@ async function Loaded() {
       whatsapp={settings.contacts.whatsapp}
       credits={credits}
       me={me}
-      login={whatsappMode() !== "desligado"}
+      confirm={asksCode(settings.login)}
       note={settings.shop.confirmNote}
     />
   );

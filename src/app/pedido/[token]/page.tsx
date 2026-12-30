@@ -9,7 +9,8 @@ import { isConfirmed } from "@/lib/credits";
 import { formatDate } from "@/lib/dates";
 import { fillTemplate, formatEuro, orderNumber, whatsappUrl } from "@/lib/format";
 import { siteUrl } from "@/lib/site-url";
-import { getPublicOrder, type PublicOrder } from "@/server/orders";
+import { getUser } from "@/server/auth";
+import { getPublicOrder, orderIdByToken, type PublicOrder } from "@/server/orders";
 import { getSettings } from "@/server/settings";
 import { SendOrder } from "./send-order";
 
@@ -26,7 +27,7 @@ const STATUS: Record<Exclude<PublicOrder["status"], "arquivado">, string> = {
 function orderMessage(order: PublicOrder, template: string, token: string) {
   const day = formatDate(order.deliveryDate);
   return fillTemplate(template, {
-    numero: orderNumber(order.id), nome: order.firstName, dia: day, data: day, zona: order.zoneName, total: formatEuro(order.totalCents - order.creditCents),
+    numero: orderNumber(order.reference), nome: order.firstName, dia: day, data: day, zona: order.zoneName, total: formatEuro(order.totalCents - order.creditCents),
     link: `${siteUrl}/pedido/${token}`,
     itens: order.items.map((i) => `- ${i.quantity}x ${i.name}${i.sizeName ? ` (${i.sizeName})` : ""}${i.description ? `: ${i.description}` : ""}`).join("\n"),
   });
@@ -38,7 +39,7 @@ async function Order({ params, searchParams }: PageProps<"/pedido/[token]">) {
   const order = await getPublicOrder(token);
   if (!order) notFound();
   const { contacts, messages } = await getSettings();
-  const number = orderNumber(order.id);
+  const number = orderNumber(order.reference);
   const contact = contacts.whatsapp && (
     <div className={styles.actions}>
       <Button href={whatsappUrl(contacts.whatsapp)} {...{ target: "_blank", rel: "noreferrer" }}>Falar no WhatsApp</Button>
@@ -69,8 +70,8 @@ async function Order({ params, searchParams }: PageProps<"/pedido/[token]">) {
       <section className={styles.box}>
         <h2>Itens</h2>
         <ul className={styles.lines}>
-          {order.items.map((item) => (
-            <li key={item.id}>
+          {order.items.map((item, i) => (
+            <li key={i}>
               <div className={styles.lineTop}>
                 <p>{item.quantity} × <span className={styles.tag}>{item.sizeName ?? item.categoryName}</span><b>{item.name}</b></p>
                 <LinePrice line={item} />
@@ -90,11 +91,19 @@ async function Order({ params, searchParams }: PageProps<"/pedido/[token]">) {
   );
 }
 
+/* Só para quem tem sessão da equipa. Tem o seu Suspense: a página do cliente não espera por isto, e sem o cookie da equipa nem há consulta. */
+async function AdminLink({ params }: Pick<PageProps<"/pedido/[token]">, "params">) {
+  if (!(await getUser())) return null;
+  const id = await orderIdByToken((await params).token);
+  return id && <div><Button icon="arrowUpRight" href={`/admin/pedidos/${id}`}>Abrir no admin</Button></div>;
+}
+
 export default function Page(props: PageProps<"/pedido/[token]">) {
   return (
     <>
       <ShopHeader />
       <main className={styles.order}>
+        <Suspense fallback={null}><AdminLink params={props.params} /></Suspense>
         <Suspense fallback={<div className={styles.skeleton} role="status" aria-label="A carregar" />}><Order {...props} /></Suspense>
       </main>
     </>

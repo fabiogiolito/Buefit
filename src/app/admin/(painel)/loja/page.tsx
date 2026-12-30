@@ -47,7 +47,7 @@ export default async function Page() {
       diets={diets.map((d) => ({ key: d.key, name: d.name, type: d.type, state: itemState(d) }))}
       items={items}
       settings={{ poke: { baseCents: base[0]?.priceCents ?? null, includedIngredients, extraIngredientCents }, whatsapp: setting("contacts").whatsapp, messages: setting("messages"),
-        login: { dailyCodes: setting("login").dailyCodes, countries: setting("login").countries.join(", ") } }}
+        login: { mode: setting("login").mode, dailyCodes: setting("login").dailyCodes, countries: setting("login").countries.join(", ") } }}
       codes={whatsappMode() === "desligado" ? null : codes}
       versions={{ poke: versions.poke ?? "", contacts: versions.contacts ?? "", messages: versions.messages ?? "", login: versions.login ?? "" }}
     />

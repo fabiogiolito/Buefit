@@ -61,7 +61,7 @@ test("criar: totais do servidor, nasce recebido e um toque duplo não cria dois"
   assert.equal(order.status, "recebido");
   assert.deepEqual(order.history.map((h) => [h.from, h.to, h.by]), [[null, "recebido", "Teste"]]);
   assert.deepEqual([order.amounts.subtotalCents, order.amounts.packDiscountCents, order.amounts.manualDiscountCents, order.amounts.totalCents], [7600, 200, 100, 7700]);
-  assert.deepEqual(await createOrder(tx, parseDraft(draft), token, user.id), { id });
+  assert.deepEqual(await createOrder(tx, parseDraft(draft), token, user.id), { id, reference: order.reference });
 
   const invalid = await createOrder(tx, parseDraft({ ...draft, items: [], name: " ", phone: "12", discount: "-1", zoneId: "1" }), "outro", user.id);
   assert.ok("errors" in invalid);

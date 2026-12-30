@@ -17,7 +17,7 @@ import styles from "../agenda.module.css";
 import { DeliveryCard, wantsCredits } from "./delivery-card";
 
 export type Delivery = {
-  id: number; status: OrderStatus; name: string; phone: string | null; phoneVerified: boolean | null; zoneId: number; zoneName: string; routePosition: number | null;
+  id: number; reference: string; status: OrderStatus; name: string; phone: string | null; phoneVerified: boolean | null; zoneId: number; zoneName: string; routePosition: number | null;
   address: string; notes: string | null; internalNotes: string | null; summary: string;
   totalCents: number; useCredits: boolean; creditCents: number; receivedCents: number; balanceCents: number; dueCents: number; paymentStatus: PaymentStatus; hasMethod: boolean; methodName: string | null; paidOn: string | null;
   mapUrl: string | null;
@@ -75,8 +75,8 @@ export function DayRoute({ date, past, view, deliveries, created, zones, methods
   const placeOrder = (i: number, ids: number[], id: number) => {
     const all = idsOf(groups);
     all[i] = ids;
-    const name = groups[i].orders.find((o) => o.id === id)!.name;
-    reorder(all.flat(), `${orderNumber(id)}, ${name}, passou para a posição ${ids.indexOf(id) + 1} de ${ids.length} em ${groups[i].name}`);
+    const { reference, name } = groups[i].orders.find((o) => o.id === id)!;
+    reorder(all.flat(), `${orderNumber(reference)}, ${name}, passou para a posição ${ids.indexOf(id) + 1} de ${ids.length} em ${groups[i].name}`);
   };
 
   /* Um cartão que muda de lista leva o foco com ele e perde-o: passa para o título da lista. */
@@ -144,7 +144,7 @@ export function DayRoute({ date, past, view, deliveries, created, zones, methods
             <ul className={styles.created}>
               {created.map((d) => (
                 <li key={d.id}>
-                  <div><Link href={`/admin/pedidos/${d.id}`}>{orderNumber(d.id)} {d.name}</Link><Text size="sm" tone="muted">{d.zoneName} · {d.summary}</Text></div>
+                  <div><Link href={`/admin/pedidos/${d.id}`}>{orderNumber(d.reference)} {d.name}</Link><Text size="sm" tone="muted">{d.zoneName} · {d.summary}</Text></div>
                   {d.phone && <WhatsAppButton phone={d.phone} aria-label={`WhatsApp de ${d.name} (abre num separador novo)`} />}
                 </li>
               ))}
@@ -177,8 +177,8 @@ function SortableOrders({ orders, onReorder, children }: { orders: Delivery[]; o
   return (
     <ol className={styles.orders} {...containerProps}>
       {orders.map((order, i) => {
-        const { draggable, onDragStart, onDragEnd, "aria-keyshortcuts": shortcuts, ...target } = itemProps(String(order.id), orderNumber(order.id));
-        const name = `${orderNumber(order.id)}, ${order.name}`;
+        const { draggable, onDragStart, onDragEnd, "aria-keyshortcuts": shortcuts, ...target } = itemProps(String(order.id), orderNumber(order.reference));
+        const name = `${orderNumber(order.reference)}, ${order.name}`;
         return (
           <li key={order.id} {...target} className={styles.sortable} data-dragging={dragging === String(order.id) || undefined}>
             {orders.length > 1 && (
@@ -215,7 +215,7 @@ function PrintSheet({ date, groups }: { date: string; groups: RouteGroup<Deliver
           {group.orders.map((d) => (
             <article key={d.id}>
               <div>
-                <p><strong>{route.indexOf(d) + 1}. {orderNumber(d.id)} {d.name}</strong>{d.phone && ` · ${formatPhone(d.phone)}`}</p>
+                <p><strong>{route.indexOf(d) + 1}. {orderNumber(d.reference)} {d.name}</strong>{d.phone && ` · ${formatPhone(d.phone)}`}</p>
                 <p>{d.address || (d.phone ? "Sem morada" : "Morada apagada")}</p>
                 <p>{d.summary}</p>
                 {d.notes && <p>Notas: {d.notes}</p>}

@@ -117,7 +117,7 @@ export async function save(id: number, version: string, input: unknown): Promise
   return order ? { ok: true, order, credits: result.credits } : { ok: false, reason: "missing" };
 }
 
-export async function create(token: string, input: unknown): Promise<{ id: number } | { errors: DraftErrors }> {
+export async function create(token: string, input: unknown): Promise<{ id: number; reference: string } | { errors: DraftErrors }> {
   const user = await requireUser();
   if (typeof token !== "string" || !/^[\w-]{22}$/.test(token)) return { errors: { items: "Recarrega a página e tenta outra vez." } };
   const draft = parseDraft(input);

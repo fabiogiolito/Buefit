@@ -1,6 +1,6 @@
 /* Ler, calcular e gravar pedidos no admin. Recebe sempre a ligação ou a transação, e corre também em
    scripts e testes: a sessão verifica-se em quem chama (páginas e server actions). */
-import { and, asc, count, desc, eq, gte, inArray, lt, lte, ne, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, lt, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { dueCents, isConfirmed, paidAtOn, paidByCredits, type CreditChange } from "../lib/credits.ts";
 import { parseRef, resolveItem, shopData, type CartRef } from "../lib/cart.ts";
 import { isDate, lisbonNow } from "../lib/dates.ts";
@@ -12,6 +12,7 @@ import { parseEuro } from "../lib/format.ts";
 import type { Period, Week } from "../lib/menu.ts";
 import { normalizePhone } from "../lib/phone.ts";
 import { readCatalog, readSettings } from "./catalog.ts";
+import { parseReference, randomReference } from "./codes.ts";
 import { balanceOf, settleOrder, waitingBalance } from "./credits.ts";
 import { customerByPhone, findOrCreateCustomer, lockCustomers } from "./customers.ts";
 import type { Db, Tx } from "./index.ts";
@@ -197,17 +198,25 @@ export async function insertLine(tx: Tx, orderId: number, line: OrderLine, posit
   }
 }
 
+/* Uma referência que nenhum pedido usa. Se dois a sortearem no mesmo instante, o índice único recusa o segundo. */
+export async function freeReference(db: Source, draw = randomReference): Promise<string> {
+  for (;;) {
+    const reference = draw();
+    if (!(await db.$count(t.orders, eq(t.orders.reference, reference)))) return reference;
+  }
+}
+
 /* `token` nasce na página do formulário e é único: um toque duplo devolve o pedido já criado. */
-export async function createOrder(tx: Tx, draft: OrderDraft, token: string, userId: number): Promise<{ id: number } | { errors: DraftErrors }> {
+export async function createOrder(tx: Tx, draft: OrderDraft, token: string, userId: number): Promise<{ id: number; reference: string } | { errors: DraftErrors }> {
   const { errors, lines, amounts, phone, zone } = await resolveDraft(tx, draft, null);
   if (Object.keys(errors).length || !phone || !zone) return { errors };
   const customer = await findOrCreateCustomer(tx, phone, { name: draft.name, zoneId: zone.id, address: draft.address });
   const [order] = await tx.insert(t.orders).values({
-    token, status: "recebido", customerId: customer.id, customerName: draft.name, customerPhone: phone,
+    reference: await freeReference(tx), token, status: "recebido", customerId: customer.id, customerName: draft.name, customerPhone: phone,
     zoneId: zone.id, zoneName: zone.name, address: draft.address, notes: draft.notes || null, internalNotes: draft.internalNotes || null,
     deliveryDate: draft.deliveryDate, useCredits: draft.useCredits, ...amountColumns(amounts),
-  }).onConflictDoNothing({ target: t.orders.token }).returning({ id: t.orders.id });
-  if (!order) return (await tx.select({ id: t.orders.id }).from(t.orders).where(eq(t.orders.token, token)))[0];
+  }).onConflictDoNothing({ target: t.orders.token }).returning({ id: t.orders.id, reference: t.orders.reference });
+  if (!order) return (await tx.select({ id: t.orders.id, reference: t.orders.reference }).from(t.orders).where(eq(t.orders.token, token)))[0];
 
   await tx.update(t.customers)
     .set({ name: customer.name ?? draft.name, lastZoneId: zone.id, lastAddress: draft.address || customer.lastAddress })
@@ -316,7 +325,7 @@ export async function getOrder(db: Source, id: number) {
     .from(t.orderStatusHistory).leftJoin(t.users, eq(t.users.id, t.orderStatusHistory.userId))
     .where(eq(t.orderStatusHistory.orderId, id)).orderBy(desc(t.orderStatusHistory.id));
   return {
-    id: row.id, token: row.token, version: versionOf(row), status: row.status, createdAt: row.createdAt,
+    id: row.id, reference: row.reference, token: row.token, version: versionOf(row), status: row.status, createdAt: row.createdAt,
     paymentStatus: row.paymentStatus, paymentMethodId: row.paymentMethodId, paidOn: row.paidAt && lisbonNow(row.paidAt).date,
     erased: row.customerId === null, name: row.customerName ?? "", phone: row.customerPhone ?? "", phoneVerified: row.phoneVerified,
     zoneId: row.zoneId, zoneName: row.zoneName, address: row.address, notes: row.notes ?? "", internalNotes: row.internalNotes ?? "",
@@ -363,14 +372,21 @@ export function parseFilters(params: Record<string, string | string[] | undefine
 }
 
 const { orders, customers } = t;
-/* '#0042' é só o número do pedido; '42' também procura no telemóvel a partir de 3 algarismos; o resto é nome. */
+/* A referência encontra-se com ou sem '#', em maiúsculas ou minúsculas. Os algarismos são também o número antigo, que é o id e está
+   em mensagens já enviadas, e o telemóvel a partir de 3. Com '#' é sempre um pedido; o resto é nome, e 'Sandra' pode ser as duas coisas. */
 function searchCondition(search: string): SQL {
   const digits = digitsOf(search.replace(/^#/, ""));
-  const byId = digits && digits.length <= 9 ? sql`${orders.id} = ${Number(digits)}` : sql`false`;
-  if (/^#\s*\d+$/.test(search)) return byId;
-  if (digits) return digits.length >= 3 ? sql`(${byId} or strpos(${orders.customerPhone}, ${digits}) > 0)` : byId;
-  const name = plainSql(sql`coalesce(${orders.customerName}, '') || ' ' || coalesce(${customers.name}, '')`);
-  return sql`(${sql.join(plain(search).split(/\s+/).map((word) => sql`strpos(${name}, ${word}) > 0`), sql` and `)})`;
+  const reference = parseReference(search);
+  const found: SQL[] = [];
+  if (reference) found.push(eq(orders.reference, reference));
+  if (digits && digits.length <= 9) found.push(eq(orders.id, Number(digits)));
+  if (!search.startsWith("#")) {
+    if (!digits) {
+      const name = plainSql(sql`coalesce(${orders.customerName}, '') || ' ' || coalesce(${customers.name}, '')`);
+      found.push(and(...plain(search).split(/\s+/).map((word) => sql`strpos(${name}, ${word}) > 0`))!);
+    } else if (digits.length >= 3) found.push(sql`strpos(${orders.customerPhone}, ${digits}) > 0`);
+  }
+  return or(...found) ?? sql`false`;
 }
 
 const leftOpen = (today: string) => and(lt(orders.deliveryDate, today), notInArray(orders.status, ["entregue", "arquivado"]));
@@ -400,7 +416,7 @@ export async function listOrders(db: Source, filters: OrderFilters, today: strin
   if (filters.status && (search || view !== "arquivados")) where.push(eq(orders.status, filters.status));
 
   const rows = await db.select({
-    id: orders.id, status: orders.status, paymentStatus: orders.paymentStatus, createdAt: orders.createdAt, deliveryDate: orders.deliveryDate,
+    id: orders.id, reference: orders.reference, status: orders.status, paymentStatus: orders.paymentStatus, createdAt: orders.createdAt, deliveryDate: orders.deliveryDate,
     erased: sql<boolean>`${orders.customerId} is null`, name: sql<string | null>`coalesce(${orders.customerName}, ${customers.name})`, phone: orders.customerPhone, phoneVerified: orders.phoneVerified,
     zoneName: orders.zoneName, address: orders.address, totalCents: orders.totalCents,
     useCredits: orders.useCredits, creditCents: orders.creditCents, receivedCents: orders.receivedCents, balanceCents: waitingBalance,
@@ -430,7 +446,7 @@ export async function orderAlerts(db: Source, today: string) {
 
 /* Tudo o que há para produzir num dia. `part` diz se um componente de poke é o tipo, a base ou um ingrediente. */
 export async function kitchenOrders(db: Source, date: string) {
-  const rows = await db.select({ id: orders.id, status: orders.status, notes: orders.notes, internalNotes: orders.internalNotes }).from(orders)
+  const rows = await db.select({ id: orders.id, reference: orders.reference, status: orders.status, notes: orders.notes, internalNotes: orders.internalNotes }).from(orders)
     .where(and(eq(orders.deliveryDate, date), ne(orders.status, "arquivado"))).orderBy(asc(orders.id));
   const lines = await loadLines(db, rows.map((r) => r.id));
   const kinds = new Map((await db.select({ id: t.pokeOptions.id, kind: t.pokeOptions.kind }).from(t.pokeOptions)).map((o) => [o.id, o.kind]));

@@ -22,7 +22,7 @@ export function PaymentCard({ order, methods, onVersion }: Props) {
     if (result === undefined) return;
     if (!result) return void toast({ title: "Esse pagamento não é válido", color: "danger" });
     onVersion(result.previousVersion, result.version);
-    toast({ title: `Pagamento de ${orderNumber(order.id)} gravado`, color: "success" });
+    toast({ title: `Pagamento de ${orderNumber(order.reference)} gravado`, color: "success" });
   });
 
   if (paidByCredits(order)) return <Card title="Pagamento"><Text weight="medium">Pago com créditos</Text><Text size="sm" tone="muted">Não falta cobrar nada.</Text></Card>;

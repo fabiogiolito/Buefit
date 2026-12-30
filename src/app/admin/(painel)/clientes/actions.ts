@@ -4,13 +4,16 @@ import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { db, type Tx } from "@/db";
 import { addMovement, type NewMovement } from "@/db/credits";
-import { endSessions } from "@/db/customer-login";
-import { eraseCustomer, findOrCreateCustomer, mergeCustomers, updateCustomer } from "@/db/customers";
+import { readSettings } from "@/db/catalog";
+import { endSessions, setCustomerCode } from "@/db/customer-login";
+import { createCustomer, eraseCustomer, findOrCreateCustomer, mergeCustomers, updateCustomer, type CustomerEdit } from "@/db/customers";
 import { paymentMethods, zones } from "@/db/schema";
 import { creditSources, type CreditSource } from "@/lib/credits";
 import { isDate, lisbonNow } from "@/lib/dates";
-import { formatEuro, parseEuro } from "@/lib/format";
+import { fillTemplate, formatEuro, parseEuro, whatsappUrl } from "@/lib/format";
+import { greeting } from "@/lib/messages";
 import { normalizePhone } from "@/lib/phone";
+import { siteUrl } from "@/lib/site-url";
 import { ActionError, attempt, conflict, readId, readInt, type Result } from "@/server/admin";
 import { requireUser } from "@/server/auth";
 import { publish } from "@/server/cache";
@@ -29,14 +32,18 @@ export type CustomerForm = { name: string; phone: string; address: string; zoneI
 /* `other`: o telemóvel já é deste cliente. Nada foi gravado, e o ecrã propõe juntar os dois. */
 export type SavedCustomer = { other: { id: number; name: string | null } | null };
 
+async function readCustomer(input: CustomerForm): Promise<CustomerEdit> {
+  const phone = normalizePhone(String(input?.phone ?? "").slice(0, 40));
+  if (!phone) throw new ActionError("Número inválido.", { phone: "Número inválido. Fora de Portugal, começa pelo indicativo." });
+  const zoneId = input.zoneId ? readInt(Number(input.zoneId), "zoneId", "Escolhe uma zona da lista.", 1, 2 ** 31 - 1) : null;
+  if (zoneId && !(await db.$count(zones, eq(zones.id, zoneId)))) throw new ActionError("Escolhe uma zona da lista.", { zoneId: "Escolhe uma zona da lista." });
+  return { name: optional(input.name, "name", 120), phone, address: optional(input.address, "address", 500), zoneId, notes: optional(input.notes, "notes", 10_000) };
+}
+
 export async function saveCustomer(id: number, version: string, input: CustomerForm): Promise<Result<SavedCustomer>> {
   await requireUser();
   return attempt(async () => {
-    const phone = normalizePhone(String(input?.phone ?? "").slice(0, 40));
-    if (!phone) throw new ActionError("Número inválido.", { phone: "Número inválido. Fora de Portugal, começa pelo indicativo." });
-    const zoneId = input.zoneId ? readInt(Number(input.zoneId), "zoneId", "Escolhe uma zona da lista.", 1, 2 ** 31 - 1) : null;
-    if (zoneId && !(await db.$count(zones, eq(zones.id, zoneId)))) throw new ActionError("Escolhe uma zona da lista.", { zoneId: "Escolhe uma zona da lista." });
-    const edit = { name: optional(input.name, "name", 120), phone, address: optional(input.address, "address", 500), zoneId, notes: optional(input.notes, "notes", 10_000) };
+    const edit = await readCustomer(input);
     const result = await db.transaction((tx) => updateCustomer(tx, readId(id), String(version), edit));
     if (!result.ok) {
       if (result.reason === "phone") return { other: result.other };
@@ -44,6 +51,53 @@ export async function saveCustomer(id: number, version: string, input: CustomerF
     }
     refresh();
     return { other: null };
+  });
+}
+
+/* ---------- Link de entrada ---------- */
+
+/* O código só existe nesta resposta: na base de dados fica o hash. Vai depois do #, que o browser não envia a servidor nenhum. */
+export type EntryLink = { code: string; link: string; whatsapp: string };
+
+async function newEntryLink(tx: Tx, customerId: number, had: boolean): Promise<EntryLink> {
+  const made = await setCustomerCode(tx, customerId, had, true);
+  if (!made) throw new ActionError("Alguém mexeu neste link entretanto. Recarrega a página.");
+  const link = `${siteUrl}/login#${made.code}`;
+  const name = made.name?.trim().split(/\s+/)[0] ?? "";
+  const template = greeting((await readSettings(tx)).messages.login, name);
+  return { code: made.code, link, whatsapp: whatsappUrl(made.phone, fillTemplate(template, { nome: name, link, codigo: made.code })) };
+}
+
+/* Um cliente novo nasce logo com link. Se o número já tiver ficha, `entry` é null e nada muda. */
+export async function addCustomer(input: CustomerForm): Promise<Result<{ id: number; entry: EntryLink | null }>> {
+  await requireUser();
+  return attempt(async () => {
+    const fields = await readCustomer(input);
+    const data = await db.transaction(async (tx) => {
+      const { id, created } = await createCustomer(tx, fields);
+      return { id, entry: created ? await newEntryLink(tx, id, false) : null };
+    });
+    refresh();
+    return data;
+  });
+}
+
+/* `had`: o ecrã mostrava um link, e a equipa confirmou que o quer trocar. */
+export async function createEntryLink(id: number, had: boolean): Promise<Result<EntryLink>> {
+  await requireUser();
+  return attempt(async () => {
+    const entry = await db.transaction((tx) => newEntryLink(tx, readId(id), had === true));
+    refresh();
+    return entry;
+  });
+}
+
+export async function removeEntryLink(id: number): Promise<Result> {
+  await requireUser();
+  return attempt(async () => {
+    if (!(await db.transaction((tx) => setCustomerCode(tx, readId(id), true, false)))) throw new ActionError("Este link já não existe. Recarrega a página.");
+    refresh();
+    return undefined;
   });
 }
 

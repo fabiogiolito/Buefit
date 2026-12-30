@@ -24,7 +24,7 @@ export function CreditsCard({ order, onVersion }: { order: OrderView; onVersion:
     if (result === undefined) return;
     if (!result) return void toast({ title: "Já não é possível mudar os créditos deste pedido", color: "danger" });
     onVersion(result.previousVersion, result.version);
-    toast({ title: `Créditos de ${orderNumber(order.id)} ${use ? "ligados" : "desligados"}`, description: creditMessage(result.credits), color: "success" });
+    toast({ title: `Créditos de ${orderNumber(order.reference)} ${use ? "ligados" : "desligados"}`, description: creditMessage(result.credits), color: "success" });
   });
 
   const next = onApproval(order);

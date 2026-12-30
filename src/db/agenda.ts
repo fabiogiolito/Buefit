@@ -31,7 +31,7 @@ export async function readPlan(db: Source, from: string, to?: string): Promise<D
 
 /* Pedidos dos dias que ficam sem entregas ao passar de `before` para `after`, agrupados por dia. */
 export async function ordersLosingDelivery(db: Source, before: DeliveryPlan, after: DeliveryPlan, today: string) {
-  const rows = await db.select({ id: orders.id, deliveryDate: orders.deliveryDate, status: orders.status, name: customerName, phone: orders.customerPhone, zoneName: orders.zoneName })
+  const rows = await db.select({ id: orders.id, reference: orders.reference, deliveryDate: orders.deliveryDate, status: orders.status, name: customerName, phone: orders.customerPhone, zoneName: orders.zoneName })
     .from(orders).leftJoin(customers, eq(customers.id, orders.customerId))
     .where(and(gte(orders.deliveryDate, today), ne(orders.status, "arquivado"))).orderBy(asc(orders.id));
   return daysLosingDelivery(before, after, rows, today)
@@ -56,7 +56,7 @@ export async function weekOrders(db: Source, from: string, to: string) {
 /* Tudo o que há para entregar num dia. Os criados também vêm: quem mostra separa-os. */
 export async function dayOrders(db: Source, date: string) {
   const rows = await db.select({
-    id: orders.id, token: orders.token, status: orders.status, name: customerName, phone: orders.customerPhone, phoneVerified: orders.phoneVerified,
+    id: orders.id, reference: orders.reference, token: orders.token, status: orders.status, name: customerName, phone: orders.customerPhone, phoneVerified: orders.phoneVerified,
     zoneId: orders.zoneId, zoneName: orders.zoneName, address: orders.address, notes: orders.notes, internalNotes: orders.internalNotes, routePosition: orders.routePosition,
     totalCents: orders.totalCents, useCredits: orders.useCredits, creditCents: orders.creditCents, receivedCents: orders.receivedCents, balanceCents: waitingBalance,
     paymentStatus: orders.paymentStatus, paymentMethodId: orders.paymentMethodId, methodName: t.paymentMethods.name, paidAt: orders.paidAt,

@@ -12,8 +12,8 @@ export function parseEuro(text: string): number | null {
 /* 760 → '7,60', para pré-preencher um campo que se lê com parseEuro() */
 export const euroInput = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
 
-/* 42 → '#0042' */
-export const orderNumber = (id: number) => `#${String(id).padStart(4, "0")}`;
+/* 'K7QF2M' → '#K7QF2M'. Recebe orders.reference, nunca o id. */
+export const orderNumber = (reference: string) => `#${reference}`;
 
 /* Preenche {marcadores} dos modelos de mensagem; os desconhecidos ficam como estão, para se notar o erro. */
 export function fillTemplate(template: string, values: Record<string, string>): string {

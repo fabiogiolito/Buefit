@@ -17,9 +17,10 @@ export const StatusBadge = ({ status }: { status: OrderStatus }) => <Badge {...s
 export const PaymentBadge = ({ status }: { status: PaymentStatus }) =>
   <Badge {...paymentLook[status]}>{status === "por_combinar" ? "Pagamento por combinar" : paymentLabels[status]}</Badge>;
 
-/* Só nos pedidos feitos na loja; nos outros (null) não se aplica. */
-export const PhoneBadge = ({ verified }: { verified: boolean | null }) => verified === null ? null
-  : verified ? <Badge color="success" variant="outline" icon="check">Número confirmado</Badge> : <Badge color="warning" variant="outline" icon="phone">Número por confirmar</Badge>;
+/* Só nos pedidos feitos na loja; nos outros (null) não se aplica. `asked`: a loja pede para confirmar o número. Quando não pede,
+   quase nenhum está confirmado, e só se assinala quem está identificado. */
+export const PhoneBadge = ({ verified, asked }: { verified: boolean | null; asked: boolean }) => verified === null || (!verified && !asked) ? null
+  : verified ? <Badge color="success" variant="outline" icon="check">Cliente identificado</Badge> : <Badge color="warning" variant="outline" icon="phone">Número por confirmar</Badge>;
 
 /* Só abre a conversa; não envia nada. */
 export const WhatsAppButton = ({ phone, ...rest }: { phone: string; size?: "sm" | "md" | "lg"; children?: string; "aria-label"?: string }) =>

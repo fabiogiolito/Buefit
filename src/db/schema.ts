@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn, boolean, check, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, time, timestamp, uniqueIndex, uuid,
 } from "drizzle-orm/pg-core";
+import { randomReference } from "./codes.ts";
 
 const id = () => integer().primaryKey().generatedAlwaysAsIdentity();
 const at = () => timestamp({ withTimezone: true });
@@ -246,15 +247,25 @@ export const customers = pgTable("customers", {
   /* Registo junto a outro: fica só para reconhecer o telemóvel antigo. Aponta sempre para o registo final, nunca há cadeias. */
   mergedIntoId: integer().references((): AnyPgColumn => customers.id),
   lastLoginAt: at(), // última entrada na loja com código; null = nunca entrou
+  publicId: uuid().notNull().defaultRandom(), // o que o browser do cliente recebe em vez do id, que diria quantos clientes há
+  accessCodeHash: text().unique(), // sha256 do código de cliente, que é também o do link de entrada; null = não tem
+  accessCodeAt: at(), // quando a equipa o criou
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [index().on(t.mergedIntoId), check("customers_phone_e164", sql`${t.phone} ~ '^\\+[1-9][0-9]{7,14}$'`)]);
+
+/* Códigos de cliente errados, por IP. Uma linha apaga-se com um código certo ou 24 horas depois de `blockedUntil`. */
+export const codeFailures = pgTable("code_failures", {
+  ip: text().primaryKey(), // ver ipGroup(), em src/lib/lockout.ts
+  failures: integer().notNull(),
+  blockedUntil: at().notNull(), // nos primeiros erros, que não bloqueiam, é a hora do erro
+});
 
 /* Aparelhos onde o cliente entrou na loja com um código. Terminar uma sessão é apagar a linha. */
 export const customerSessions = pgTable("customer_sessions", {
   tokenHash: text().primaryKey(), // sha256 do token que está no cookie
   customerId: integer().notNull().references(() => customers.id, { onDelete: "cascade" }),
-  phone: text().notNull(), // o número que foi confirmado: pode ser o antigo de um registo junto
+  phone: text().notNull(), // o número que foi confirmado, que pode ser o antigo de um registo junto; com código de cliente, o da ficha
   expiresAt: at().notNull(),
   createdAt: createdAt(),
 }, (t) => [index().on(t.customerId)]);
@@ -287,14 +298,15 @@ export const paymentStatus = pgEnum("payment_status", ["por_combinar", "a_cobrar
 export type AppliedPack = { label: string; packs: number[]; quantity: number; savingCents: number };
 
 export const orders = pgTable("orders", {
-  id: id(), // é também o número do pedido: orderNumber(42) → '#0042'
+  id: id(), // interno: diria quantos pedidos há. Só aparece nos endereços do admin
+  reference: text().notNull().unique().$defaultFn(randomReference), // o número que toda a gente vê: orderNumber('K7QF2M') → '#K7QF2M'. Não abre nada
   token: text().notNull().unique(), // aleatório, para o link público (nunca usar o id)
   idempotencyKey: uuid().unique(), // criada no browser: repetir o mesmo envio devolve o mesmo pedido
   status: orderStatus().notNull().default("criado"),
   customerId: integer().references(() => customers.id), // null = cliente apagado (RGPD), e o pedido fica sem dados pessoais
   customerName: text(), // como foi indicado neste pedido
   customerPhone: text(),
-  phoneVerified: boolean(), // true: confirmado por código; false: pedido da loja por confirmar; null: não se aplica
+  phoneVerified: boolean(), // true: cliente identificado, por WhatsApp ou código de cliente; false: pedido da loja sem sessão; null: não se aplica
   zoneId: integer().notNull().references(() => zones.id),
   zoneName: text().notNull(),
   address: text().notNull(),

@@ -52,10 +52,10 @@ export const customer = stored("buefit-cliente-v1", (raw) => {
   return { name: text(saved.name, 80), phone: text(saved.phone, 20), address: text(saved.address, 200) };
 }, { name: "", phone: "", address: "" });
 
-export const lastOrder = stored<{ id: number; lines: CartLine[] } | null>("buefit-ultima-v1", (raw) => {
+export const lastOrder = stored<{ lines: CartLine[] } | null>("buefit-ultima-v1", (raw) => {
   const saved = record(raw);
   const lines = parseLines(saved.lines);
-  return lines.length && typeof saved.id === "number" ? { id: saved.id, lines } : null;
+  return lines.length ? { lines } : null;
 }, null);
 
 /* Do site antigo: a zona era guardada pelo nome, agora é o id. Ler com findZone(). */
@@ -97,9 +97,25 @@ export const pendingCode = stored<{ challenge: string; phone: string; sentAt: nu
 
 export const startCode = (challenge: string, phone: string) => pendingCode.set({ challenge, phone, sentAt: Date.now() });
 
-/* O id do cliente a quem pertencem os dados deste aparelho. Só customer-bar.tsx o muda. */
+/* O identificador (publicId) do cliente a quem pertencem os dados deste aparelho. Só customer-bar.tsx o muda. */
 export const OWNER_KEY = "buefit-dono-v1";
-export const owner = stored<number | null>(OWNER_KEY, (raw) => Number(raw) || null, null, String);
+export const owner = stored<string | null>(OWNER_KEY, String, null, String);
+
+/* A página de onde se foi para /login, para voltar. Só neste separador: um link aberto noutro sítio vai para a loja. */
+const PLACE = "buefit-voltar";
+export const rememberPlace = () => { try { sessionStorage.setItem(PLACE, location.pathname + location.search); } catch {} };
+export function takePlace(): string {
+  try {
+    const place = sessionStorage.getItem(PLACE);
+    sessionStorage.removeItem(PLACE);
+    return place ?? "/encomendar";
+  } catch {
+    return "/encomendar";
+  }
+}
+
+/* A hora daqui a uns segundos, para mostrar quanto falta. */
+export const inSeconds = (seconds: number) => Date.now() + seconds * 1000;
 
 /* Ao sair: tudo o que é da pessoa. O carrinho fica. */
 export function forgetDevice() {

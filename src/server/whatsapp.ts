@@ -1,4 +1,5 @@
 import "server-only";
+import type { Settings } from "@/db/settings";
 
 /* O único ficheiro que fala com a API do WhatsApp, da Meta. Só sabe enviar modelos: não conhece códigos nem pedidos. */
 
@@ -13,6 +14,9 @@ export function whatsappMode(): "meta" | "consola" | "desligado" {
   const { token, sender, version } = keys();
   return token && sender && version ? "meta" : "desligado";
 }
+
+/* A loja pede para confirmar o número antes de encomendar? Sem o envio ligado, é sempre pedido livre. */
+export const asksCode = ({ mode }: Settings["login"]) => mode === "confirmar" && whatsappMode() !== "desligado";
 
 /* ok quer dizer que a Meta aceitou a mensagem, não que ela chegou. Não repete: podia enviar duas. */
 export async function sendTemplate(to: string, name: string, components: unknown[], language = "pt_PT"): Promise<Sent> {

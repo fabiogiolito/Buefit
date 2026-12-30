@@ -64,7 +64,7 @@ test("cozinha: totais calculados à mão", () => {
   const poke = (quantity: number, ingredients: ReturnType<typeof p>[]) =>
     ({ kind: "poke" as const, categoryId: 3, categoryName: "Pokes", sizeName: null, name: "Poke de Atum", description: "Base: Arroz", quantity, components: [p(1, "Atum", "Tipos"), p(5, "Arroz", "Bases"), ...ingredients] });
   const [manga, milho] = [p(7, "Manga", "Ingredientes"), p(8, "Milho", "Ingredientes")];
-  const order = (id: number, status: KitchenOrder["status"], items: KitchenOrder["items"], notes: string | null = null): KitchenOrder => ({ id, status, notes, internalNotes: null, items });
+  const order = (id: number, status: KitchenOrder["status"], items: KitchenOrder["items"], notes: string | null = null): KitchenOrder => ({ id, reference: `R${id}`, status, notes, internalNotes: null, items });
 
   const totals = kitchenTotals([
     order(1, "recebido", [dish("Bacalhau", "M", 5), dish("Bacalhau", "L", 2), own("M", 3, [arroz, brocolos, frango])], "Alergia a amendoim"),

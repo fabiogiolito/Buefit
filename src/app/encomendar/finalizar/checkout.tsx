@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
-import { Banner, Button, Calendar, Checkbox, Field, Input, PhoneInput, Text, Textarea } from "uizg";
+import { Banner, Button, Calendar, Checkbox, Collapsible, Field, Input, PhoneInput, Text, Textarea } from "uizg";
 import { settle } from "@/lib/credits";
 import { isWeekly, lineKey, menuDaysText, type ShopData, type ShopZone } from "@/lib/cart";
 import { formatDate } from "@/lib/dates";
@@ -12,6 +12,7 @@ import { formatEuro, whatsappUrl } from "@/lib/format";
 import { formatPhone, normalizePhone } from "@/lib/phone";
 import type { Me } from "@/server/customer";
 import { CartNotices, removeWeekly, useCart, ZoneSelect } from "../cart-panel";
+import { CodeLogin } from "../code-login";
 import { LeaveButton } from "../customer-bar";
 import { MenuClosed } from "../panels";
 import { PhoneLogin } from "../phone-login";
@@ -34,7 +35,7 @@ type Props = {
   shop: ShopData; zones: ShopZone[]; days: DeliveryDay[]; whatsapp: string; note: string;
   credits: boolean; // há clientes com saldo; não diz quais
   me: Me | null;
-  login: boolean; // o envio de códigos está ligado
+  confirm: boolean; // a loja pede para confirmar o número antes de encomendar
 };
 
 function focusField(form: HTMLFormElement | null, name: FieldName) {
@@ -54,12 +55,12 @@ function CheckoutForm(props: Props) {
   /* Quando o servidor recusa, devolve os dados atuais: usam-se em vez dos da página, que podem estar em cache.
      Valem até a página receber dados novos. */
   const [fresh, setFresh] = useState<{ over: DeliveryDay[]; data: Partial<Props> } | null>(null);
-  const { shop, zones, days, whatsapp, note, credits, me, login } = { ...props, ...(fresh?.over === props.days ? fresh.data : null) };
+  const { shop, zones, days, whatsapp, note, credits, me, confirm } = { ...props, ...(fresh?.over === props.days ? fresh.data : null) };
   const current = useCart(shop, zones, days);
   const contact = customer.use();
   const { date, notes } = checkoutDraft.use();
   const setDate = (value: string | null) => checkoutDraft.set({ ...checkoutDraft.get(), date: value });
-  const [creditsOf, setCreditsOf] = useState<number | null>(null); // a escolha é de um cliente: mudar de sessão desliga-a
+  const [creditsOf, setCreditsOf] = useState<string | null>(null); // a escolha é de um cliente: mudar de sessão desliga-a
   const useCredits = !!me && me.balanceCents > 0 && creditsOf === me.id;
   const [skipped, setSkipped] = useState(false); // continua sem confirmar o número
   const [tried, setTried] = useState(false);
@@ -70,7 +71,8 @@ function CheckoutForm(props: Props) {
   const form = useRef<HTMLFormElement>(null);
   const dayText = useId();
 
-  /* Depois de o código estar certo, o foco vai para o primeiro campo por preencher. Vê-se no que está no ecrã,
+  /* Depois de o código estar certo, o foco vai para o primeiro campo por preencher ou para quem está identificado. Nunca para o
+     botão de confirmar: um Enter repetido enviava o pedido sem se ver o total. Vê-se no que está no ecrã,
      porque a ficha acabou de preencher os campos vazios. */
   const entering = useRef(false);
   const myId = me?.id;
@@ -81,7 +83,7 @@ function CheckoutForm(props: Props) {
       const root = form.current;
       const empty = ORDER.find((name) => name === "date" ? !root?.querySelector("[data-chosen]") : name !== "phone" && !root?.querySelector<HTMLInputElement>(`[data-field="${name}"] :is(input, select)`)?.value.trim());
       if (empty) focusField(form.current, empty);
-      else root?.querySelector<HTMLElement>("button[type=submit]")?.focus();
+      else root?.querySelector<HTMLElement>("[data-identified]")?.focus();
     });
   }, [myId]);
 
@@ -116,7 +118,7 @@ function CheckoutForm(props: Props) {
   }
 
   const phone = me?.phone ?? normalizePhone(contact.phone);
-  const mustConfirm = login && !me && !skipped;
+  const mustConfirm = confirm && !me && !skipped;
   const available = current.days;
   const chosen = available.some((d) => d.date === date) ? date : null;
   const problems: Partial<Record<FieldName, string>> = {
@@ -142,7 +144,7 @@ function CheckoutForm(props: Props) {
     const saved = cart.get();
     const content = {
       entries: saved.map(({ ref, quantity }) => ({ ref, quantity })), date: chosen!, name: contact.name.trim(), phone: phone!,
-      address: contact.address.trim(), zoneId: current.zone!.id, notes: notes.trim(), useCredits, seenCustomerId: me?.id ?? null, seenTotalCents: totalCents,
+      address: contact.address.trim(), zoneId: current.zone!.id, notes: notes.trim(), unconfirmed: skipped, useCredits, seenCustomerId: me?.id ?? null, seenTotalCents: totalCents,
     };
     startTransition(async () => {
       let result: Awaited<ReturnType<typeof submitOrder>>;
@@ -154,7 +156,7 @@ function CheckoutForm(props: Props) {
       if (result.ok) {
         done.current = true;
         setSent(true);
-        lastOrder.set({ id: result.id, lines: saved });
+        lastOrder.set({ lines: saved });
         zoneChoice.set(String(content.zoneId));
         cart.set([]);
         checkoutDraft.set(null);
@@ -179,6 +181,11 @@ function CheckoutForm(props: Props) {
           setRefusal({ title: "A encomenda mudou entretanto", oldTotalCents: totalCents });
           break;
         }
+        case "confirmar":
+          setSkipped(false);
+          setRefusal({ title: "Falta confirmar o teu número.", description: "É em “Os teus dados”. O que escreveste continua lá." });
+          router.refresh();
+          break;
         case "cliente":
           setRefusal({ title: "A tua sessão mudou entretanto.", description: "Revê os dados e confirma outra vez." });
           router.refresh();
@@ -217,18 +224,23 @@ function CheckoutForm(props: Props) {
           <div data-field="phone">
             {me ? (
               <div className={styles.confirmed}>
-                <Text weight="medium">{formatPhone(me.phone)}, confirmado</Text>
+                <p data-identified tabIndex={-1}>Entraste com o número <b className={styles.nowrap}>{formatPhone(me.phone)}</b></p>
                 <LeaveButton />
               </div>
             ) : mustConfirm ? (
               <PhoneLogin problem={errors.phone} whatsapp={whatsapp} onEntered={() => { entering.current = true; }}
                 onSkip={() => { setSkipped(true); requestAnimationFrame(() => focusField(form.current, "phone")); }} />
             ) : (
-              <Field label="Telemóvel" error={!!errors.phone} hint={errors.phone ?? (login ? "Vamos confirmar o teu número por WhatsApp quando tratarmos do pedido." : undefined)}>
+              <Field label="Telemóvel" error={!!errors.phone} hint={errors.phone ?? (confirm ? "Vamos confirmar o teu número por WhatsApp quando tratarmos do pedido." : undefined)}>
                 <PhoneInput defaultCountry="PT" required value={contact.phone} onChange={(value) => customer.set({ ...contact, phone: value })} />
               </Field>
             )}
           </div>
+          {!me && (
+            <Collapsible title="Tens um código de cliente?">
+              <CodeLogin whatsapp={whatsapp} onEntered={() => { entering.current = true; }} />
+            </Collapsible>
+          )}
           <div data-field="name"><Field label="Nome" error={!!errors.name} hint={errors.name}>
             <Input autoComplete="name" required maxLength={80} value={contact.name} onChange={(e) => customer.set({ ...contact, name: e.target.value })} />
           </Field></div>
@@ -251,7 +263,7 @@ function CheckoutForm(props: Props) {
           <section className={styles.box}>
             <h2>Pagamento</h2>
             {/* Igual para todos: não reage ao telemóvel nem diz quem tem saldo. */}
-            <Text>{login ? "Tens créditos? Confirma o teu número para os usares, ou diz-nos por WhatsApp." : "Tens créditos? Diz-nos por WhatsApp."}</Text>
+            <Text>{`Tens créditos? Para os usares, ${confirm ? "confirma o teu número ou " : ""}usa o teu código de cliente em “Os teus dados”, ou diz-nos por WhatsApp.`}</Text>
           </section>
         )}
       </div>

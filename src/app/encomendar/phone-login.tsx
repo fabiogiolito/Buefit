@@ -21,7 +21,7 @@ const errors: Record<Extract<RequestResult | ConfirmResult, { ok: false }>["reas
 const CONFIRM_FAILED = "Não conseguimos confirmar o código. Tenta outra vez ou continua sem confirmar.";
 
 /* O Enter faz o passo seguinte daqui, sem submeter a encomenda. */
-function isEnter(e: React.KeyboardEvent): boolean {
+export function isEnter(e: React.KeyboardEvent): boolean {
   if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement)) return false;
   e.preventDefault();
   return true;
@@ -32,10 +32,11 @@ type Props = {
   whatsapp: string;
   onEntered: () => void; // código certo: a página já vem a caminho com o cliente
   onSkip: () => void;
+  skipLabel?: string;
 };
 
-/* Telemóvel e código, ao finalizar e na janela do topo. Não tem <form>: vive dentro do de finalizar. */
-export function PhoneLogin({ problem, whatsapp, onEntered, onSkip }: Props) {
+/* Telemóvel e código por WhatsApp, ao finalizar e em /login. Não tem <form>: vive dentro do de finalizar. */
+export function PhoneLogin({ problem, whatsapp, onEntered, onSkip, skipLabel = "Continuar sem confirmar o número" }: Props) {
   const contact = customer.use();
   const saved = pendingCode.use();
   const [now, setNow] = useState(() => Date.now());
@@ -141,10 +142,10 @@ export function PhoneLogin({ problem, whatsapp, onEntered, onSkip }: Props) {
           <Button variant="fill" color="primary" icon="messageCircle" aria-disabled={busy !== null} onClick={() => send(contact.phone)}>{busy === "enviar" ? "A enviar…" : "Receber código por WhatsApp"}</Button>
         </>
       )}
-      {(late || failure?.exit) && <Button variant="outline" disabled={busy === "confirmar" || busy === "entrar"} onClick={skip}>Continuar sem confirmar o número</Button>}
+      {(late || failure?.exit) && <Button variant="outline" disabled={busy === "confirmar" || busy === "entrar"} onClick={skip}>{skipLabel}</Button>}
       <p className="visually-hidden" role="alert">{failure?.text}</p>
       {/* A contagem só se anuncia quando acaba. */}
-      <p className="visually-hidden" role="status">{busy === "confirmar" || busy === "entrar" ? "A confirmar o código…" : sent && !busy && !wait ? "Já podes pedir outro código." : late ? "Não chegou? Podes continuar sem confirmar o número." : ""}</p>
+      <p className="visually-hidden" role="status">{busy === "confirmar" || busy === "entrar" ? "A confirmar o código…" : sent && !busy && !wait ? "Já podes pedir outro código." : late ? `Não chegou? Podes escolher ${skipLabel}.` : ""}</p>
     </div>
   );
 }

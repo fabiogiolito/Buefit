@@ -41,8 +41,8 @@ export function Credits({ id, tradeCents, prepaidCents, movements, methods, toda
             <li key={m.id}>
               <div className={css.row}>
                 <Text as="span" weight="medium">
-                  {m.orderId === null ? (m.kind === "atribuicao" ? "Atribuídos" : "Retirados")
-                    : <>{m.kind === "desconto" ? "Usados no pedido " : "Devolvidos do pedido "}<Link href={`/admin/pedidos/${m.orderId}`}>{orderNumber(m.orderId)}</Link></>}
+                  {m.reference === null ? (m.kind === "atribuicao" ? "Atribuídos" : "Retirados")
+                    : <>{m.kind === "desconto" ? "Usados no pedido " : "Devolvidos do pedido "}<Link href={`/admin/pedidos/${m.orderId}`}>{orderNumber(m.reference)}</Link></>}
                 </Text>
                 <Text as="span" numeric weight="bold" className={css.total}>{m.amountCents > 0 ? "+" : "−"}{formatEuro(Math.abs(m.amountCents))}</Text>
               </div>

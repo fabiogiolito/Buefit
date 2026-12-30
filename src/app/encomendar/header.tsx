@@ -3,17 +3,15 @@ import { Suspense } from "react";
 import { Text } from "uizg";
 import { currentCustomer } from "@/server/customer";
 import { getSettings } from "@/server/settings";
-import { whatsappMode } from "@/server/whatsapp";
 import { CustomerBar } from "./customer-bar";
 import styles from "./encomendar.module.css";
 
-async function Customer({ whatsapp }: { whatsapp: string }) {
-  const me = await currentCustomer();
-  return <CustomerBar me={me} login={whatsappMode() !== "desligado"} whatsapp={whatsapp} />;
+async function Customer() {
+  return <CustomerBar me={await currentCustomer()} />;
 }
 
 export async function ShopHeader() {
-  const { shop, contacts } = await getSettings();
+  const { shop } = await getSettings();
   return (
     <header className={styles.header}>
       <Link href="/" className={styles.brand} aria-label="Bué FIT!, página inicial">
@@ -23,7 +21,7 @@ export async function ShopHeader() {
         <img src="/images/wordmark.png" alt="" className={styles.wordmark} />
       </Link>
       <Text size="sm" tone="muted" className={styles.tagline}>{shop.tagline}</Text>
-      <Suspense fallback={null}><Customer whatsapp={contacts.whatsapp} /></Suspense>
+      <Suspense fallback={null}><Customer /></Suspense>
     </header>
   );
 }
