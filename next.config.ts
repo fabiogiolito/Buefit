@@ -4,8 +4,8 @@ const config: NextConfig = {
   cacheComponents: true, // 'use cache' + tags, ver AGENTS.md
   partialPrefetching: true,
   transpilePackages: ["uizg"],
-  // Lidos do disco por src/lib/legacy-orders.ts: sem isto podiam faltar na Vercel.
-  outputFileTracingIncludes: { "/pedido.html": ["./data/*.js"] },
+  // Lidos do disco por src/lib/legacy-orders.ts, na página dos links antigos e ao importar no admin: sem isto podiam faltar na Vercel.
+  outputFileTracingIncludes: { "/pedido.html": ["./data/*.js"], "/admin/pedidos/**": ["./data/*.js"] },
   // O #separador fica no browser, que o volta a aplicar ao destino.
   redirects: async () => [
     { source: "/index.html", destination: "/", permanent: true },

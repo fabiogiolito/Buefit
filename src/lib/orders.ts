@@ -110,7 +110,10 @@ export const combinationKey = (components: Parameters<typeof componentKey>[0][])
 const itemKey = (i: ItemCopy) =>
   [i.kind, i.categoryId, i.sizeId, i.menuItemId, i.productId, i.name, i.unitPriceCents, combinationKey(i.components)].join("/");
 
-export type OrderLine = ItemCopy & { id: number | null; ref?: ItemRef; quantity: number };
+/* `ref` e `legacy` dizem de onde vem um item novo: do catálogo, ou da posição no código de um pedido antigo. */
+export type OrderLine = ItemCopy & { id: number | null; ref?: ItemRef; legacy?: number; quantity: number };
+
+export const MAX_QUANTITY = 999;
 
 /* Os itens novos iguais a outro já no pedido, com o mesmo preço, somam à quantidade. */
 export function mergeLines(lines: OrderLine[]): OrderLine[] {

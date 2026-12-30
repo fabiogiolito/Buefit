@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test, { after } from "node:test";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { addDays, lisbonNow } from "../lib/dates.ts";
@@ -16,6 +16,7 @@ const url = process.env.DATABASE_URL;
 const options = { skip: !isLocalDatabase(url) && "sem base de dados local" };
 const { db } = options.skip ? { db: null! } : await import("./index.ts");
 const { changeStatus, createOrder, getOrder, listOrders, parseDraft, parseFilters, restoreOrder, savePayment, updateOrder } = await import("./orders.ts");
+const { codeFrom, importLegacy } = await import("./legacy-import.ts");
 const { setUserActive } = await import("./team.ts");
 after(() => db?.$client.end());
 
@@ -135,6 +136,47 @@ test("pesquisa por número, nome sem acentos e telemóvel parcial", options, inT
   const found = async (q: string) => (await listOrders(tx, parseFilters({ q }), lisbonNow().date)).orders.some((o) => o.id === id);
   for (const q of [String(id), `#${String(id).padStart(4, "0")}`, "conceicao", "AVILA conc", "900 000 999", "+351 900000999", "00351900000999", "0000999"]) assert.equal(await found(q), true, q);
   for (const q of [`#${id + 1}`, "%", "conceicao silva", "900000997"]) assert.equal(await found(q), false, q);
+}));
+
+/* Verificação do formato antigo: ver codeChecksum em src/lib/legacy-orders.ts. */
+const seal = (body: string) => `BF-${body}-${"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[[...body].reduce((s, c) => (s * 7 + c.charCodeAt(0)) % 36, 0)]}`;
+
+test("importar um pedido antigo: preços antigos, ingredientes ligados e o que não se percebe", options, inTransaction(async (tx) => {
+  const { user, draft } = await fixture(tx);
+  const code = seal("W2641-2S1M-B1A2P3L-K1B2I1.3-D1-E2");
+  assert.equal(codeFrom(`Olá! https://buefit.com/pedido.html?c=${code}&x=1 obrigado`), code);
+  assert.equal(codeFrom(` ${code.toLowerCase()} `), code.toLowerCase());
+
+  const read = await importLegacy(tx, `https://buefit.com/pedido.html?c=${code}`);
+  assert.deepEqual(read.problems, []);
+  assert.equal(read.repeatedWeek, null);
+  assert.deepEqual(read.lines.map((l) => [l.item.kind, l.quantity, l.item.sizeName]), [["semanal", 2, "M"], ["propria", 1, "L"], ["poke", 1, null], ["simples", 1, null]]);
+  const [dish, own, poke, dessert] = read.lines.map((l) => l.item);
+  assert.ok(dish.menuItemId && dessert.productId);
+  const linked = await tx.select().from(t.ingredients).where(inArray(t.ingredients.id, own.components.map((c) => c.ingredientId!)));
+  assert.deepEqual(linked.map((i) => i.legacyCode).sort(), ["A2", "B1", "P3"]);
+  const options = await tx.select().from(t.pokeOptions).where(inArray(t.pokeOptions.id, poke.components.map((c) => c.pokeOptionId!)));
+  assert.deepEqual(options.map((o) => `${o.kind}:${o.legacyCode}`).sort(), ["base:B2", "ingrediente:I1", "ingrediente:I3", "tipo:K1"]);
+
+  // Os preços de hoje mudam; o servidor volta a ler o código e mantém os antigos.
+  await tx.update(t.priceTiers).set({ priceCents: 5000 }).where(eq(t.priceTiers.quantity, 1));
+  const created = await createOrder(tx, parseDraft({ ...draft, discount: "", legacyCode: code, items: read.lines.map((l) => ({ id: null, legacy: l.index, quantity: l.quantity })) }), "importado", user.id);
+  assert.ok("id" in created);
+  assert.deepEqual((await getOrder(tx, created.id))!.lines.map((l) => l.unitPriceCents), read.lines.map((l) => l.item.unitPriceCents));
+
+  const wrong = await importLegacy(tx, code.slice(0, -1) + (code.endsWith("0") ? "1" : "0"));
+  assert.equal(wrong.lines.length, 4);
+  assert.match(wrong.problems.join(), /verificação/);
+  const unknown = await importLegacy(tx, seal("2S1M-X9"));
+  assert.equal(unknown.lines.length, 1);
+  assert.match(unknown.problems.join(), /X9/);
+
+  // Chave repetida: avisa, e o prato fica só com o texto.
+  const repeated = await importLegacy(tx, seal("W2648-S1M"));
+  assert.equal(repeated.repeatedWeek, "2026-48");
+  assert.equal(repeated.lines[0].item.menuItemId, null);
+  assert.equal((await importLegacy(tx, seal("W2648-B1A2P3M"))).repeatedWeek, null);
+  assert.deepEqual((await importLegacy(tx, "nada disto")).lines, []);
 }));
 
 test("o último utilizador ativo não se desativa, nem com dois pedidos ao mesmo tempo", options, async () => {

@@ -3,8 +3,9 @@
 import { and, asc, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { db } from "@/db";
+import { importLegacy } from "@/db/legacy-import";
 import {
-  changeStatus, createOrder, getOrder, parseDraft, previewDraft, restoreOrder, savePayment, toId, updateOrder,
+  changeStatus, createOrder, getOrder, parseDraft, previewDraft, restoreOrder, savePayment, toId, updateOrder, viewLine,
   type DraftErrors, type OrderView, type PaymentPatch, type StatusResult,
 } from "@/db/orders";
 import { paymentMethods, weeklyMenuItems, weeklyMenus } from "@/db/schema";
@@ -72,6 +73,14 @@ export async function preview(orderId: number | null, input: unknown) {
   const { savedDate, ...result } = await previewDraft(db, toId(orderId), draft);
   return { ...result, dayWarning: isDate(draft.deliveryDate) ? dayWarning(draft.deliveryDate, await getDeliveryDays(), savedDate) : null };
 }
+
+/* Lê um link ou código do site antigo para pré-preencher um pedido novo. Não grava nada. */
+export async function readLegacy(input: string) {
+  await requireUser();
+  const { lines, ...rest } = await importLegacy(db, typeof input === "string" ? input.slice(0, 3000) : "");
+  return { ...rest, lines: lines.map(({ index, quantity, item }) => viewLine({ ...item, id: null, legacy: index, quantity })) };
+}
+export type LegacyRead = Awaited<ReturnType<typeof readLegacy>>;
 
 export type SaveResult = { ok: true; order: OrderView } | { ok: false; reason: "missing" | "conflict" } | { ok: false; reason: "invalid"; errors: DraftErrors };
 

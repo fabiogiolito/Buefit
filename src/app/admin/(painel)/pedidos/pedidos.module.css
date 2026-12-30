@@ -62,7 +62,7 @@
 .form { display: grid; gap: var(--space-4); }
 .history { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
 /* Fica no fim da página, por isso nunca tapa o que está antes quando se chega ao fundo. */
-.bar { position: sticky; bottom: 0; z-index: var(--z-panel); display: flex; align-items: center; gap: var(--space-3); margin: 0 calc(var(--space-4) * -1) calc(var(--space-4) * -1); padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom)); background: var(--color-raised); border-top: var(--border-width) solid var(--color-border); }
+.bar { position: sticky; bottom: calc(var(--space-4) * -1); z-index: var(--z-panel); display: flex; align-items: center; gap: var(--space-3); margin: 0 calc(var(--space-4) * -1) calc(var(--space-4) * -1); padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom)); background: var(--color-raised); border-top: var(--border-width) solid var(--color-border); }
 .formFooter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 
 .lines { list-style: none; margin: 0; padding: 0; }
@@ -104,3 +104,4 @@
 .option span:last-child { white-space: nowrap; font-size: var(--font-size-sm); }
 .chosen { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .addBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; }
+.importRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--inline-gap); align-items: end; }

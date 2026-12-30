@@ -41,7 +41,7 @@ export function OrderDetail({ order, options, methods, publicUrl }: Props) {
           <PaymentCard order={order} methods={methods} onVersion={onVersion} />
         </div>
         <div className={styles.form}>
-          <OrderForm key={base.version} order={{ ...base, paymentStatus: order.paymentStatus }} version={version} options={options} onSaved={onSaved} />
+          <OrderForm key={base.version} order={base} fresh={order} version={version} options={options} onSaved={onSaved} />
           <Card title="Histórico">
             <ol className={styles.history}>
               {order.history.map((h) => (

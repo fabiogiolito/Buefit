@@ -3,7 +3,7 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, ne, notInArray, sql, type SQL } from "drizzle-orm";
 import { isDate, lisbonNow } from "../lib/dates.ts";
 import {
-  buildItem, mergeLines, orderAmounts, orderStatuses, paymentStatuses,
+  buildItem, MAX_QUANTITY, mergeLines, orderAmounts, orderStatuses, paymentStatuses,
   type ItemRef, type OrderAmounts, type OrderLine, type OrderStatus, type PaymentStatus,
 } from "../lib/orders.ts";
 import { parseEuro } from "../lib/format.ts";
@@ -21,7 +21,9 @@ const versionOf = (row: { updatedAt: Date }) => row.updatedAt.toISOString();
 /* ---------- Rascunho enviado pelo browser ---------- */
 
 export type OrderDraft = {
-  items: { id: number | null; ref?: ItemRef; quantity: number }[]; // id de um item já gravado, ou ref ao catálogo
+  /* id de um item já gravado, ref ao catálogo, ou posição em legacyCode */
+  items: { id: number | null; ref?: ItemRef; legacy?: number; quantity: number }[];
+  legacyCode: string; // código de um pedido do site antigo, só ao criar
   deliveryDate: string;
   name: string;
   phone: string;
@@ -35,7 +37,6 @@ export type OrderDraft = {
 export type DraftField = "items" | "deliveryDate" | "name" | "phone" | "zoneId" | "fee" | "discount";
 export type DraftErrors = Partial<Record<DraftField, string>>;
 
-export const MAX_QUANTITY = 999;
 const MAX_LINES = 200;
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
@@ -62,8 +63,10 @@ export function parseDraft(input: unknown): OrderDraft {
   return {
     items: (Array.isArray(v.items) ? v.items.slice(0, MAX_LINES + 1) : []).map((item) => {
       const i = (typeof item === "object" && item !== null ? item : {}) as Record<string, unknown>;
-      return { id: toId(i.id), ref: parseRef(i.ref), quantity: toId(i.quantity) ?? 0 };
+      const legacy = typeof i.legacy === "number" ? i.legacy : undefined;
+      return { id: toId(i.id), ref: parseRef(i.ref), legacy, quantity: toId(i.quantity) ?? 0 };
     }),
+    legacyCode: text(v.legacyCode, 2000),
     deliveryDate: text(v.deliveryDate, 10),
     name: text(v.name, 120),
     phone: text(v.phone, 40),
@@ -104,8 +107,11 @@ export async function resolveDraft(db: Source, draft: OrderDraft, saved: Saved |
     : [];
   const [zone] = draft.zoneId ? await db.select().from(t.zones).where(eq(t.zones.id, draft.zoneId)) : [];
 
+  // Só se carrega quando faz falta: lê os ficheiros do site antigo.
+  const legacyItems = draft.legacyCode ? (await (await import("./legacy-import.ts")).importLegacy(db, draft.legacyCode)).lines : [];
+
   const seen = new Set<number>();
-  const lines = draft.items.flatMap(({ id, ref, quantity }): OrderLine[] => {
+  const lines = draft.items.flatMap(({ id, ref, legacy, quantity }): OrderLine[] => {
     if (!quantity || quantity > MAX_QUANTITY) errors.items = `As quantidades vão de 1 a ${MAX_QUANTITY}.`;
     if (id !== null) {
       const line = saved?.lines.find((l) => l.id === id);
@@ -114,8 +120,8 @@ export async function resolveDraft(db: Source, draft: OrderDraft, saved: Saved |
         return [{ ...line, quantity }];
       }
     } else {
-      const item = ref && buildItem(ref, catalog, menuItems, pokeRules);
-      if (item) return [{ ...item, id: null, ref, quantity }];
+      const item = legacy === undefined ? ref && buildItem(ref, catalog, menuItems, pokeRules) : legacyItems.find((l) => l.index === legacy)?.item;
+      if (item) return [{ ...item, id: null, ref, legacy, quantity }];
     }
     errors.items = "Um dos itens já não está disponível. Remove-o e escolhe outro.";
     return [];
@@ -148,9 +154,9 @@ export async function resolveDraft(db: Source, draft: OrderDraft, saved: Saved |
 
 const loadSaved = async (db: Source, row: OrderRow): Promise<Saved> => ({ row, lines: (await loadLines(db, [row.id])).get(row.id) ?? [] });
 
-export type ViewLine = Pick<OrderLine, "id" | "ref" | "kind" | "name" | "description" | "categoryName" | "sizeName" | "unitPriceCents" | "quantity">;
-const viewLine = ({ id, ref, kind, name, description, categoryName, sizeName, unitPriceCents, quantity }: OrderLine): ViewLine =>
-  ({ id, ref, kind, name, description, categoryName, sizeName, unitPriceCents, quantity });
+export type ViewLine = Pick<OrderLine, "id" | "ref" | "legacy" | "kind" | "name" | "description" | "categoryName" | "sizeName" | "unitPriceCents" | "quantity">;
+export const viewLine = ({ id, ref, legacy, kind, name, description, categoryName, sizeName, unitPriceCents, quantity }: OrderLine): ViewLine =>
+  ({ id, ref, legacy, kind, name, description, categoryName, sizeName, unitPriceCents, quantity });
 
 export type KnownCustomer = { name: string | null; zoneId: number | null; address: string | null };
 export type Preview = { lines: ViewLine[]; amounts: OrderAmounts; errors: DraftErrors; customer: KnownCustomer | null; savedDate: string | null };

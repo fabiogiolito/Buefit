@@ -7,7 +7,7 @@ import { formatEuro } from "@/lib/format";
 import type { ItemRef, MenuItem } from "@/lib/orders";
 import { unitPrice } from "@/lib/pricing";
 import { menuItems } from "./actions";
-import { attempt } from "./attempt";
+import { attempt } from "../attempt";
 import type { FormOptions } from "./options";
 import styles from "./pedidos.module.css";
 

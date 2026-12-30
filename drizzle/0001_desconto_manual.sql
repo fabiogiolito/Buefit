@@ -1,0 +1,2 @@
+ALTER TABLE "orders" ADD COLUMN "manual_discount_cents" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_manual_discount" CHECK ("orders"."manual_discount_cents" between 0 and "orders"."discount_cents");

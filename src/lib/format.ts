@@ -1,7 +1,7 @@
 const euro = new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR" });
 
 /* 760 → '7,60 €' (com espaço que não quebra) */
-export const formatEuro = (cents: number) => euro.format(cents / 100);
+export const formatEuro = (cents: number) => euro.format(cents / 100 + 0); // + 0: um desconto a zero chega como -0
 
 /* '7,60', '7.6', '7 €' → cêntimos; null se não for um valor válido. Para formulários do admin. */
 export function parseEuro(text: string): number | null {

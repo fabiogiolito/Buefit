@@ -7,10 +7,11 @@ import type { DraftErrors, KnownCustomer, OrderDraft, OrderView, ViewLine } from
 import { euroInput, formatEuro, orderNumber } from "@/lib/format";
 import { itemTitle, type OrderAmounts } from "@/lib/orders";
 import { formatPhone } from "@/lib/phone";
-import { create, preview, save } from "./actions";
-import { attempt } from "./attempt";
+import { create, preview, save, type LegacyRead } from "./actions";
+import { attempt } from "../attempt";
 import { ItemDrawer, Quantity } from "./item-drawer";
 import type { FormOptions } from "./options";
+import { LegacyImport } from "./legacy-import";
 import styles from "./pedidos.module.css";
 import { useUnsavedGuard } from "./unsaved-guard";
 
@@ -18,21 +19,22 @@ type Fields = Omit<OrderDraft, "items" | "zoneId"> & { zoneId: string };
 const noAmounts: OrderAmounts = { subtotalCents: 0, packDiscountCents: 0, manualDiscountCents: 0, feeCents: 0, totalCents: 0, packs: [] };
 
 const fieldsOf = (order: OrderView | null): Fields => ({
+  legacyCode: "",
   deliveryDate: order?.deliveryDate ?? "", name: order?.name ?? "", phone: order ? formatPhone(order.phone) : "", zoneId: order ? String(order.zoneId) : "",
   address: order?.address ?? "", notes: order?.notes ?? "", internalNotes: order?.internalNotes ?? "",
   fee: order ? euroInput(order.amounts.feeCents) : "0,00", discount: order?.amounts.manualDiscountCents ? euroInput(order.amounts.manualDiscountCents) : "",
 });
 /* Só o que o servidor pode receber: ids, referências e quantidades, nunca preços. */
 const draftOf = (fields: Fields, lines: ViewLine[]): OrderDraft =>
-  ({ ...fields, zoneId: Number(fields.zoneId) || null, items: lines.map(({ id, ref, quantity }) => ({ id, ref, quantity })) });
+  ({ ...fields, zoneId: Number(fields.zoneId) || null, items: lines.map(({ id, ref, legacy, quantity }) => ({ id, ref, legacy, quantity })) });
 
 type Props = { options: FormOptions } & (
-  | { order: OrderView; version: string; onSaved: (order: OrderView) => void; token?: undefined }
-  | { order: null; token: string; version?: undefined; onSaved?: undefined }
+  | { order: OrderView; fresh: OrderView; version: string; onSaved: (order: OrderView) => void; token?: undefined }
+  | { order: null; token: string; fresh?: undefined; version?: undefined; onSaved?: undefined }
 );
 
 /* O mesmo formulário edita um pedido (order) e cria um à mão (token). */
-export function OrderForm({ options, order, version, onSaved, token }: Props) {
+export function OrderForm({ options, order, fresh, version, onSaved, token }: Props) {
   const router = useRouter();
   const form = useRef<HTMLFormElement>(null);
   const [fields, setFields] = useState(() => fieldsOf(order));
@@ -60,6 +62,12 @@ export function OrderForm({ options, order, version, onSaved, token }: Props) {
     setConflict(false);
   }, [order]);
   useUnsavedGuard(dirty, load);
+
+  /* A página trouxe uma versão mais nova (outra pessoa, ou voltar a uma página guardada). Com alterações
+     por gravar não se toca em nada: ao gravar, o servidor avisa do conflito. */
+  useEffect(() => {
+    if (fresh && !dirty && fresh.version !== version) onSaved(fresh);
+  }, [fresh, dirty, version, onSaved]);
 
   /* Pré-visualização do servidor, um instante depois da última alteração. Só conta a resposta ao que está no ecrã. */
   const latest = useRef(draft);
@@ -92,6 +100,12 @@ export function OrderForm({ options, order, version, onSaved, token }: Props) {
   };
   const text = (name: keyof Fields) => ({ value: fields[name], onChange: (e: { target: { value: string } }) => set({ [name]: e.target.value }) });
 
+  /* Importar outra vez substitui o que veio do código anterior e mantém o que se acrescentou à mão. */
+  const importLegacy = (read: LegacyRead) => {
+    setLines([...lines.filter((l) => l.legacy === undefined), ...read.lines]);
+    set({ legacyCode: read.code, ...(read.zoneId && { zoneId: String(read.zoneId), fee: euroInput(read.feeCents!) }) });
+  };
+
   const showErrors = (found: DraftErrors) => {
     setErrors(found);
     // Depois de o React assinalar os campos, o foco vai para o primeiro.
@@ -118,10 +132,11 @@ export function OrderForm({ options, order, version, onSaved, token }: Props) {
     else setConflict(true);
   });
 
-  const paidDifference = order?.paymentStatus === "pago" && amounts.totalCents !== order.amounts.totalCents;
+  const paidDifference = fresh?.paymentStatus === "pago" && order && amounts.totalCents !== order.amounts.totalCents;
   const current = options.zones.find((z) => String(z.id) === fields.zoneId);
   return (
     <form ref={form} className={styles.form} noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      {!order && <LegacyImport onImport={importLegacy} totalCents={amounts.totalCents} />}
       <Card title="Itens" trailing={<Button icon="plus" data-invalid={!!errors.items} aria-describedby={errors.items ? "erro-itens" : undefined} onClick={() => setDrawer(true)}>Adicionar item</Button>}>
         {errors.items && <p id="erro-itens" className={styles.error}>{errors.items}</p>}
         {!lines.length && <Text tone="muted">Ainda sem itens.</Text>}

@@ -1,12 +1,19 @@
 "use client";
 
 import { useTransition } from "react";
-import { Button, Dropdown, ListDivider, ListItem, toast } from "uizg";
+import { Button, Dropdown, ListDivider, ListItem, toast, type ToastOptions } from "uizg";
 import type { StatusResult } from "@/db/orders";
 import { orderNumber } from "@/lib/format";
 import { nextStep, orderStatuses, statusLabels, type OrderStatus } from "@/lib/orders";
 import { restore, setStatus } from "./actions";
-import { attempt } from "./attempt";
+import { attempt } from "../attempt";
+
+/* Só a última mudança se anula pela notificação: várias empilhadas tapavam a lista no telemóvel. */
+let lastToast = "";
+const announce = (options: ToastOptions) => {
+  if (lastToast) toast.dismiss(lastToast);
+  lastToast = toast(options);
+};
 
 type Props = {
   id: number;
@@ -25,7 +32,7 @@ export function StatusActions({ id, status, onVersion, className }: Props) {
     const result = await attempt(action);
     if (!result) return;
     if (!result.ok) {
-      toast({
+      announce({
         title: `${orderNumber(id)} já tinha sido alterado`,
         description: result.current ? `Está agora como “${statusLabels[result.current]}”. Nada foi mudado.` : "O pedido não foi encontrado.",
         color: "warning",
@@ -34,7 +41,7 @@ export function StatusActions({ id, status, onVersion, className }: Props) {
     }
     const { from, to } = result;
     onVersion?.(result.previousVersion, result.version);
-    toast({
+    announce({
       title: `${orderNumber(id)}: ${statusLabels[to]}`,
       description: to === "aprovado" && result.paymentStatus === "por_combinar" ? "Falta registar o método de pagamento." : undefined,
       color: "success",

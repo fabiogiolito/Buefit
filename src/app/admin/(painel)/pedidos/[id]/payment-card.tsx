@@ -6,7 +6,7 @@ import type { OrderView, PaymentPatch } from "@/db/orders";
 import { orderNumber } from "@/lib/format";
 import type { PaymentStatus } from "@/lib/orders";
 import { setPayment } from "../actions";
-import { attempt } from "../attempt";
+import { attempt } from "../../attempt";
 import styles from "../pedidos.module.css";
 
 type Props = { order: OrderView; methods: { id: number; name: string; active: boolean }[]; onVersion: (previous: string, version: string) => void };

@@ -1,15 +1,103 @@
 import type { Metadata } from "next";
-import { EmptyState, Text } from "uizg";
+import { asc } from "drizzle-orm";
+import { Banner, Button, EmptyState, Text } from "uizg";
+import { db } from "@/db";
+import { kitchenOrders, nextKitchenDay } from "@/db/orders";
+import { mealSizes } from "@/db/schema";
+import { formatDate, isDate, lisbonNow } from "@/lib/dates";
+import { orderNumber } from "@/lib/format";
+import { kitchenTotals, type Row } from "@/lib/kitchen";
+import { statusLabels } from "@/lib/orders";
 import { requireUser } from "@/server/auth";
+import "./cozinha.css";
+import { KitchenNav } from "./kitchen-nav";
+import { kitchenHref, parseStatuses } from "./query";
 
 export const metadata: Metadata = { title: "Cozinha" };
 
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireUser();
+  const params = await searchParams;
+  const asked = String(params.dia ?? "");
+  const date = isDate(asked) && asked.startsWith("20") ? asked : await nextKitchenDay(db, lisbonNow().date);
+  const statuses = parseStatuses(String(params.estados ?? ""));
+  const [all, sizeRows] = await Promise.all([kitchenOrders(db, date), db.select().from(mealSizes).orderBy(asc(mealSizes.position), asc(mealSizes.id))]);
+  const totals = kitchenTotals(all.filter((o) => statuses.includes(o.status)));
+  const created = statuses.includes("criado") ? 0 : all.filter((o) => o.status === "criado").length;
+
+  /* Só os tamanhos usados neste dia, pela ordem do catálogo; um que já lá não esteja vai para o fim. */
+  const used = Object.keys(totals.meals?.bySize ?? {});
+  const order = (code: string) => sizeRows.findIndex((s) => s.code === code) + 1 || Infinity;
+  const sizes = used.sort((a, b) => order(a) - order(b));
+
+  const summary = [
+    [totals.orders === 1 ? "Pedido" : "Pedidos", totals.orders],
+    ...sizes.map((s) => [`Marmitas ${s}`, totals.meals!.bySize[s]] as const),
+    ...(totals.pokeCount ? [["Pokes", totals.pokeCount] as const] : []),
+    ...totals.others.map((c) => [c.name, c.total] as const),
+  ] as const;
+
   return (
-    <>
+    <div className="cozinha">
       <Text size="title" as="h1">Cozinha</Text>
-      <EmptyState title="Por construir" description="Totais por prato para cada dia de entrega." />
-    </>
+      <div className="cozinha-screen">
+        <KitchenNav date={date} statuses={statuses} />
+        {created > 0 && (
+          <Banner color="warning" title={created === 1 ? "1 pedido criado não está incluído" : `${created} pedidos criados não estão incluídos`}
+            actions={<Button href={kitchenHref(date, ["criado", ...statuses])}>Incluir</Button>} />
+        )}
+      </div>
+      <p className="cozinha-date"><strong>{formatDate(date)} de {date.slice(0, 4)}</strong> <span>Estados: {statuses.map((s) => statusLabels[s].toLowerCase()).join(", ")}</span></p>
+
+      {totals.orders === 0 ? <EmptyState title="Nada para produzir neste dia" description="Escolhe outro dia ou inclui mais estados." /> : (
+        <>
+          <section>
+            <h2>Resumo</h2>
+            <dl className="cozinha-summary">{summary.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+          </section>
+          <Section title="Menu da semana" show={totals.weekly.length > 0}><Totals label="Prato" rows={totals.weekly} sizes={sizes} /></Section>
+          <Section title="Personalizadas" show={totals.custom.length > 0}><Totals label="Combinação" rows={totals.custom} sizes={sizes} /></Section>
+          <Section title="Ingredientes das personalizadas" show={totals.ingredients.length > 0} note="Doses. Não inclui os pratos do menu da semana, que não têm os ingredientes discriminados.">
+            <Totals label="Ingrediente" rows={totals.ingredients} sizes={sizes} />
+          </Section>
+          <Section title="Pokes" show={totals.pokes.length > 0}>
+            <Totals label="Combinação" rows={totals.pokes} />
+            {totals.pokeParts.map((part) => <Totals key={part.name} label={part.name} rows={part.rows} />)}
+          </Section>
+          {totals.others.map((c) => <Section key={c.name} title={c.name}><Totals label="Produto" rows={c.rows} /></Section>)}
+          {totals.notes.length > 0 && (
+            <Section title="Notas dos pedidos" note="Podem trazer alergias.">
+              <ul className="cozinha-notes">
+                {totals.notes.map((n) => (
+                  <li key={n.id}><strong>{orderNumber(n.id)}</strong> {n.notes}{n.internalNotes && <> <em>Equipa: {n.internalNotes}</em></>}</li>
+                ))}
+              </ul>
+            </Section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function Section({ title, note, show = true, children }: { title: string; note?: string; show?: boolean; children: React.ReactNode }) {
+  return show && <section><h2>{title}</h2>{note && <p className="cozinha-note">{note}</p>}{children}</section>;
+}
+
+/* Tabela simples em vez da do uizg, que tem larguras fixas em píxeis e não se adapta ao papel. */
+function Totals({ label, rows, sizes = [] }: { label: string; rows: Row[]; sizes?: string[] }) {
+  return (
+    <table>
+      <thead><tr><th scope="col">{label}</th>{sizes.map((s) => <th key={s} scope="col">{s}</th>)}<th scope="col">Total</th></tr></thead>
+      <tbody>
+        {rows.map((row, i) => (
+          <tr key={i}>
+            <th scope="row">{row.name}{row.detail && <small>{row.detail}</small>}</th>
+            {sizes.map((s) => <td key={s}>{row.bySize[s] ?? ""}</td>)}
+            <td><strong>{row.total}</strong></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

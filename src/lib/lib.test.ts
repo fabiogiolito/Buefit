@@ -9,6 +9,7 @@ import { normalizePhone } from "./phone.ts";
 
 test("euros", () => {
   assert.equal(formatEuro(760), "7,60\u00a0€");
+  assert.equal(formatEuro(-0), "0,00\u00a0€");
   assert.deepEqual(["7,60", "7.6", "7 €", "0,05", "", "7,605", "-1", "abc"].map(parseEuro), [760, 760, 700, 5, null, null, null, null]);
 });
 

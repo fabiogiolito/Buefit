@@ -23,11 +23,12 @@ Next.js (App Router, Cache Components), Postgres com Drizzle, uizg. Código em i
 npm install
 cp .env.example .env.local   # DATABASE_URL com uma base de dados própria da task, ex. buefit_loja
 npm run db:setup             # cria a base de dados, migra e importa data/*.js; pode repetir-se
+npm run db:exemplo           # clientes e pedidos fictícios; só numa base local; pode repetir-se
 npm run user:create -- email@exemplo.pt "Nome"   # pede a palavra-passe; repetir muda-a
 npm run dev
 ```
 
-Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run build` (precisa da base de dados) e o fluxo num browser.
+Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run build` (precisa da base de dados) e o fluxo num browser. Os testes de `src/db/` usam a base de dados de `.env.local`.
 
 ## Estrutura
 
@@ -38,9 +39,9 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 | `src/app/admin/(painel)/<secção>/` | Uma pasta por secção, com os seus componentes e `actions.ts`. A navegação está em `admin-shell.tsx` |
 | `src/app/dev/tema` | Componentes com o tema, só em desenvolvimento |
 | `src/lib/` | Lógica pura, usada no browser, no servidor e nos testes: preços, datas, entregas, formatos, telemóvel |
-| `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`) |
+| `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`), `orders.ts` (tudo o que lê e grava pedidos, e a cozinha), `catalog.ts`, `team.ts`, `legacy-import.ts` (pedidos antigos por link ou código BF-). Recebem `db`/`tx` e não verificam a sessão: isso é de quem chama |
 | `src/server/` | Só servidor: `auth`, `cache`, `catalog`, `settings`, `delivery` |
-| `scripts/` | Migrar, importar, criar utilizador |
+| `scripts/` | Migrar, importar, criar utilizador, dados de exemplo |
 | `encomendar.html`, `javascript/`, `styles/` | Site antigo, só referência. Apagar o que se substituir, menos `javascript/funcoes.js`, que os testes de preços e de pedidos antigos usam até ao lançamento |
 
 `src/lib`, `src/db` e `scripts/` também correm diretamente no Node: aí os imports são relativos e com `.ts`, sem `@/` nem `server-only`. No resto usa-se `@/`.
@@ -53,6 +54,7 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 - `violates` são as dietas que o item não respeita: `[]` respeita todas, `null` está por classificar. Pokes, sobremesas e menus importados estão a `null`: a loja tem de o dizer e nunca os mostrar como seguros.
 - Preço de um item = patamar de quantidade 1 da categoria (e do tamanho, nas marmitas) + `extraCents`. Sem esse patamar ativo, o grupo não está à venda.
 - `orders.id` é o número do pedido (`orderNumber(42)` dá `#0042`). O link público usa sempre `orders.token` (`randomBytes(16).toString("base64url")`), nunca o id, e não mostra notas internas.
+- `orders.discountCents` é o desconto todo; `manualDiscountCents` é a parte dada à mão, já incluída nele.
 - `order_items` e `order_item_components` copiam textos e preços do momento; os ids são só para estatísticas.
 - Mudar o estado de um pedido grava também uma linha em `order_status_history`, na mesma transação. `paymentStatus = 'pago'` exige `paidAt`.
 - Criar um pedido: numa transação, `lockDeliveryDate(tx, data)`, depois `getDeliveryDays(tx)`, recalcular os preços com `src/lib/pricing.ts` e gravar.
