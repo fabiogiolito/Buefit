@@ -4,11 +4,8 @@
 .alert { text-decoration: underline; text-underline-offset: 2px; display: block; padding-block: var(--space-2); margin-block: calc(var(--space-2) * -1); }
 
 /* ---- Filtros ---- */
-.filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--inline-gap); align-items: end; }
+.filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .filters[aria-busy="true"] ~ section { opacity: 0.6; }
-.views { grid-column: 1 / -1; }
-.panel { grid-column: 1 / -1; display: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); align-items: end; }
-.panel[data-open="true"] { display: grid; }
 
 /* ---- Lista ---- */
 .day { display: grid; gap: var(--space-2); }
@@ -39,12 +36,7 @@
 .pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); }
 
 @container pedidos (min-width: 860px) {
-  .filters { grid-template-columns: auto minmax(0, 1fr); }
-  .views { grid-column: auto; }
-  .toggle { display: none; }
-  .panel, .panel[data-open="true"] { display: flex; flex-wrap: wrap; }
-  .panel > * { flex: 1 1 140px; }
-  .panel > button { flex: 0 0 auto; }
+  .filters { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
   .order { grid-template-columns: 210px minmax(0, 1fr) 150px 104px 232px; grid-template-areas: "who items where total actions"; gap: var(--space-4); padding: var(--space-3) var(--space-4); }
   .total { align-self: start; text-align: end; }
   .actions { align-items: start; }

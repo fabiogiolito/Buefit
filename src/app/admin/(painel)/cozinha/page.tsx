@@ -7,10 +7,11 @@ import { mealSizes } from "@/db/schema";
 import { formatDate, isDate, lisbonNow } from "@/lib/dates";
 import { orderNumber } from "@/lib/format";
 import { kitchenTotals, type Row } from "@/lib/kitchen";
-import { statusLabels } from "@/lib/orders";
+import { orderStatuses, statusLabels } from "@/lib/orders";
 import { requireUser } from "@/server/auth";
 import "../print.css";
 import "./cozinha.css";
+import { ClearFilters } from "../components/filter-bar";
 import { KitchenNav } from "./kitchen-nav";
 import { kitchenHref, parseStatuses } from "./query";
 
@@ -50,7 +51,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       </div>
       <p className="cozinha-date"><strong>{formatDate(date)} de {date.slice(0, 4)}</strong> <span>Estados: {statuses.map((s) => statusLabels[s].toLowerCase()).join(", ")}</span></p>
 
-      {totals.orders === 0 ? <EmptyState title="Nada para produzir neste dia" description="Escolhe outro dia ou inclui mais estados." /> : (
+      {!all.length ? <EmptyState icon="chefHat" title="Sem pedidos para este dia" description="Escolhe outro dia para ver o que há para produzir." />
+        : totals.orders === 0 ? (
+        <EmptyState icon="chefHat" title="Nenhum pedido nos estados escolhidos" description={`Há ${all.length === 1 ? "1 pedido" : `${all.length} pedidos`} neste dia noutros estados.`}
+          actions={<div className="cozinha-screen"><ClearFilters label="Incluir todos os estados" focus=".cozinha-day input" href={kitchenHref(date, orderStatuses.filter((s) => s !== "arquivado"))} /></div>} />
+      ) : (
         <>
           <section>
             <h2>Resumo</h2>

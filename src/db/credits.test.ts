@@ -219,8 +219,8 @@ scenario("listas: o saldo só acompanha os pedidos por aprovar que querem usar c
   const done = await f.order(500, "aprovado");
   const listed = (await listOrders(tx, parseFilters({ de: day, ate: day }), day)).orders;
   assert.deepEqual([waiting, done].map((id) => listed.find((o) => o.id === id)!.balanceCents), [500, 0]);
-  const found = await listCustomers(tx, { search: "creditos", sort: "ultima", ascending: false, only: "creditos", page: 1 }, day, 45);
-  assert.deepEqual([found.counts.credits, found.customers.map((c) => [c.id, c.balanceCents])], [1, [[f.ana, 500]]]);
+  const found = await listCustomers(tx, { search: "creditos", sort: "ultima", ascending: false, only: null, credits: true, zoneId: null, page: 1 }, day, 45);
+  assert.deepEqual([found.counts.all, found.customers.map((c) => [c.id, c.balanceCents])], [1, [[f.ana, 500]]]);
 });
 
 scenario("atribuir e retirar: a mesma chave grava uma vez e nenhuma origem fica negativa", async (tx, f) => {

@@ -82,6 +82,15 @@ export function useErrorFocus<E extends HTMLElement>(errors: Record<string, stri
   return ref;
 }
 
+/* Para diálogos que só se montam enquanto estão abertos: fecham primeiro, para o foco voltar a quem os abriu, e só depois desmontam. */
+export function useClosing(onClose: () => void): [boolean, () => void] {
+  const [open, setOpen] = useState(true);
+  return [open, () => {
+    setOpen(false);
+    setTimeout(onClose, 50);
+  }];
+}
+
 export function SaveBar({ dirty, saving, saveLabel = "Gravar", onSave, onDiscard, children }: { dirty: boolean; saving: boolean; saveLabel?: string; onSave: () => void; onDiscard: () => void; children?: ReactNode }) {
   useLeaveGuard(dirty, onDiscard);
   if (!dirty) return null;

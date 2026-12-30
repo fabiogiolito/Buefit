@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useState } from "react";
-import { Badge, Button, confirm, Field, Input, NumberInput, Switch, Text, toast } from "uizg";
+import { Fragment, useRef, useState } from "react";
+import { Badge, Button, confirm, EmptyState, Field, Input, NumberInput, Switch, Text, toast } from "uizg";
 import { formatEuro } from "@/lib/format";
 import { tierInfo, type Tier } from "@/lib/tiers";
 import type { ItemState } from "../components/actions";
@@ -39,6 +39,7 @@ export function PriceEditor({ tables, sizes, pokeCents }: { tables: PriceTable[]
   const [errors, setErrors] = useState<Record<string, string>>({}); // '<tabela>/<linha>.<campo>'
   const [editing, setEditing] = useState<{ id: number | null } | null>(null);
   const root = useErrorFocus<HTMLFieldSetElement>(errors);
+  const newSize = useRef<HTMLButtonElement>(null);
   const setRows = (key: string, change: (rows: Row[]) => Row[]) => setDraft((all) => all.map((t) => (t.key === key ? { ...t, rows: change(t.rows) } : t)));
   const title = (key: string) => tables.find((t) => t.key === key)?.title ?? "";
 
@@ -71,8 +72,11 @@ export function PriceEditor({ tables, sizes, pokeCents }: { tables: PriceTable[]
     <div className={css.page}>
       <Text size="title" as="h1">Preços e pacotes</Text>
       <section className={css.stack} aria-label="Tamanhos">
-        <div className={css.header}><Text as="h2" size="lg" weight="medium">Tamanhos das marmitas</Text><Button size="sm" icon="plus" onClick={() => setEditing({ id: null })}>Novo tamanho</Button></div>
-        <ItemListWithArchive list="mealSizes" label="Tamanhos" empty="Sem tamanhos." restoreTo="escondido" onEdit={(id) => setEditing({ id: Number(id) })}
+        <div className={css.header}><Text as="h2" size="lg" weight="medium">Tamanhos das marmitas</Text><Button size="sm" icon="plus" ref={newSize} onClick={() => setEditing({ id: null })}>Novo tamanho</Button></div>
+        <ItemListWithArchive list="mealSizes" label="Tamanhos"
+          empty={<EmptyState size="sm" icon="scale" title="Sem tamanhos" description="Cada marmita vende-se num tamanho, com os seus preços e pacotes."
+            actions={<Button icon="plus" onClick={() => { newSize.current?.focus(); setEditing({ id: null }); }}>Novo tamanho</Button>} />}
+          restoreTo="escondido" onEdit={(id) => setEditing({ id: Number(id) })}
           items={sizes.map((s) => ({ id: String(s.id), name: s.code, state: s.state, detail: <Text size="sm" tone="muted">{s.weightGrams ? `${s.weightGrams} g` : "Sem peso"}</Text> }))} />
       </section>
 

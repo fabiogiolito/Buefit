@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { asc, eq, or } from "drizzle-orm";
-import { Badge, Button, Card, Text } from "uizg";
+import { Badge, Button, Card, EmptyState, Text } from "uizg";
 import { db } from "@/db";
 import { listMovements } from "@/db/credits";
 import { zones } from "@/db/schema";
@@ -53,10 +53,18 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
 
       <div className={css.columns}>
         <div>
-          <Card title="Pratos preferidos"><Favourites items={customer.dishes} /></Card>
-          <Card title="Ingredientes mais escolhidos" description="Nas marmitas personalizadas e nos pokes."><Favourites items={customer.ingredients} /></Card>
-          <Card title="Histórico" description="Os arquivados e os que nunca foram recebidos não entram nas somas.">
-            {!history.length && <Text tone="muted">Ainda sem pedidos.</Text>}
+          {history.length > 0 && (
+            <>
+              <Card title="Pratos preferidos">
+                {customer.dishes.length ? <Favourites items={customer.dishes} /> : <EmptyState size="sm" icon="utensils" title="Ainda sem pratos preferidos" description="Contam os pedidos recebidos que não estejam arquivados." />}
+              </Card>
+              <Card title="Ingredientes mais escolhidos" description="Nas marmitas personalizadas e nos pokes.">
+                {customer.ingredients.length ? <Favourites items={customer.ingredients} /> : <EmptyState size="sm" icon="salad" title="Ainda sem ingredientes" description="Contam só as marmitas personalizadas e os pokes dos pedidos recebidos." />}
+              </Card>
+            </>
+          )}
+          <Card title="Histórico" description={history.length ? "Os arquivados e os que nunca foram recebidos não entram nas somas." : undefined}>
+            {!history.length && <EmptyState size="sm" icon="clipboardList" title="Ainda sem pedidos" description="Os pratos preferidos e a frequência aparecem depois do primeiro pedido recebido." actions={<Button href="/admin/pedidos/novo" icon="plus">Novo pedido</Button>} />}
             <ol className={css.history}>
               {history.map((order) => (
                 <li key={order.id} data-archived={order.status === "arquivado"}>
@@ -87,6 +95,5 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
 }
 
 function Favourites({ items }: { items: { name: string; quantity: number }[] }) {
-  if (!items.length) return <Text tone="muted">Ainda sem dados.</Text>;
   return <ol className={css.top}>{items.map((i) => <li key={i.name}><span>{i.name}</span><Text as="span" numeric weight="medium">{i.quantity}×</Text></li>)}</ol>;
 }

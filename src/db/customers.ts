@@ -35,15 +35,17 @@ export async function findOrCreateCustomer(tx: Tx, phone: string, details: { nam
 export const CUSTOMERS_PAGE = 50;
 export const customerSorts = ["encomendas", "valor", "frequencia", "ultima"] as const;
 export type CustomerSort = (typeof customerSorts)[number];
-export type CustomerFilters = { search: string; sort: CustomerSort; ascending: boolean; only: "inativos" | "creditos" | null; page: number };
+export type CustomerFilters = { search: string; sort: CustomerSort; ascending: boolean; only: "inativos" | null; credits: boolean; zoneId: number | null; page: number };
 
 /* Lê os filtros do URL; o que não se percebe é como se não estivesse lá. */
 export function parseCustomerFilters(params: Record<string, string | string[] | undefined>): CustomerFilters {
   const get = (key: string) => [params[key]].flat()[0]?.trim().slice(0, 100) ?? "";
-  const page = Number(get("pagina"));
+  const id = (key: string) => { const n = Number(get(key)); return Number.isInteger(n) && n > 0 && n < 2 ** 31 ? n : null; };
   return {
     search: get("q"), sort: customerSorts.find((s) => s === get("ordem")) ?? "ultima", ascending: get("sentido") === "asc",
-    only: (["inativos", "creditos"] as const).find((o) => o === get("filtro")) ?? null, page: Number.isInteger(page) && page > 0 && page < 1e6 ? page : 1,
+    // `filtro=creditos` é de antes de os créditos se poderem juntar aos inativos, que usam o mesmo parâmetro.
+    only: get("filtro") === "inativos" ? "inativos" : null, credits: get("filtro") === "creditos" || get("creditos") === "sim",
+    zoneId: id("zona"), page: Math.min(id("pagina") ?? 1, 1e6),
   };
 }
 
@@ -88,9 +90,10 @@ function searchCondition(search: string): SQL | undefined {
 }
 
 export async function listCustomers(db: Source, filters: CustomerFilters, today: string, inactiveDays: number) {
-  const found = sql`with s as (${customerStats(today, inactiveDays, searchCondition(filters.search))})`;
-  const [counts] = await rows<{ all: number; inactive: number; credits: number }>(db, sql`${found} select count(*)::int as all, (count(*) filter (where inactive))::int as inactive, (count(*) filter (where "balanceCents" > 0))::int as credits from s`);
-  const customers = await rows<CustomerStats>(db, sql`${found} select * from s ${filters.only === "inativos" ? sql`where inactive` : filters.only === "creditos" ? sql`where "balanceCents" > 0` : sql``}
+  const conditions = [searchCondition(filters.search), filters.zoneId ? sql`c.last_zone_id = ${filters.zoneId}` : undefined].filter((c) => c !== undefined);
+  const found = sql`with s as (select * from (${customerStats(today, inactiveDays, conditions.length ? sql.join(conditions, sql` and `) : undefined)}) x ${filters.credits ? sql`where "balanceCents" > 0` : sql``})`;
+  const [counts] = await rows<{ all: number; inactive: number }>(db, sql`${found} select count(*)::int as all, (count(*) filter (where inactive))::int as inactive from s`);
+  const customers = await rows<CustomerStats>(db, sql`${found} select * from s ${filters.only === "inativos" ? sql`where inactive` : sql``}
     order by ${sortColumns[filters.sort]} ${filters.ascending ? sql`asc` : sql`desc`} nulls last, id limit ${CUSTOMERS_PAGE} offset ${(filters.page - 1) * CUSTOMERS_PAGE}`);
   return { counts, customers };
 }

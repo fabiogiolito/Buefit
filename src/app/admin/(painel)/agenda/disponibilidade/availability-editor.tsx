@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Button, Choice, Field, Input, NumberInput, Text, toast } from "uizg";
+import { useRef, useState } from "react";
+import { Button, Choice, EmptyState, Field, Input, NumberInput, Text, toast } from "uizg";
 import { formatRange, lisbonNow } from "@/lib/dates";
 import { cutoffSentence, exceptionRuns, type DeliveryPlan, type DeliveryRules, type ExceptionRun } from "@/lib/delivery";
 import css from "../../components/admin.module.css";
@@ -16,6 +16,7 @@ export function AvailabilityEditor({ plan, now }: { plan: DeliveryPlan; now: str
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [adding, setAdding] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
   const { save, dialog } = useAvailability();
   const form = useErrorFocus<HTMLFieldSetElement>(errors);
   const set = (patch: Partial<RulesForm>) => setDraft((d) => ({ ...d, ...patch }));
@@ -78,9 +79,10 @@ export function AvailabilityEditor({ plan, now }: { plan: DeliveryPlan; now: str
       <section className={css.stack} aria-label="Dias especiais">
         <div className={css.header}>
           <Text as="h2" size="lg" weight="medium">Dias especiais</Text>
-          <Button size="sm" icon="plus" onClick={() => setAdding(true)}>Adicionar</Button>
+          <Button ref={addButton} size="sm" icon="plus" onClick={() => setAdding(true)}>Adicionar</Button>
         </div>
-        {!runs.length && <Text tone="muted">Sem folgas, férias nem dias extra marcados.</Text>}
+        {!runs.length && <EmptyState size="sm" icon="calendarDays" title="Sem dias especiais" description="Marca aqui folgas, férias ou dias extra."
+          actions={<Button icon="plus" onClick={() => { addButton.current?.focus(); setAdding(true); }}>Adicionar</Button>} />}
         <ul className={css.tight} style={{ listStyle: "none", margin: 0, padding: 0 }}>
           {runs.map((run) => (
             <li key={run.from} className={css.item}>

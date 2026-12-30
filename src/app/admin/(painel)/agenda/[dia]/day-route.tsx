@@ -26,7 +26,7 @@ export type Delivery = {
 };
 export type Method = { id: number; name: string };
 type Zone = { id: number; name: string };
-type Props = { date: string; view: "preparar" | "estafeta"; deliveries: Delivery[]; created: Delivery[]; zones: Zone[]; methods: Method[] };
+type Props = { date: string; past: boolean; view: "preparar" | "estafeta"; deliveries: Delivery[]; created: Delivery[]; zones: Zone[]; methods: Method[] };
 
 /* O que falta cobrar e o dinheiro já cobrado. Os créditos não entram em nenhum dos dois. */
 const due = (list: Delivery[]) => formatEuro(list.reduce((sum, d) => sum + d.dueCents, 0));
@@ -39,7 +39,7 @@ const swap = <T,>(list: T[], i: number, by: number) => {
   return next;
 };
 
-export function DayRoute({ date, view, deliveries, created, zones, methods }: Props) {
+export function DayRoute({ date, past, view, deliveries, created, zones, methods }: Props) {
   const router = useRouter();
   /* A ordem nova vê-se logo e vale até o servidor responder; se falhar, volta sozinha à que está gravada. */
   const [moved, setMoved] = useOptimistic<number[] | null>(null);
@@ -114,7 +114,11 @@ export function DayRoute({ date, view, deliveries, created, zones, methods }: Pr
         {failed && <Banner color="danger" title="A ordem não ficou gravada" description="Verifica a ligação e tenta outra vez." actions={<Button onClick={() => reorder(failed, "")}>Tentar de novo</Button>} />}
         <div className="visually-hidden" aria-live="polite">{message}</div>
 
-        {!route.length && <EmptyState title="Sem entregas neste dia" description={created.length ? "Só há pedidos por confirmar." : undefined} />}
+        {!route.length && (
+          <EmptyState icon="calendarDays" title="Sem entregas neste dia"
+            description={created.length ? "Os pedidos por confirmar estão em baixo." : past ? "Nenhum pedido ficou marcado para este dia." : "Os pedidos aparecem aqui quando a equipa os marca como recebidos."}
+            actions={!past && !created.length && <Button href="/admin/pedidos/novo" icon="plus">Novo pedido</Button>} />
+        )}
 
         {view === "preparar" && groups.map((group, i) => (
           <section key={group.zoneId} className={styles.stack} aria-label={group.name}>
@@ -129,7 +133,7 @@ export function DayRoute({ date, view, deliveries, created, zones, methods }: Pr
         {view === "estafeta" && route.length > 0 && (
           <div className={`${styles.stack} ${styles.courier}`}>
             <h2 ref={list} tabIndex={-1} className={styles.heading}>Por entregar ({todo.length})</h2>
-            {todo.length ? todo.map(card) : <Text tone="muted">Está tudo entregue.</Text>}
+            {todo.length ? todo.map(card) : <EmptyState size="sm" icon="checkCheck" title="Está tudo entregue" description={toCollect.length ? "Só falta cobrar o que está em baixo." : "Não falta entregar nem cobrar nada neste dia."} />}
             {toCollect.length > 0 && <><h2 className={styles.heading}>Entregues, falta cobrar ({toCollect.length})</h2>{toCollect.map(card)}</>}
             {done.length > 0 && <Collapsible title={`Concluídas (${done.length})`}><div className={styles.stack}>{done.map(card)}</div></Collapsible>}
           </div>

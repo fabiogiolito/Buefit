@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Button, Card, Text, toast } from "uizg";
+import { Button, Card, EmptyState, Text, toast } from "uizg";
 import type { Movement } from "@/db/credits";
 import { sourceLabels } from "@/lib/credits";
 import { formatDate, formatDateTime } from "@/lib/dates";
@@ -35,7 +35,7 @@ export function Credits({ id, tradeCents, prepaidCents, movements, methods, toda
             <Button icon="refresh" onClick={() => add({ amount: euroInput(last.amountCents), source: last.source, methodId: methods.some((m) => m.id === last.methodId) ? String(last.methodId) : "" })}>Repetir último carregamento</Button>
           )}
         </div>
-        {!movements.length && <Text tone="muted">Ainda sem movimentos.</Text>}
+        {!movements.length && <EmptyState size="sm" icon="coins" title="Ainda sem movimentos" description="Os créditos adicionados, usados ou devolvidos ficam aqui registados." />}
         <ol className={css.history}>
           {movements.map((m) => (
             <li key={m.id}>

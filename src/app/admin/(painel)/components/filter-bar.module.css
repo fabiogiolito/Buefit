@@ -1,0 +1,18 @@
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.search { flex: 0 1 280px; min-width: 0; }
+.label, .chips { display: flex; align-items: center; gap: var(--space-2); }
+.chips { flex-wrap: wrap; min-width: 0; }
+.chip { max-width: 100%; }
+.chip :global(.popover), .chip :global(.button) { min-width: 0; }
+.value { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A lista de valores desliza dentro do painel. */
+.panel.panel { padding: 0; max-height: min(320px, 50dvh); overflow-y: auto; }
+.dates { display: grid; gap: var(--space-3); width: 220px; }
+
+/* No telemóvel as etiquetas deslizam numa linha só, em vez de empurrarem a lista para baixo. */
+@media (max-width: 767px) {
+  .search { flex: 1 1 0; }
+  /* A margem deixa ver o contorno do foco, que o deslizar cortava. */
+  .chips { flex: 0 0 calc(100% + var(--space-2)); flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: calc(var(--space-1) * -1); padding: var(--space-1); }
+  .chip { flex: none; }
+}

@@ -1,8 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Autocomplete, Banner, Button, Collapsible, confirm, Dropdown, Field, ListItem, Modal, Segmented, SortableList, Text, Textarea, toast, type Option } from "uizg";
-import type { DietInfo } from "@/lib/catalog";
+import { Autocomplete, Banner, Button, Collapsible, confirm, Dropdown, EmptyState, Field, ListItem, Modal, Segmented, SortableList, Text, Textarea, toast, type Option } from "uizg";
+import { needsReview, type DietInfo } from "@/lib/catalog";
 import { formatMoment, fromLisbonInput } from "@/lib/dates";
 import type { DeliveryPlan } from "@/lib/delivery";
 import { formatEuro } from "@/lib/format";
@@ -10,7 +10,7 @@ import { activeMenu, cleanDishes, dishKey, inPeriod, isPeriod, menuState, menuWa
 import css from "../../components/admin.module.css";
 import { DietBadge, DietPicker, noDiets, type Diet } from "../../components/diet-picker";
 import { PriceInput } from "../../components/price-input";
-import { run, SaveBar, toastError, toastUndo, useDraft, useErrorFocus } from "../../components/save";
+import { run, SaveBar, toastError, toastUndo, useClosing, useDraft, useErrorFocus } from "../../components/save";
 import { saveMenu, unpublishMenu, type MenuItemInput } from "../actions";
 import { PeriodFields } from "../period-fields";
 import { StateBadge } from "../state-badge";
@@ -79,7 +79,7 @@ export function MenuEditor({ menu, others, plan, now, items, sections, diets, su
   const publish = async () => {
     if (!meals.length) return toastError("Junta pelo menos uma marmita antes de publicar.");
     if (!planned || !published) return toastError("Confirma os dias de entrega e quando começa a aceitar encomendas.");
-    const pending = draft.filter((d) => d.diets.violates === null || d.diets.unreviewed.some((k) => diets.some((x) => x.key === k && !x.archived))).length;
+    const pending = draft.filter((d) => needsReview(d.diets, diets)).length;
     const ok = await confirm({
       title: "Publicar este menu?",
       description: (
@@ -159,6 +159,7 @@ function DishSection({ section, dishes, readOnly, diets, errors, suggestions, ch
 }) {
   const [pasting, setPasting] = useState(false);
   const root = useRef<HTMLElement>(null);
+  const pasteButton = useRef<HTMLButtonElement>(null);
   const keys = dishes.map((d) => dishKey(d.name));
   const repeated = new Set(keys.filter((k, i) => k && keys.indexOf(k) !== i));
   const move = (index: number, by: number) => {
@@ -174,9 +175,12 @@ function DishSection({ section, dishes, readOnly, diets, errors, suggestions, ch
     <section ref={root} className={css.stack} aria-label={section.name}>
       <div className={css.header}>
         <Text size="lg" as="h2" weight="medium">{section.name} ({dishes.length})</Text>
-        {!readOnly && <Button size="sm" icon="clipboardPaste" onClick={() => setPasting(true)}>Colar lista</Button>}
+        {!readOnly && <Button ref={pasteButton} size="sm" icon="clipboardPaste" onClick={() => setPasting(true)}>Colar lista</Button>}
       </div>
-      {!dishes.length && <Text tone="muted">{section.meals ? "Ainda sem pratos. Cola a lista da semana ou junta um a um." : "Vazio: esta secção não aparece no site."}</Text>}
+      {!dishes.length && (section.meals
+        ? <EmptyState size="sm" icon="utensils" title={readOnly ? "Este menu não tem pratos" : "Ainda sem pratos"} description={readOnly ? "Toca em Corrigir para juntar os que faltam." : "Cola a lista da semana ou junta um a um."}
+            actions={!readOnly && <Button icon="clipboardPaste" onClick={() => { pasteButton.current?.focus(); setPasting(true); }}>Colar lista</Button>} />
+        : <EmptyState size="sm" icon="utensils" title="Secção vazia" description="Não aparece no site." />)}
       {readOnly ? (
         <ol className={css.dishes}>{dishes.map((d) => <li key={d.key}>{d.name}{d.extraCents ? ` (+${formatEuro(d.extraCents)})` : ""}<DietBadge value={d.diets} diets={diets} /></li>)}</ol>
       ) : (
@@ -270,6 +274,7 @@ function DishRow({ dish, number, meals, diets, errors, suggestions, repeated, ch
 function PasteDialog({ section, dishes, suggestions, onApply, onClose }: { section: Section; dishes: Dish[]; suggestions: Suggestion[]; onApply: (dishes: Dish[]) => void; onClose: () => void }) {
   const [text, setText] = useState("");
   const [mode, setMode] = useState("juntar");
+  const [open, close] = useClosing(onClose);
   const names = cleanDishes(text);
   const known = new Map(suggestions.map((s) => [dishKey(s.name), s]));
   const matches = names.filter((n) => known.has(dishKey(n))).length;
@@ -279,12 +284,12 @@ function PasteDialog({ section, dishes, suggestions, onApply, onClose }: { secti
     const kept = new Map(dishes.map((d) => [dishKey(d.name), d]));
     const reuse = (dish: Dish) => { const old = kept.get(dishKey(dish.name)); kept.delete(dishKey(dish.name)); return old ? { ...old, name: dish.name } : dish; };
     onApply(mode === "substituir" ? added.map(reuse) : [...dishes.filter((d) => d.name.trim()), ...added]);
-    onClose();
+    close();
   };
   return (
-    <Modal open onClose={onClose} hideClose size="lg" dismissible={false} title={`Colar lista: ${section.name}`} footer={
+    <Modal open={open} onClose={close} hideClose size="lg" dismissible={false} title={`Colar lista: ${section.name}`} footer={
       <>
-        <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+        <Button variant="ghost" onClick={close}>Cancelar</Button>
         <Button variant="fill" color="primary" disabled={!names.length} onClick={apply}>{mode === "substituir" ? "Substituir por" : "Acrescentar"} {names.length}</Button>
       </>
     }>
@@ -310,7 +315,7 @@ function Preview({ sections, dishes, diets }: { sections: Section[]; dishes: Dis
   const visible = diets.filter((d) => d.active);
   return (
     <div className={css.stack}>
-      {!dishes.length && <Banner title="Este menu ainda está vazio" />}
+      {!dishes.length && <EmptyState size="sm" icon="utensils" title="Este menu ainda está vazio" description="Os pratos que juntares aparecem aqui como o cliente os vê." />}
       {sections.map((section) => {
         const own = dishes.filter((d) => d.categoryId === section.id && d.name.trim());
         return own.length > 0 && (

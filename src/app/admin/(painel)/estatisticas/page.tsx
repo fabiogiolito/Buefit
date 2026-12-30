@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { asc } from "drizzle-orm";
-import { Banner, EmptyState, StatTile, Text } from "uizg";
+import { Banner, Button, EmptyState, StatTile, Text } from "uizg";
 import { db } from "@/db";
 import { mealSizes } from "@/db/schema";
 import {
-  creditLoads, extraRanking, ingredientRanking, mealRanking, methodsByTime, neverReceivedTotals, periodTotals, pokeRanking, totalsByMethod, totalsByTime, totalsByZone,
+  creditLoads, extraRanking, hasStarted, ingredientRanking, mealRanking, methodsByTime, neverReceivedTotals, periodTotals, pokeRanking, totalsByMethod, totalsByTime, totalsByZone,
 } from "@/db/stats";
 import { formatDate, lisbonNow } from "@/lib/dates";
 import { formatEuro } from "@/lib/format";
@@ -36,6 +36,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const previous = previousPeriod(period);
   const [total, before, waiting, loads] = await Promise.all([periodTotals(db, period), periodTotals(db, previous), neverReceivedTotals(db, period), creditLoads(db, period)]);
 
+  const hasLoads = loads.totalCents > 0 || loads.withdrawnCents > 0;
+  if (!total.orders && !hasLoads && !(await hasStarted(db))) return <NotStarted period={period} />;
+
   const tile = (label: string, now: number, old: number, format: (n: number) => string) => (
     <StatTile label={label} value={format(now)} delta={change(now, old) ?? undefined} caption={change(now, old) === null ? "Sem comparação" : `Antes: ${format(old)}`} />
   );
@@ -63,14 +66,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           {tile("Valor médio por encomenda", average(total), average(before), formatEuro)}
         </div>
         <Text size="sm" tone="muted">Já fora da receita: {formatEuro(total.discountCents)} em descontos e {formatEuro(total.tradeCents)} em créditos de troca.</Text>
-        {waiting.orders > 0 && (
-          <Banner color="warning"
-            title={<Link className={css.link} href={`/admin/pedidos?aviso=nunca-recebidos&de=${period.from}&ate=${period.to}`}>Criados e nunca recebidos: {waiting.orders === 1 ? "1 pedido" : `${count(waiting.orders)} pedidos`} · {formatEuro(waiting.totalCents)}</Link>}
-            description={`Fora das somas.${waiting.paid ? ` ${waiting.paid === 1 ? "1 destes está marcado como pago" : `${waiting.paid} destes estão marcados como pagos`}: confirma se ${waiting.paid === 1 ? "foi recebido" : "foram recebidos"}.` : ""}`} />
-        )}
+        <NeverReceived waiting={waiting} href={`/admin/pedidos?aviso=nunca-recebidos&de=${period.from}&ate=${period.to}`} />
       </section>
 
-      {(loads.totalCents > 0 || loads.withdrawnCents > 0) && (
+      {hasLoads && (
         <section className={css.section} aria-labelledby="carregamentos">
           <h2 id="carregamentos">Carregamentos de créditos</h2>
           <Text size="sm" tone="muted">Créditos pagos antes, pelo dia em que o dinheiro entrou. Não se somam à receita.</Text>
@@ -81,10 +80,34 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         </section>
       )}
 
-      {total.orders === 0
-        ? <EmptyState title="Sem encomendas neste período" description="Escolhe outras datas para ver vendas, zonas e itens mais pedidos." />
-        : <Details period={period} previous={previous} unit={parseUnit(params.agrupar, period)} />}
+      {total.orders > 0 ? <Details period={period} previous={previous} unit={parseUnit(params.agrupar, period)} />
+        : hasLoads ? <Text tone="muted">Neste período não houve encomendas, só movimentos de créditos.</Text>
+        : <EmptyState icon="chartColumn" title="Sem encomendas neste período" description="Escolhe outras datas em cima para ver vendas, zonas e itens mais pedidos." />}
     </div>
+  );
+}
+
+/* Antes do primeiro pedido que conte, em qualquer data: sem período nem quadros a zero. */
+async function NotStarted({ period }: { period: Period }) {
+  const waiting = await neverReceivedTotals(db, { from: "2000-01-01", to: "2099-12-31" });
+  return (
+    <div className={css.page}>
+      <div className={css.header}>
+        <Text size="title" as="h1">Estatísticas</Text>
+        <ExportMenu period={period} />
+      </div>
+      <NeverReceived waiting={waiting} href="/admin/pedidos?aviso=nunca-recebidos" />
+      <EmptyState icon="chartColumn" title="As estatísticas começam com o primeiro pedido" description="Um pedido conta quando a equipa o marca como recebido, no dia de entrega."
+        actions={<Button href="/admin/pedidos">Ver pedidos</Button>} />
+    </div>
+  );
+}
+
+function NeverReceived({ waiting, href }: { waiting: Awaited<ReturnType<typeof neverReceivedTotals>>; href: string }) {
+  return waiting.orders > 0 && (
+    <Banner color="warning"
+      title={<Link className={css.link} href={href}>Criados e nunca recebidos: {waiting.orders === 1 ? "1 pedido" : `${count(waiting.orders)} pedidos`} · {formatEuro(waiting.totalCents)}</Link>}
+      description={`Fora das somas.${waiting.paid ? ` ${waiting.paid === 1 ? "1 destes está marcado como pago" : `${waiting.paid} destes estão marcados como pagos`}: confirma se ${waiting.paid === 1 ? "foi recebido" : "foram recebidos"}.` : ""}`} />
   );
 }
 

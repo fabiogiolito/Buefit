@@ -39,7 +39,7 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 | `src/proxy.ts` | Dá o 404 a um token de pedido que não existe, antes de a página começar a ser enviada |
 | `src/app/pedido.html/` | Pedidos do site antigo. Não usa a base de dados e os textos ficam no código, de propósito |
 | `src/app/admin/(painel)/<secção>/` | Uma pasta por secção, com os seus componentes e `actions.ts`. A navegação está em `admin-shell.tsx` |
-| `src/app/admin/(painel)/components/` | Partilhado pelas páginas de conteúdo: `save.tsx` (rascunho, barra de gravar, gaveta), `item-list.tsx`, `diet-picker.tsx`, `price-input.tsx`, `data-table.tsx` (tabela só de leitura) |
+| `src/app/admin/(painel)/components/` | Partilhado pelas páginas de conteúdo: `save.tsx` (rascunho, barra de gravar, gaveta), `item-list.tsx`, `diet-picker.tsx`, `price-input.tsx`, `data-table.tsx` (tabela só de leitura), `filter-bar.tsx` (pesquisa e filtros das listas) |
 | `src/app/admin/(painel)/agenda/` | Semana, `[dia]/` (rota, vista do estafeta e folha para imprimir), `disponibilidade/` e `lembrete/` (regista o toque no lembrete) |
 | `src/app/dev/tema` | Componentes com o tema, só em desenvolvimento |
 | `src/app/admin/exportar/[tipo]/` | Os CSV das estatísticas. Fora de `(painel)`: só o `requireUser()` protege a rota |
@@ -114,6 +114,8 @@ Ao desativar alguém ou mudar uma palavra-passe, apagar também as `sessions` de
 - Estilos com os tokens CSS (`var(--space-4)`, `var(--color-text-muted)`…). O tema está em `src/app/theme.css`: só tema claro, títulos em `var(--font-heading)`, contraste AA. Ver em `/dev/tema`.
 - Alguns componentes do uizg têm textos em inglês fixos (`PasswordInput`, recolher do `SideNav`…). Verificar as etiquetas e passar as nossas quando houver prop.
 - Páginas para imprimir: classe `print-page` e `(painel)/print.css`, que tira a moldura do admin.
+- Listas vazias usam `EmptyState` (`sm` dentro de cartões e secções), com ícone, título, frase e o passo seguinte. Distinguir "ainda não há nada", que cria o primeiro, de "nada corresponde", que diz o que se procurou (`describeFilters()`) e limpa os filtros (`ClearFilters`). Antes de abrir uma gaveta a partir dele, passar o foco para o botão do cabeçalho.
+- Listas com filtros usam `FilterBar`, com o estado no URL. Os campos vêm de uma função no `query.ts` da secção, usada pela barra e pela página.
 - `toast()` e `confirm()` já funcionam em todo o admin.
 
 <!-- BEGIN:nextjs-agent-rules -->

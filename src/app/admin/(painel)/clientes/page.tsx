@@ -1,18 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { asc } from "drizzle-orm";
 import { Badge, Button, EmptyState, Icon, Text } from "uizg";
 import { db } from "@/db";
 import { readSettings } from "@/db/catalog";
 import { CUSTOMERS_PAGE, listCustomers, parseCustomerFilters, type CustomerSort, type CustomerStats } from "@/db/customers";
+import { zones } from "@/db/schema";
 import { formatDate, lisbonNow } from "@/lib/dates";
+import { describeFilters, hasFilters } from "@/lib/filters";
 import { formatEuro } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { requireUser } from "@/server/auth";
 import { getPaymentMethods, readSettingsForEdit } from "@/server/settings";
+import { ClearFilters } from "../components/filter-bar";
 import css from "./clientes.module.css";
 import { GrantCredits } from "./credit-drawer";
 import { CustomerFilters, InactiveDays } from "./customer-filters";
-import { customersHref, frequency, inactiveLabel, ordersLabel, waitingLabel } from "./query";
+import { customerFields, customersHref, frequency, inactiveLabel, noCustomerFilters, ordersLabel, waitingLabel } from "./query";
 
 export const metadata: Metadata = { title: "Clientes" };
 
@@ -24,9 +28,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   await requireUser();
   const filters = parseCustomerFilters(await searchParams);
   const today = lisbonNow().date;
-  const [{ customers: { inactiveDays } }, { versions }, methods] = await Promise.all([readSettings(db), readSettingsForEdit(), getPaymentMethods()]);
+  const [{ customers: { inactiveDays } }, { versions }, methods, allZones] = await Promise.all([
+    readSettings(db), readSettingsForEdit(), getPaymentMethods(), db.select().from(zones).orderBy(asc(zones.position), asc(zones.id)),
+  ]);
   const { counts, customers } = await listCustomers(db, filters, today, inactiveDays);
-  const total = filters.only === "inativos" ? counts.inactive : filters.only === "creditos" ? counts.credits : counts.all;
+  const total = filters.only === "inativos" ? counts.inactive : counts.all;
+  const fields = customerFields(filters, allZones);
   const pages = Math.ceil(total / CUSTOMERS_PAGE);
 
   return (
@@ -35,13 +42,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         <Text size="title" as="h1">Clientes</Text>
         <GrantCredits methods={methods.map(({ id, name }) => ({ id, name }))} today={today} />
       </div>
-      <CustomerFilters filters={filters} counts={counts} />
-      <InactiveDays key={versions.customers} days={inactiveDays} version={versions.customers} />
+      <CustomerFilters filters={filters} counts={counts} zones={allZones} />
+      {filters.only === "inativos" && <InactiveDays key={versions.customers} days={inactiveDays} version={versions.customers} />}
       <Text size="sm" tone="muted" role="status">{total === 1 ? "1 cliente" : `${total} clientes`}{filters.search && ` para “${filters.search}”`}. Só contam os pedidos recebidos e não arquivados.</Text>
 
       {customers.length === 0 ? (
-        <EmptyState title={filters.search || filters.only || filters.page > 1 ? "Nenhum cliente corresponde" : "Ainda sem clientes"}
-          actions={(filters.search || filters.only || filters.page > 1) && <Button href="/admin/clientes">Ver todos</Button>} />
+        total > 0 ? <EmptyState icon="users" title="Esta página já não tem resultados" description="A lista ficou mais curta entretanto." actions={<ClearFilters label="Ver a primeira página" href={customersHref(filters)} />} />
+          : hasFilters(filters.search, fields) ? <EmptyState icon="search" title="Nenhum cliente corresponde" description={describeFilters(filters.search, fields)} actions={<ClearFilters href={customersHref(filters, noCustomerFilters)} />} />
+          : filters.only ? <EmptyState icon="users" title="Ninguém deixou de comprar" description={`Nenhum cliente está há mais de ${inactiveDays} ${inactiveDays === 1 ? "dia" : "dias"} sem comprar.`} />
+          : <EmptyState icon="users" title="Ainda sem clientes" description="Cada cliente aparece aqui com o primeiro pedido." actions={<Button href="/admin/pedidos/novo" icon="plus">Novo pedido</Button>} />
       ) : (
         <>
           <div className={css.frame}>

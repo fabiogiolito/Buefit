@@ -1,19 +1,19 @@
 "use client";
 
 import { Badge, Button, Checkbox, Text } from "uizg";
-import type { DietInfo } from "@/lib/catalog";
+import { needsReview, toReview, type DietInfo } from "@/lib/catalog";
 import css from "./admin.module.css";
 
 export type Diet = { key: string; name: string; type: "alergeneo" | "dieta"; active: boolean; archived: boolean };
 
 export const noDiets: DietInfo = { violates: null, unreviewed: [] };
-const reviewable = (value: DietInfo, diets: Diet[]) => diets.filter((d) => !d.archived && value.unreviewed.includes(d.key));
 
 /* Estado numa linha, para as listas. */
 export function DietBadge({ value, diets }: { value: DietInfo; diets: Diet[] }) {
-  if (value.violates === null) return <Badge color="warning" variant="flat">Por classificar</Badge>;
-  const pending = reviewable(value, diets).length;
-  if (pending) return <Badge color="warning" variant="flat">{pending === 1 ? "1 dieta por rever" : `${pending} dietas por rever`}</Badge>;
+  if (needsReview(value, diets)) {
+    const pending = toReview(value, diets).length;
+    return <Badge color="warning" variant="flat">{value.violates === null ? "Por classificar" : pending === 1 ? "1 dieta por rever" : `${pending} dietas por rever`}</Badge>;
+  }
   const names = diets.filter((d) => !d.archived && value.violates!.includes(d.key)).map((d) => d.name);
   return <Text size="sm" tone="muted">{names.length ? `Não é adequado para: ${names.join(", ")}` : "Adequado a todas as dietas"}</Text>;
 }
@@ -24,7 +24,7 @@ export function DietPicker({ value, diets, onChange }: { value: DietInfo; diets:
   const shown = diets.filter((d) => !d.archived);
   const archived = diets.filter((d) => d.archived).map((d) => d.key); // não se veem aqui, por isso não ficam revistas
   const chosen = value.violates ?? [];
-  const pending = reviewable(value, diets);
+  const pending = toReview(value, diets);
   const toggle = (key: string, on: boolean) => {
     const violates = on ? [...chosen, key] : chosen.filter((k) => k !== key);
     if (!violates.length && !value.unreviewed.length) return onChange(noDiets);

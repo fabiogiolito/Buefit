@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useRef, useState } from "react";
-import { Badge, Button, confirm, Field, Input, NumberInput, Segmented, Select, Text, Textarea, toast } from "uizg";
+import { Fragment, useRef, useState, type RefObject } from "react";
+import { Badge, Button, confirm, EmptyState, Field, Input, NumberInput, Segmented, Select, Text, Textarea, toast } from "uizg";
 import { isPending, type DietInfo } from "@/lib/catalog";
 import { fillTemplate, formatEuro, whatsappUrl } from "@/lib/format";
 import { messageVariables, requiredVariables, templateError } from "@/lib/messages";
@@ -38,6 +38,9 @@ export function ShopEditor({ zones, payments, diets, items, settings, versions }
   const root = useErrorFocus<HTMLFieldSetElement>(errors);
   const pendingFor = (key: string) => items.filter((i) => isPending(i.diets, key));
   const close = () => setEditing(null);
+  /* O botão do estado vazio desaparece ao criar o primeiro: o foco volta ao do cabeçalho. */
+  const [newZone, newDiet, newPayment] = [useRef<HTMLButtonElement>(null), useRef<HTMLButtonElement>(null), useRef<HTMLButtonElement>(null)];
+  const createFirst = (kind: Editing["kind"], header: RefObject<HTMLButtonElement | null>) => { header.current?.focus(); setEditing({ kind, id: null }); };
 
   const save = async () => {
     setSaving(true);
@@ -64,8 +67,11 @@ export function ShopEditor({ zones, payments, diets, items, settings, versions }
       <Text size="title" as="h1">Loja</Text>
 
       <section className={css.stack} aria-label="Zonas de entrega">
-        <div className={css.header}><Text as="h2" size="lg" weight="medium">Zonas de entrega</Text><Button size="sm" icon="plus" onClick={() => setEditing({ kind: "zona", id: null })}>Nova zona</Button></div>
-        <ItemListWithArchive list="zones" label="Zonas" empty="Sem zonas." onEdit={(id) => setEditing({ kind: "zona", id })}
+        <div className={css.header}><Text as="h2" size="lg" weight="medium">Zonas de entrega</Text><Button ref={newZone} size="sm" icon="plus" onClick={() => setEditing({ kind: "zona", id: null })}>Nova zona</Button></div>
+        <ItemListWithArchive list="zones" label="Zonas"
+          empty={<EmptyState size="sm" icon="mapPin" title="Sem zonas" description="São os sítios onde entregas, cada um com a sua taxa. Sem zonas ninguém consegue encomendar."
+            actions={<Button icon="plus" onClick={() => createFirst("zona", newZone)}>Nova zona</Button>} />}
+          onEdit={(id) => setEditing({ kind: "zona", id })}
           items={zones.map((z) => ({ id: String(z.id), name: z.name, state: z.state, detail: <Text size="sm" tone="muted">{z.feeCents ? formatEuro(z.feeCents) : "Grátis"}</Text> }))} />
       </section>
 
@@ -91,9 +97,12 @@ export function ShopEditor({ zones, payments, diets, items, settings, versions }
       </fieldset>
 
       <section className={css.stack} aria-label="Dietas e alergéneos">
-        <div className={css.header}><Text as="h2" size="lg" weight="medium">Dietas e alergéneos</Text><Button size="sm" icon="plus" onClick={() => setEditing({ kind: "dieta", id: null })}>Nova dieta</Button></div>
+        <div className={css.header}><Text as="h2" size="lg" weight="medium">Dietas e alergéneos</Text><Button ref={newDiet} size="sm" icon="plus" onClick={() => setEditing({ kind: "dieta", id: null })}>Nova dieta</Button></div>
         <Text size="sm" tone="muted">São os filtros da loja. Contam os pratos dos menus atuais e todo o catálogo; o que estiver por rever não aparece como seguro.</Text>
-        <ItemListWithArchive list="diets" label="Dietas" empty="Sem dietas." restoreTo="escondido" onEdit={(id) => setEditing({ kind: "dieta", id })}
+        <ItemListWithArchive list="diets" label="Dietas"
+          empty={<EmptyState size="sm" icon="wheatOff" title="Sem dietas" description="Deixam cada cliente ver na loja só o que pode comer."
+            actions={<Button icon="plus" onClick={() => createFirst("dieta", newDiet)}>Nova dieta</Button>} />}
+          restoreTo="escondido" onEdit={(id) => setEditing({ kind: "dieta", id })}
           confirmState={async (item, state) => {
             const pending = pendingFor(item.id).length;
             return state !== "ativo" || !pending || confirm({
@@ -110,9 +119,12 @@ export function ShopEditor({ zones, payments, diets, items, settings, versions }
       </section>
 
       <section className={css.stack} aria-label="Métodos de pagamento">
-        <div className={css.header}><Text as="h2" size="lg" weight="medium">Pagamento</Text><Button size="sm" icon="plus" onClick={() => setEditing({ kind: "pagamento", id: null })}>Novo método</Button></div>
+        <div className={css.header}><Text as="h2" size="lg" weight="medium">Pagamento</Text><Button ref={newPayment} size="sm" icon="plus" onClick={() => setEditing({ kind: "pagamento", id: null })}>Novo método</Button></div>
         <Text size="sm" tone="muted">Aparecem no site e são os que a equipa escolhe nos pedidos.</Text>
-        <ItemListWithArchive list="paymentMethods" label="Métodos de pagamento" empty="Sem métodos." onEdit={(id) => setEditing({ kind: "pagamento", id })} items={payments.map((p) => ({ id: String(p.id), name: p.name, state: p.state }))} />
+        <ItemListWithArchive list="paymentMethods" label="Métodos de pagamento"
+          empty={<EmptyState size="sm" icon="wallet" title="Sem métodos de pagamento" description="Dizem ao cliente como pode pagar e à equipa como cobrou cada pedido."
+            actions={<Button icon="plus" onClick={() => createFirst("pagamento", newPayment)}>Novo método</Button>} />}
+          onEdit={(id) => setEditing({ kind: "pagamento", id })} items={payments.map((p) => ({ id: String(p.id), name: p.name, state: p.state }))} />
       </section>
 
       <Text tone="muted">Os dias de entrega e a capacidade definem-se em <Link href="/admin/agenda/disponibilidade">Disponibilidade</Link>, na Agenda.</Text>
