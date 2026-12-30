@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { Banner, Button, Card, Checkbox, Field, Input, Select, Text, Textarea, toast } from "uizg";
+import { Banner, Button, Card, Checkbox, EmptyState, Field, Input, Select, Text, Textarea, toast } from "uizg";
 import type { DraftErrors, KnownCustomer, OrderDraft, OrderView, ViewLine } from "@/db/orders";
 import { creditMessage, isConfirmed, settle } from "@/lib/credits";
 import { euroInput, formatEuro, orderNumber } from "@/lib/format";
@@ -39,6 +39,7 @@ type Props = { options: FormOptions } & (
 export function OrderForm({ options, order, fresh, version, onSaved, token }: Props) {
   const router = useRouter();
   const form = useRef<HTMLFormElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const [fields, setFields] = useState(() => fieldsOf(order));
   const [lines, setLines] = useState<ViewLine[]>(order?.lines ?? []);
   const [amounts, setAmounts] = useState(order?.amounts ?? noAmounts);
@@ -147,9 +148,10 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
   return (
     <form ref={form} className={styles.form} noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {!order && <LegacyImport onImport={importLegacy} totalCents={amounts.totalCents} />}
-      <Card title="Itens" trailing={<Button icon="plus" data-invalid={!!errors.items} aria-describedby={errors.items ? "erro-itens" : undefined} onClick={() => setDrawer(true)}>Adicionar item</Button>}>
+      <Card title="Itens" trailing={<Button ref={addButton} icon="plus" data-invalid={!!errors.items} aria-describedby={errors.items ? "erro-itens" : undefined} onClick={() => setDrawer(true)}>Adicionar item</Button>}>
         {errors.items && <p id="erro-itens" className={styles.error}>{errors.items}</p>}
-        {!lines.length && <Text tone="muted">Ainda sem itens.</Text>}
+        {!lines.length && <EmptyState size="sm" icon="utensils" title="Ainda sem itens" description="Junta o que o cliente encomendou para ver o total."
+          actions={<Button icon="plus" onClick={() => { addButton.current?.focus(); setDrawer(true); }}>Adicionar item</Button>} />}
         <ul className={styles.lines}>
           {lines.map((line, i) => {
             const title = `${itemTitle(line)}${line.sizeName ? ` ${line.sizeName}` : ""}`;

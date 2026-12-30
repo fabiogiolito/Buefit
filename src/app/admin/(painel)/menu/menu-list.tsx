@@ -1,16 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { Banner, Button, Card, EmptyState, Field, Input, Modal, Select, Text } from "uizg";
+import { useRouter, useSearchParams } from "next/navigation";
+import { startTransition, useOptimistic, useRef, useState } from "react";
+import { Banner, Button, Card, EmptyState, Field, Modal, Select, Text } from "uizg";
 import { formatMoment } from "@/lib/dates";
 import type { DeliveryPlan } from "@/lib/delivery";
+import { describeFilters, hasFilters } from "@/lib/filters";
 import { dishKey, type MenuDates, type MenuState } from "@/lib/menu";
 import css from "../components/admin.module.css";
-import { run, useErrorFocus } from "../components/save";
+import { ClearFilters, FilterBar } from "../components/filter-bar";
+import { run, useClosing, useErrorFocus } from "../components/save";
 import { PeriodFields } from "./period-fields";
 import { createMenu } from "./actions";
+import { menuFields, menuHref, parseMenuFilters, type MenuFilters } from "./query";
 import { StateBadge } from "./state-badge";
 
 type Menu = { id: number; key: string; label: string; state: MenuState; text: string; startsOn: string; ordersFrom: Date; ordersUntil: Date | null; dishes: number; names: string[] };
@@ -22,11 +25,21 @@ type Gap = { text: string; started: boolean };
 
 export function MenuList({ menus, choices, proposed, today, plan, gaps }: { menus: Menu[]; choices: Choice[]; proposed: string; today: string; plan: DeliveryPlan; gaps: Gap[] }) {
   const [creating, setCreating] = useState<{ copyFrom: number | null } | null>(null);
-  const [query, setQuery] = useState("");
+  const newButton = useRef<HTMLButtonElement>(null);
+  const params = useSearchParams().toString();
+  /* Os filtros vivem no URL, mas os menus já estão todos aqui: mudar o endereço não volta ao servidor. */
+  const [filters, setFilters] = useOptimistic(parseMenuFilters(new URLSearchParams(params)));
+  const go = (patch: Partial<MenuFilters>, replace = false) => startTransition(() => {
+    const next = { ...filters, ...patch };
+    setFilters(next);
+    window.history[replace ? "replaceState" : "pushState"](null, "", menuHref(location.search, next));
+  });
+  const clear = () => go({ search: "", state: null });
+  const fields = menuFields(filters);
   const live = menus.find((m) => m.state === "no-site");
   const next = menus.filter((m) => m.state === "agendado").sort((a, b) => Number(a.ordersFrom) - Number(b.ordersFrom))[0];
-  const needle = dishKey(query);
-  const found = menus.map((m) => ({ ...m, matches: needle ? m.names.filter((n) => dishKey(n).includes(needle)) : [] })).filter((m) => !needle || m.matches.length);
+  const needle = dishKey(filters.search);
+  const found = menus.map((m) => ({ ...m, matches: needle ? m.names.filter((n) => dishKey(n).includes(needle)) : [] })).filter((m) => (!needle || m.matches.length) && (!filters.state || m.state === filters.state));
   const inState = (...states: MenuState[]) => found.filter((m) => states.includes(m.state));
 
   const row = (m: (typeof found)[number]) => (
@@ -50,21 +63,30 @@ export function MenuList({ menus, choices, proposed, today, plan, gaps }: { menu
     <div className={css.page}>
       <div className={css.header}>
         <Text size="title" as="h1">Menu da semana</Text>
-        <Button variant="fill" color="primary" icon="plus" onClick={() => setCreating({ copyFrom: null })}>Criar menu</Button>
+        <Button ref={newButton} variant="fill" color="primary" icon="plus" onClick={() => setCreating({ copyFrom: null })}>Novo menu</Button>
       </div>
       {live
         ? <Card title={live.label} description={`${live.text} Tem ${count(live.dishes)}.`} trailing={<Button href={`/admin/menu/${live.key}`}>Abrir</Button>} />
-        : <Banner color="warning" title="O site está sem menu" description={next ? `O próximo, ${next.label}, aceita encomendas a partir de ${formatMoment(next.ordersFrom)}.` : "Cria um menu e publica-o."} />}
+        : menus.length > 0 && <Banner color="warning" title="O site está sem menu" description={next ? `O próximo, ${next.label}, aceita encomendas a partir de ${formatMoment(next.ordersFrom)}.` : "Cria um menu e publica-o."} />}
       {live && !next && (
         <Banner color="warning" title="Falta o menu seguinte" description={live.ordersUntil ? `Não há nenhum menu publicado a seguir a este. Depois de ${formatMoment(live.ordersUntil)}, ninguém consegue encomendar pratos da semana.` : "Não há nenhum menu publicado a seguir a este e ninguém consegue encomendar pratos da semana."} />
       )}
       {/* Sem menu no site, a espera que já começou é a do aviso de cima. */}
       {gaps.filter((gap) => live || !gap.started).map((gap) => <Banner key={gap.text} color="warning" title="Há um período sem encomendas" description={gap.text} />)}
-      <Field label="Procurar um prato"><Input icon="search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ex.: baião" /></Field>
+      {menus.length > 0 ? (
+        <div className={css.tight}>
+          <FilterBar fields={fields} search={filters.search} searchLabel="Procurar um prato" placeholder="Prato, ex.: baião"
+            onSearch={(search, replace) => go({ search }, replace)} onChange={(_, state, search) => go({ search, state: state as MenuState | null })} onClear={clear} />
+          <Text size="sm" tone="muted" role="status">{found.length === 1 ? "1 menu" : `${found.length} menus`}</Text>
+        </div>
+      ) : (
+        <EmptyState icon="utensils" title="Ainda não há menus" description="O site fica sem menu da semana até publicares um."
+          actions={<Button icon="plus" onClick={() => { newButton.current?.focus(); setCreating({ copyFrom: null }); }}>Novo menu</Button>} />
+      )}
       {list("Rascunhos", inState("rascunho"))}
       {list("Publicados", inState("agendado", "no-site", "em-entrega"))}
       {list("Terminados", inState("terminado"))}
-      {!found.length && <EmptyState title="Nada encontrado" description={query ? `Nenhuma semana tem “${query}”.` : "Ainda não há menus."} />}
+      {!found.length && hasFilters(filters.search, fields) && <EmptyState icon="search" title="Nenhum menu corresponde" description={describeFilters(filters.search, fields)} actions={<ClearFilters onClear={clear} />} />}
       {creating && <CreateDialog menus={menus} choices={choices} proposed={proposed} today={today} plan={plan} initialCopy={creating.copyFrom} onClose={() => setCreating(null)} />}
     </div>
   );
@@ -80,6 +102,7 @@ function CreateDialog({ menus, choices, proposed, today, plan, initialCopy, onCl
   const form = useErrorFocus<HTMLDivElement>(fields);
   const [copy, setCopy] = useState(String(initialCopy ?? ""));
   const [saving, setSaving] = useState(false);
+  const [open, close] = useClosing(onClose);
   const create = async () => {
     setSaving(true);
     const result = await run(() => createMenu(week, copy ? Number(copy) : null, dates));
@@ -93,9 +116,9 @@ function CreateDialog({ menus, choices, proposed, today, plan, initialCopy, onCl
     setFields(result.fields ?? {});
   };
   return (
-    <Modal open onClose={onClose} hideClose title="Criar menu" description="Fica em rascunho até o publicares." footer={
+    <Modal open={open} onClose={close} hideClose title="Novo menu" description="Fica em rascunho até o publicares." footer={
       <>
-        <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+        <Button variant="ghost" onClick={close}>Cancelar</Button>
         <Button variant="fill" color="primary" disabled={saving} aria-busy={saving} onClick={create}>{saving ? "A criar…" : "Criar rascunho"}</Button>
       </>
     }>

@@ -1,4 +1,5 @@
 import type { CustomerFilters } from "@/db/customers";
+import type { FilterField } from "@/lib/filters";
 
 /* Endereço da lista com estes filtros. Mudar um filtro volta à primeira página. */
 export function customersHref(filters: CustomerFilters, patch: Partial<CustomerFilters> = {}): string {
@@ -8,9 +9,19 @@ export function customersHref(filters: CustomerFilters, patch: Partial<CustomerF
   if (f.sort !== "ultima") params.set("ordem", f.sort);
   if (f.ascending) params.set("sentido", "asc");
   if (f.only) params.set("filtro", f.only);
+  if (f.credits) params.set(f.only ? "creditos" : "filtro", f.only ? "sim" : "creditos"); // ver parseCustomerFilters()
+  if (f.zoneId) params.set("zona", String(f.zoneId));
   if (f.page > 1) params.set("pagina", String(f.page));
   return `/admin/clientes${params.size ? `?${params}` : ""}`;
 }
+
+/* 'Limpar' tira a pesquisa e os filtros, e mantém a vista e a ordem. */
+export const noCustomerFilters = { search: "", zoneId: null, credits: false } satisfies Partial<CustomerFilters>;
+
+export const customerFields = (f: CustomerFilters, zones: { id: number; name: string }[]): FilterField[] => [
+  { key: "zona", label: "Zona", icon: "mapPin", value: f.zoneId ? String(f.zoneId) : null, options: zones.map((z) => ({ value: String(z.id), label: z.name })) },
+  { key: "creditos", label: "Com créditos", icon: "coins", value: f.credits ? "sim" : null },
+];
 
 /* 14.2 → 'a cada 14 dias' */
 export const frequency = (everyDays: number | null) => {

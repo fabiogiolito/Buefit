@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Badge, Banner, Button, Progress, Text, type IconName } from "uizg";
+import { Badge, Banner, Button, EmptyState, Progress, Text, type IconName } from "uizg";
 import { db } from "@/db";
 import { readAllZones, readPlan, weekOrders } from "@/db/agenda";
 import { addDays, addWeeks, formatDate, formatRange, isoWeek, lisbonNow, weekStart } from "@/lib/dates";
@@ -32,7 +32,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
 
   const href = (count: number) => `/admin/agenda?semana=${weekKey(addWeeks(week.year, week.week, count))}`;
   const meals = (list: typeof orders) => list.reduce((sum, o) => sum + o.meals, 0);
-  const totals = (list: typeof orders) => `${plural(list.length, "encomenda", "encomendas")} · ${plural(meals(list), "marmita", "marmitas")}`;
+  const totals = (list: typeof orders) => !list.length ? "Sem encomendas" : `${plural(list.length, "encomenda", "encomendas")} · ${plural(meals(list), "marmita", "marmitas")}`;
 
   return (
     <div className={styles.page}>
@@ -43,7 +43,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       <div className={styles.week}>
         <div>
           <Text as="h2" size="lg" weight="bold">{formatRange(from, to, true)}</Text>
-          <Text tone="muted">{totals(orders)}</Text>
+          {orders.length > 0 && <Text tone="muted">{totals(orders)}</Text>}
         </div>
         <nav aria-label="Semanas" className={styles.nav}>
           <Button icon="chevronLeft" aria-label="Semana anterior" href={href(-1)} />
@@ -52,6 +52,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         </nav>
       </div>
 
+      {!orders.length && (
+        <EmptyState size="sm" icon="calendarDays" title="Sem encomendas nesta semana" description="Os pedidos aparecem no seu dia de entrega. Em cada dia podes mudar a capacidade ou fechar as entregas."
+          actions={to >= today && <Button href="/admin/pedidos/novo" icon="plus">Novo pedido</Button>} />
+      )}
       <ol className={styles.days}>
         {Array.from({ length: 7 }, (_, i) => addDays(from, i)).map((date) => {
           const list = orders.filter((o) => o.date === date);

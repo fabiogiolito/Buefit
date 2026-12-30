@@ -12,6 +12,10 @@ type Source = Db | Tx;
 export const periodTotals = async (db: Source, period: Period) =>
   (await rows<Measures>(db, sql`with o as (${revenueOrders(period)}) select ${measures} from o`))[0];
 
+/* Se já há alguma coisa para mostrar, em qualquer data: um pedido que conte ou um carregamento de créditos. */
+export const hasStarted = async (db: Source) =>
+  (await rows<{ started: boolean }>(db, sql`select exists (${revenueOrders()}) or exists (select 1 from credit_movements where received_on is not null) as started`))[0].started;
+
 /* Fora de todas as somas. `paid` são os que já estão marcados como pagos, para a equipa confirmar. */
 export const neverReceivedTotals = async (db: Source, period: Period) =>
   (await rows<Measures & { paid: number }>(db, sql`

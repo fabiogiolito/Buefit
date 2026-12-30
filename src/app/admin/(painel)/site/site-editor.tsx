@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Button, Collapsible, Field, Input, Tabs, Text, Textarea, toast } from "uizg";
+import { useRef, useState } from "react";
+import { Button, Collapsible, EmptyState, Field, Input, Tabs, Text, Textarea, toast } from "uizg";
 import { isVideo } from "@/lib/catalog";
 import type { ItemState } from "../components/actions";
 import css from "../components/admin.module.css";
@@ -100,10 +100,14 @@ export function SiteEditor({ texts, versions, others, gallery, canUpload }: Prop
 
 function Gallery({ items, canUpload }: { items: GalleryItem[]; canUpload: boolean }) {
   const [editing, setEditing] = useState<{ id: number | null } | null>(null);
+  const newItem = useRef<HTMLButtonElement>(null);
   return (
     <section className={css.stack} aria-label="Galeria">
-      <div className={css.header}><Text tone="muted">Fotos e vídeos do fim da página inicial, por esta ordem.</Text><Button variant="fill" color="primary" icon="plus" onClick={() => setEditing({ id: null })}>Nova foto ou vídeo</Button></div>
-      <ItemListWithArchive grid list="galleryItems" label="Galeria" empty="A galeria está vazia e não aparece no site." onEdit={(id) => setEditing({ id: Number(id) })}
+      <div className={css.header}><Text tone="muted">Fotos e vídeos do fim da página inicial, por esta ordem.</Text><Button ref={newItem} variant="fill" color="primary" icon="plus" onClick={() => setEditing({ id: null })}>Nova foto ou vídeo</Button></div>
+      <ItemListWithArchive grid list="galleryItems" label="Galeria"
+        empty={<EmptyState icon="image" title="A galeria está vazia" description="Não aparece no site enquanto não tiver fotos ou vídeos."
+          actions={<Button icon="plus" onClick={() => { newItem.current?.focus(); setEditing({ id: null }); }}>Adicionar foto</Button>} />}
+        onEdit={(id) => setEditing({ id: Number(id) })}
         items={items.map((g) => ({
           id: String(g.id), name: g.alt, state: g.state,
           // eslint-disable-next-line @next/next/no-img-element

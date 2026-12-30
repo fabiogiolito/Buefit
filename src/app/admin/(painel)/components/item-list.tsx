@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Collapsible, Dropdown, ListItem, SortableList, Switch, Text } from "uizg";
+import { Button, Collapsible, Dropdown, ListItem, SortableList, Switch } from "uizg";
 import { reorderItems, setItemState, type ItemState, type ListName } from "./actions";
 import css from "./admin.module.css";
 import { run, toastError, toastUndo } from "./save";
@@ -111,13 +111,13 @@ export function ItemList({ list, items, label, onEdit, sortable = true, states =
   );
 }
 
-/* A mesma lista com os arquivados recolhidos por baixo. */
-export function ItemListWithArchive({ items, empty, ...props }: Props & { empty: string }) {
+/* A mesma lista com os arquivados recolhidos por baixo. `empty` é o EmptyState de quando não há nenhum em uso. */
+export function ItemListWithArchive({ items, empty, ...props }: Props & { empty: ReactNode }) {
   const current = items.filter((item) => item.state !== "arquivado");
   const archived = items.filter((item) => item.state === "arquivado");
   return (
     <div className={css.stack}>
-      {current.length ? <ItemList {...props} items={current} /> : <Text tone="muted">{empty}</Text>}
+      {current.length ? <ItemList {...props} items={current} /> : empty}
       {archived.length > 0 && (
         <Collapsible title={`Arquivados (${archived.length})`}>
           <ItemList {...props} label={`${props.label}, arquivados`} items={archived} sortable={false} />

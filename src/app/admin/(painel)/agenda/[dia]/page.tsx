@@ -69,7 +69,7 @@ export default async function Page({ params, searchParams }: Props) {
             description="Combina com cada cliente e muda a data no pedido, ou volta a abrir o dia na semana." />
         </div>
       )}
-      <DayRoute key={date} date={date} view={view} deliveries={deliveries.filter((d) => inRoute(d.status))} created={deliveries.filter((d) => d.status === "criado")}
+      <DayRoute key={date} date={date} past={date < today} view={view} deliveries={deliveries.filter((d) => inRoute(d.status))} created={deliveries.filter((d) => d.status === "criado")}
         zones={zones} methods={methods.map(({ id, name }) => ({ id, name }))} />
     </div>
   );

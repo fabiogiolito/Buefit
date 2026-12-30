@@ -77,7 +77,7 @@ async function fixture(tx: Tx) {
 }
 
 const list = (tx: Tx, patch: Partial<Parameters<typeof listCustomers>[1]> = {}, day = today, inactiveDays = 45) =>
-  listCustomers(tx, { search: "", sort: "ultima", ascending: false, only: null, page: 1, ...patch }, day, inactiveDays);
+  listCustomers(tx, { search: "", sort: "ultima", ascending: false, only: null, credits: false, zoneId: null, page: 1, ...patch }, day, inactiveDays);
 
 test("totais, período anterior e nunca recebidos", options, inTransaction(async (tx) => {
   await fixture(tx);
@@ -168,7 +168,7 @@ test("clientes: valores, ordenação, pesquisa e quem deixou de comprar", option
   assert.deepEqual(pick(find(ana.id)), [2, 10480, 14, "2026-10-16", 0]);
   assert.deepEqual(pick(find(bruno.id)), [2, 3260, 16, "2026-10-16", 1]);
   assert.deepEqual(pick(find(only.id)), [0, 0, null, null, 1]);
-  assert.deepEqual(counts, { all: 3, inactive: 0, credits: 0 });
+  assert.deepEqual(counts, { all: 3, inactive: 0 });
 
   const ids = async (patch: object, day?: string) => (await list(tx, patch, day)).customers.map((c) => c.id);
   assert.deepEqual(await ids({ sort: "valor" }), [ana.id, bruno.id, only.id]);
@@ -179,7 +179,7 @@ test("clientes: valores, ordenação, pesquisa e quem deixou de comprar", option
 
   assert.deepEqual(await ids({ only: "inativos" }, "2026-11-30"), []); // 45 dias certos ainda não contam
   const late = await list(tx, { only: "inativos" }, "2026-12-01");
-  assert.deepEqual([late.counts, late.customers[0].daysSince], [{ all: 3, inactive: 2, credits: 0 }, 46]);
+  assert.deepEqual([late.counts, late.customers[0].daysSince], [{ all: 3, inactive: 2 }, 46]);
   assert.equal((await list(tx, {}, "2026-10-01")).customers.find((c) => c.id === ana.id)!.daysSince, -15);
 
   const profile = await getCustomer(tx, ana.id, today, 45);
@@ -187,6 +187,39 @@ test("clientes: valores, ordenação, pesquisa e quem deixou de comprar", option
   assert.deepEqual(profile.dishes[0], { name: "Prato do teste", quantity: 10 }); // o arquivado não conta
   assert.equal(profile.ingredients[0].quantity, 4);
   assert.deepEqual(profile.history.map((o) => o.status), ["arquivado", "aprovado", "entregue"]);
+}));
+
+test("clientes: por zona e com créditos, nas contagens, na lista e nas páginas", options, inTransaction(async (tx) => {
+  const { ana, bruno, mbway } = await fixture(tx);
+  const zones = await tx.select().from(t.zones);
+  const zone = (name: string) => zones.find((z) => z.name === name)!.id;
+  await tx.update(t.customers).set({ lastZoneId: zone("Lisboa") }).where(eq(t.customers.id, ana.id));
+  await tx.update(t.customers).set({ lastZoneId: zone("Sintra") }).where(eq(t.customers.id, bruno.id));
+  await tx.insert(t.creditMovements).values({ customerId: ana.id, amountCents: 500, kind: "atribuicao", source: "pago_antes", paymentMethodId: mbway.id, receivedOn: "2026-10-03", key: crypto.randomUUID() });
+  const late = "2026-12-01";
+  const found = async (patch: object) => { const { counts, customers } = await list(tx, patch, late); return [counts.all, counts.inactive, customers.map((c) => c.id)]; };
+  assert.deepEqual(await found({ zoneId: zone("Lisboa") }), [1, 1, [ana.id]]);
+  assert.deepEqual(await found({ zoneId: zone("Sintra"), only: "inativos" }), [1, 1, [bruno.id]]);
+  assert.deepEqual(await found({ credits: true }), [1, 1, [ana.id]]);
+  assert.deepEqual(await found({ credits: true, only: "inativos", zoneId: zone("Lisboa"), search: "ana" }), [1, 1, [ana.id]]);
+  assert.deepEqual(await found({ credits: true, zoneId: zone("Sintra") }), [0, 0, []]);
+
+  await tx.insert(t.customers).values(Array.from({ length: 51 }, (_, i) => ({ phone: `+3519000010${String(i).padStart(2, "0")}`, lastZoneId: zone("Sintra") })));
+  const second = await list(tx, { zoneId: zone("Sintra"), page: 2 });
+  assert.deepEqual([second.counts.all, second.customers.length], [52, 2]);
+}));
+
+test("estatísticas: só começam com um pedido que conte ou um carregamento", options, inTransaction(async (tx) => {
+  const { bruno, mbway, add, meal } = await fixture(tx);
+  await tx.delete(t.orders);
+  assert.equal(await stats.hasStarted(tx), false);
+  await add(bruno, "2026-10-20", "Lisboa", "criado", "por_combinar", null, [meal(1)], 0);
+  assert.equal(await stats.hasStarted(tx), false);
+  await add(bruno, "2025-01-10", "Lisboa", "recebido", "por_combinar", null, [meal(1)], 0);
+  assert.equal(await stats.hasStarted(tx), true);
+  await tx.delete(t.orders);
+  await tx.insert(t.creditMovements).values({ customerId: bruno.id, amountCents: 500, kind: "atribuicao", source: "pago_antes", paymentMethodId: mbway.id, receivedOn: "2025-01-03", key: crypto.randomUUID() });
+  assert.equal(await stats.hasStarted(tx), true);
 }));
 
 test("juntar: pedidos movidos, somas iguais e o telemóvel antigo vai para o registo certo", options, inTransaction(async (tx) => {

@@ -1,18 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { startTransition, useOptimistic, useRef, useState } from "react";
 import { Banner, Button, EmptyState, Field, Input, Segmented, Select, Tabs, Text, toast } from "uizg";
-import type { DietInfo } from "@/lib/catalog";
+import { needsReview, type DietInfo } from "@/lib/catalog";
+import { describeFilters, hasFilters } from "@/lib/filters";
 import { formatEuro } from "@/lib/format";
 import { dishKey } from "@/lib/menu";
 import type { ItemState } from "../components/actions";
 import css from "../components/admin.module.css";
 import { DietBadge, DietPicker, noDiets, type Diet } from "../components/diet-picker";
+import { ClearFilters, FilterBar } from "../components/filter-bar";
 import { ItemList, ItemListWithArchive } from "../components/item-list";
 import { PriceInput } from "../components/price-input";
 import { EditDrawer, run, SaveBar, toastError, useDraft, useErrorFocus } from "../components/save";
 import { saveCategory, saveGroup, saveItems, type ItemPatch, type Scope } from "./actions";
+import { catalogFields, catalogHref, parseCatalogFilters, type CatalogFilters } from "./query";
 import { Texture } from "./texture";
 import { textures } from "./textures";
 
@@ -23,37 +27,48 @@ export type CatalogItem = {
 export type CatalogList = { key: string; title: string; scope: Scope; items: CatalogItem[]; groups?: { id: number; name: string }[]; nextCode?: string };
 type Category = { id: number; name: string; state: ItemState; priceCents: number | null; products: CatalogList };
 
-const views = [{ value: "uso", label: "Em uso" }, { value: "ativo", label: "Ativos" }, { value: "escondido", label: "Escondidos" }, { value: "arquivado", label: "Arquivados" }];
+type Go = (patch: Partial<CatalogFilters>, replace?: boolean) => void;
 
 export function CatalogEditor({ meals, pokes, categories, diets }: { meals: CatalogList[]; pokes: CatalogList[]; categories: Category[]; diets: Diet[] }) {
-  const [tab, setTab] = useState("marmitas");
-  const [part, setPart] = useState<Record<string, string>>({});
+  const params = useSearchParams().toString();
+  /* O separador, a lista e os filtros vivem no URL, mas o catálogo já está todo aqui: mudar o endereço não volta ao servidor. */
+  const [filters, setFilters] = useOptimistic(parseCatalogFilters(new URLSearchParams(params)));
+  const go: Go = (patch, replace) => startTransition(() => {
+    const next = { ...filters, ...patch };
+    setFilters(next);
+    window.history[replace ? "replaceState" : "pushState"](null, "", catalogHref(location.search, next));
+  });
+  const newCategory = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState<{ id: number | null } | null>(null);
   const shown = categories.filter((c) => c.state !== "arquivado");
-  const category = shown.find((c) => String(c.id) === tab);
+  const category = shown.find((c) => String(c.id) === filters.tab);
+  const tab = category || ["pokes", "categorias"].includes(filters.tab) ? filters.tab : "marmitas";
   const lists = tab === "marmitas" ? meals : tab === "pokes" ? pokes : category ? [category.products] : [];
-  const list = lists.find((l) => l.key === part[tab]) ?? lists[0];
+  const list = lists.find((l) => l.key === filters.list) ?? lists[0];
   const target = categories.find((c) => c.id === editing?.id);
   return (
     <div className={css.page}>
       <div className={css.header}>
         <Text size="title" as="h1">Catálogo</Text>
-        <Button icon="plus" onClick={() => setEditing({ id: null })}>Nova categoria</Button>
+        <Button ref={newCategory} icon="plus" onClick={() => setEditing({ id: null })}>Nova categoria</Button>
       </div>
       <Text tone="muted">As sopas e os sumos mudam todas as semanas: estão no <Link href="/admin/menu">menu da semana</Link>.</Text>
       <div style={{ overflowX: "auto" }}>
-        <Tabs aria-label="Catálogo" value={tab} onChange={setTab} items={[
+        <Tabs aria-label="Catálogo" value={tab} onChange={(tab) => go({ tab, list: "", search: "" }, true)} items={[
           { value: "marmitas", label: "Marmitas" }, { value: "pokes", label: "Pokes" },
           ...shown.map((c) => ({ value: String(c.id), label: c.name })), { value: "categorias", label: "Categorias" },
         ]} />
       </div>
       {category && <CategoryNote category={category} onEdit={() => setEditing({ id: category.id })} />}
-      {lists.length > 1 && <Segmented aria-label="Lista" block value={list.key} onChange={(key) => setPart({ ...part, [tab]: key })} items={lists.map((l) => ({ value: l.key, label: l.title }))} />}
-      {list ? <ListPanel key={list.key} list={list} diets={diets} /> : (
-        <ItemListWithArchive list="categories" label="Categorias" empty="Ainda não há categorias." onEdit={(id) => setEditing({ id: Number(id) })}
+      {lists.length > 1 && <Segmented aria-label="Lista" block value={list.key} onChange={(key) => go({ list: key, search: "" }, true)} items={lists.map((l) => ({ value: l.key, label: l.title }))} />}
+      {list ? <ListPanel key={list.key} list={list} diets={diets} filters={filters} go={go} /> : (
+        <ItemListWithArchive list="categories" label="Categorias"
+          empty={<EmptyState size="sm" icon="salad" title="Ainda não há categorias" description="Servem para vender o que não muda todas as semanas, como as sobremesas."
+            actions={<Button icon="plus" onClick={() => { newCategory.current?.focus(); setEditing({ id: null }); }}>Nova categoria</Button>} />}
+          onEdit={(id) => setEditing({ id: Number(id) })}
           items={categories.map((c) => ({ id: String(c.id), name: c.name, state: c.state, detail: <Text size="sm" tone="muted">{c.priceCents === null ? "Sem preço" : `${formatEuro(c.priceCents)} por unidade`} · {c.products.items.filter((p) => p.state === "ativo").length} ativos</Text> }))} />
       )}
-      {editing && <CategoryDrawer category={target} onClose={() => setEditing(null)} onCreated={(id) => setTab(String(id))} />}
+      {editing && <CategoryDrawer category={target} onClose={() => setEditing(null)} onCreated={(id) => go({ tab: String(id), list: "", search: "" }, true)} />}
     </div>
   );
 }
@@ -95,15 +110,18 @@ function CategoryDrawer({ category, onClose, onCreated }: { category?: Category;
   );
 }
 
-function ListPanel({ list, diets }: { list: CatalogList; diets: Diet[] }) {
-  const [query, setQuery] = useState("");
-  const [view, setView] = useState("uso");
+function ListPanel({ list, diets, filters, go }: { list: CatalogList; diets: Diet[]; filters: CatalogFilters; go: Go }) {
+  const newButton = useRef<HTMLButtonElement>(null);
   const [quick, setQuick] = useState(false);
   const [grouping, setGrouping] = useState(false);
   const [editing, setEditing] = useState<{ id: number | null } | null>(null);
-  const needle = dishKey(query);
-  const items = list.items.filter((i) => (view === "uso" ? i.state !== "arquivado" : i.state === view) && (!needle || dishKey(i.name).includes(needle) || i.code?.toLowerCase() === query.trim().toLowerCase()));
-  const sortable = view === "uso" && !needle;
+  const { search, state, unconfirmed } = filters;
+  const needle = dishKey(search);
+  const items = list.items.filter((i) => (state ? i.state === state : i.state !== "arquivado") && (!unconfirmed || needsReview(i.diets, diets))
+    && (!search || (needle && dishKey(i.name).includes(needle)) || i.code?.toLowerCase() === search.toLowerCase()));
+  const fields = catalogFields(filters);
+  const filtered = hasFilters(search, fields);
+  const clear = () => go({ search: "", state: null, unconfirmed: false });
   const sections = list.groups?.length
     ? [...list.groups, { id: null, name: "Sem grupo" }].map((g) => ({ ...g, items: items.filter((i) => i.groupId === g.id) })).filter((g) => g.items.length)
     : [{ id: null, name: "", items }];
@@ -112,20 +130,24 @@ function ListPanel({ list, diets }: { list: CatalogList; diets: Diet[] }) {
   if (quick) return <QuickEdit list={list} onClose={() => setQuick(false)} />;
   return (
     <div className={css.stack}>
+      <FilterBar fields={fields} search={search} searchLabel={`Procurar em ${list.title}`} placeholder="Procurar pelo nome"
+        onSearch={(text, replace) => go({ search: text }, replace)} onClear={clear}
+        onChange={(key, value, text) => go({ search: text, ...(key === "estado" ? { state: value as ItemState | null } : { unconfirmed: value !== null }) })} />
       <div className={css.row}>
-        <div className={css.grow}><Input type="search" icon="search" aria-label={`Procurar em ${list.title}`} placeholder="Procurar pelo nome" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
-        <Button variant="fill" color="primary" icon="plus" onClick={() => setEditing({ id: null })}>Novo</Button>
-      </div>
-      <div className={css.row}>
-        <div className={css.grow}><Select aria-label="Mostrar" value={view} onChange={(e) => setView(e.target.value)} options={views} block /></div>
+        <div className={css.grow}><Text size="sm" tone="muted" role="status">{items.length === 1 ? "1 item" : `${items.length} itens`}</Text></div>
         <Button icon="table" onClick={() => setQuick(true)}>Edição rápida</Button>
         {list.groups && <Button icon="layoutList" onClick={() => setGrouping(true)}>Grupos</Button>}
+        <Button ref={newButton} variant="fill" color="primary" icon="plus" onClick={() => setEditing({ id: null })}>Novo</Button>
       </div>
-      {!items.length && <EmptyState size="sm" title={query ? "Nada encontrado" : "Nada para mostrar"} description={query ? `Não há “${query}” nesta lista.` : "Muda o filtro ou cria um item novo."} />}
+      {!items.length && (filtered
+        ? <EmptyState size="sm" icon="search" title="Nenhum item corresponde" description={describeFilters(search, fields)} actions={<ClearFilters onClear={clear} />} />
+        : <EmptyState size="sm" icon="salad" title={`Ainda não há itens em ${list.title}`} description={list.items.length ? "Só há itens arquivados. Para os veres, filtra por Estado: Arquivado." : "O que criares aqui aparece na loja."}
+            actions={<Button icon="plus" onClick={() => { newButton.current?.focus(); setEditing({ id: null }); }}>Novo</Button>} />
+      )}
       {sections.map((section) => section.items.length > 0 && (
         <section key={section.id ?? "sem"} className={css.tight} aria-label={section.name || list.title}>
           {section.name && <Text as="h2" weight="medium">{section.name}</Text>}
-          <ItemList list={list.scope.list} label={section.name || list.title} sortable={sortable} onEdit={(id) => setEditing({ id: Number(id) })}
+          <ItemList list={list.scope.list} label={section.name || list.title} sortable={!filtered} onEdit={(id) => setEditing({ id: Number(id) })}
             items={section.items.map((i) => ({
               id: String(i.id), name: i.name, state: i.state,
               leading: i.icon ? <Texture icon={i.icon} className={css.dot} /> : i.color ? <span className={css.dot} style={{ background: i.color }} aria-hidden /> : undefined,
@@ -229,6 +251,7 @@ function Groups({ list, onClose }: { list: CatalogList; onClose: () => void }) {
         <Text as="h2" weight="medium">Grupos de {list.title}</Text>
         <div className={css.row}><Button size="sm" icon="plus" onClick={() => open(null, "")}>Novo grupo</Button><Button size="sm" variant="ghost" onClick={onClose}>Fechar</Button></div>
       </div>
+      {!list.groups!.length && <EmptyState size="sm" icon="layoutList" title="Ainda não há grupos" description="Juntam os ingredientes parecidos por baixo de um título." />}
       <ItemList list="ingredientGroups" label="Grupos" states={false} onEdit={(id) => open(Number(id), list.groups!.find((g) => String(g.id) === id)!.name)}
         items={list.groups!.map((g) => ({ id: String(g.id), name: g.name, state: "ativo", detail: <Text size="sm" tone="muted">{list.items.filter((i) => i.groupId === g.id && i.state !== "arquivado").length} ingredientes</Text> }))} />
     </section>

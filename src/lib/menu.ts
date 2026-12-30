@@ -97,6 +97,7 @@ export function changeDates(dates: MenuDates, change: Partial<Period> | { orders
 }
 
 export type MenuState = "rascunho" | "agendado" | "no-site" | "em-entrega" | "terminado";
+export const menuStateLabels: Record<MenuState, string> = { rascunho: "Rascunho", agendado: "Agendado", "no-site": "No site", "em-entrega": "Em entrega", terminado: "Terminado" };
 
 /* Em que ponto está o menu, entre todos, e a frase que o diz. */
 export function menuState(menu: MenuTimes, menus: MenuTimes[], plan: DeliveryPlan, now: Date): { state: MenuState; text: string } {

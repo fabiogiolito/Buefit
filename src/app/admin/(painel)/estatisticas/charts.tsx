@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { BarChart, Segmented, Tabs, TabPanel, Text, type BarChartProps } from "uizg";
+import { BarChart, EmptyState, Segmented, Tabs, TabPanel, Text, type BarChartProps } from "uizg";
 import type { RankedItem } from "@/db/stats";
 import { formatEuro } from "@/lib/format";
 import type { Period, Unit } from "@/lib/period";
@@ -76,7 +76,7 @@ function RankingList({ title, items, groupLabel, least, sizes }: Ranking & { lea
   const shown = sorted.slice(0, SHOWN);
   // Só os tamanhos vendidos, pela ordem do catálogo; um que já lá não esteja vai para o fim.
   const used = [...new Set([...sizes, ...items.flatMap((i) => Object.keys(i.sizes))])].filter((s) => items.some((i) => i.sizes[s]));
-  if (!items.length) return <Text tone="muted">{title}: nada vendido neste período.</Text>;
+  if (!items.length) return <EmptyState size="sm" icon="chartColumn" title={`${title}: nada vendido`} description="Escolhe outras datas em cima." />;
   return (
     <div className={css.stack}>
       <Bars orientation="horizontal" title={`${title}: ${shown.length < items.length ? `os ${SHOWN} ` : ""}${least ? "menos" : "mais"} pedidos`} height={shown.length * 34 + 40}

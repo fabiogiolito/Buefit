@@ -7,17 +7,24 @@ import { listOrders, orderAlerts, PAGE_SIZE, parseFilters, type ListedOrder } fr
 import { zones } from "@/db/schema";
 import { addDays, formatDate, lisbonNow } from "@/lib/dates";
 import { isConfirmed, moneyDetail } from "@/lib/credits";
+import { describeFilters, hasFilters } from "@/lib/filters";
 import { formatEuro, orderNumber } from "@/lib/format";
 import { itemTitle, timeAgo } from "@/lib/orders";
 import { requireUser } from "@/server/auth";
+import { ClearFilters } from "../components/filter-bar";
 import { PaymentBadge, StatusBadge, WhatsAppButton } from "./badges";
 import { OrderFilters } from "./order-filters";
 import styles from "./pedidos.module.css";
-import { listHref } from "./query";
+import { listHref, noOrderFilters, orderFields } from "./query";
 import { StatusActions } from "./status-actions";
 
 export const metadata: Metadata = { title: "Pedidos" };
 
+const empty = {
+  proximos: { title: "Sem entregas de hoje em diante", description: "Os pedidos da loja aparecem aqui sozinhos. Também podes registar um à mão." },
+  anteriores: { title: "Sem pedidos anteriores", description: "Os pedidos passam para aqui depois do dia de entrega." },
+  arquivados: { title: "Sem pedidos arquivados", description: "Os pedidos que arquivares ficam guardados aqui." },
+};
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -34,12 +41,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     const label = `${formatDate(date)}${year}`;
     return date === today ? `Hoje, ${label}` : date === addDays(today, 1) ? `Amanhã, ${label}` : label;
   };
-  const filtered = filters.search || filters.status || filters.payment || filters.zoneId || filters.from || filters.to || filters.alert;
+  const fields = orderFields(filters, allZones);
   const pages = Math.ceil(total / PAGE_SIZE);
   const alertHref = (alert: typeof filters.alert) => listHref({ ...parseFilters({}), alert });
-  const notice = (alert: NonNullable<typeof filters.alert>, title: string) => filters.alert === alert
-    ? <Banner icon="listFilter" title={title} actions={<Button size="sm" href="/admin/pedidos">Ver todos</Button>} />
-    : <Banner color="warning" title={<Link className={styles.alert} href={alertHref(alert)}>{title}</Link>} />;
+  /* O aviso que já está a filtrar vê-se na barra. */
+  const notice = (alert: NonNullable<typeof filters.alert>, title: string) => filters.alert !== alert
+    && <Banner color="warning" title={<Link className={styles.alert} href={alertHref(alert)}>{title}</Link>} />;
 
   return (
     <div className={styles.page}>
@@ -51,14 +58,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       {alerts.leftOpen > 0 && notice("por-fechar", plural(alerts.leftOpen, "pedido com entrega passada por fechar", "pedidos com entrega passada por fechar"))}
       <OrderFilters filters={filters} zones={allZones} />
       <Text size="sm" tone="muted" role="status">
-        {plural(total, "pedido", "pedidos")}{filters.search && ` para “${filters.search}”, em todas as datas e arquivados`}
+        {(total > 0 || filters.page === 1) && `${plural(total, "pedido", "pedidos")}${filters.search && ` para “${filters.search}”, em todas as datas e arquivados`}`}
       </Text>
 
       {orders.length === 0 && (
-        <EmptyState
-          title={filtered ? "Nenhum pedido corresponde aos filtros" : filters.view === "proximos" ? "Sem entregas de hoje em diante" : "Sem pedidos aqui"}
-          actions={(filtered || filters.page > 1) && <Button href="/admin/pedidos">Limpar filtros</Button>}
-        />
+        filters.page > 1 ? <EmptyState icon="clipboardList" title="Esta página já não tem resultados" description="A lista ficou mais curta entretanto." actions={<ClearFilters label="Ver a primeira página" href={listHref(filters)} />} />
+          : hasFilters(filters.search, fields) ? <EmptyState icon="search" title="Nenhum pedido corresponde" description={describeFilters(filters.search, fields)} actions={<ClearFilters href={listHref(filters, noOrderFilters)} />} />
+          : <EmptyState icon="clipboardList" {...empty[filters.view]} actions={filters.view === "proximos" && <Button href="/admin/pedidos/novo" icon="plus">Novo pedido</Button>} />
       )}
       {[...Map.groupBy(orders, (o) => o.deliveryDate)].map(([date, list]) => (
         <section key={date} className={styles.day}>

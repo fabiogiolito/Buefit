@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { Button, Choice, Drawer, Field, Input, NumberInput, Select, Text } from "uizg";
+import { useRef, useState, useTransition } from "react";
+import { Button, Choice, Drawer, EmptyState, Field, Input, NumberInput, Select, Text } from "uizg";
 import { MAX_QUANTITY } from "@/lib/orders";
 import { formatEuro } from "@/lib/format";
 import type { CartRef } from "@/lib/cart";
@@ -21,11 +21,12 @@ const LONG_LIST = 8;
 /* Lista de escolhas, com pesquisa quando é longa. */
 function Picker({ label, options, selected, onPick }: { label: string; options: Option[]; selected: number[]; onPick: (id: number) => void }) {
   const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
   const found = options.filter((o) => plain(`${o.name} ${o.group ?? ""}`).includes(plain(query.trim())));
   return (
     <div className={styles.picker}>
       {options.length > LONG_LIST && (
-        <Input type="search" icon="search" aria-label={`Procurar: ${label}`} placeholder="Procurar" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <Input ref={search} type="search" icon="search" aria-label={`Procurar: ${label}`} placeholder="Procurar" value={query} onChange={(e) => setQuery(e.target.value)} />
       )}
       <div className={styles.options} role="group" aria-label={label}>
         {[...Map.groupBy(found, (o) => o.group ?? "")].map(([group, list]) => (
@@ -38,7 +39,7 @@ function Picker({ label, options, selected, onPick }: { label: string; options: 
             ))}
           </div>
         ))}
-        {!found.length && <Text tone="muted" style={{ padding: "var(--space-3)" }}>Nada encontrado.</Text>}
+        {!found.length && <EmptyState size="sm" icon="search" title={`Nada corresponde a “${query.trim()}”`} description="Tenta outra parte do nome." actions={<Button onClick={() => { setQuery(""); search.current?.focus(); }}>Limpar pesquisa</Button>} />}
       </div>
     </div>
   );
@@ -136,16 +137,20 @@ export function ItemDrawer({ open, onClose, options, onAdd }: { open: boolean; o
     setItemId(null);
   });
 
+  const close = () => { setAdded(""); onClose(); };
+
   return (
     <Drawer
       open={open}
-      onClose={() => { setAdded(""); onClose(); }}
+      onClose={close}
+      hideClose
       size="lg"
       title="Adicionar item"
       footer={
         <div className={styles.addBar}>
           <Quantity value={quantity} onChange={setQuantity} label="Quantidade" />
-          <Button variant="fill" color="primary" icon="plus" disabled={!chosen} onClick={add}>
+          <Button onClick={close}>Fechar</Button>
+          <Button variant="fill" color="primary" icon="plus" disabled={!chosen} onClick={add} style={{ flexGrow: 1 }}>
             {chosen ? `Adicionar · ${formatEuro(chosen.unitPriceCents * quantity)}` : "Adicionar"}
           </Button>
           <Text size="sm" role="status" style={{ width: "100%" }}>{added || (chosen ? "" : "Completa a escolha para adicionar.")}</Text>
@@ -200,7 +205,9 @@ export function ItemDrawer({ open, onClose, options, onAdd }: { open: boolean; o
         {(kind === "semanal" || kind === "simples") && (
           list.length
             ? <Picker key={`${category.id}-${menuId}`} label={category.name} options={list} selected={itemId ? [itemId] : []} onPick={setItemId} />
-            : <Text tone="muted">{category.weekly ? "Esta semana não tem nada nesta categoria." : "Ainda não há produtos nesta categoria."}</Text>
+            : category.weekly || kind === "semanal"
+              ? <EmptyState size="sm" icon="utensils" title="Esta semana não tem nada nesta categoria" description={options.menus.length > 1 ? "Escolhe outra semana em cima." : "Aparece aqui o que estiver nos menus publicados."} />
+              : <EmptyState size="sm" icon="salad" title="Ainda não há produtos nesta categoria" description="Os produtos criam-se no Catálogo." />
         )}
       </div>
     </Drawer>

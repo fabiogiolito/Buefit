@@ -8,6 +8,10 @@ export function safeDiets<T extends DietInfo>(item: T): T {
   return item.violates && item.unreviewed.length ? { ...item, violates: [...new Set([...item.violates, ...item.unreviewed])] } : item;
 }
 
+/* As dietas por rever que ainda contam (não arquivadas), e se falta classificar ou rever alguma coisa no item. */
+export const toReview = <D extends { key: string; archived: boolean }>(item: DietInfo, diets: D[]) => diets.filter((d) => !d.archived && item.unreviewed.includes(d.key));
+export const needsReview = (item: DietInfo, diets: { key: string; archived: boolean }[]) => item.violates === null || toReview(item, diets).length > 0;
+
 export const isPending = (item: DietInfo, diet: string) => item.violates === null || item.unreviewed.includes(diet);
 
 /* Responde só a uma dieta; as outras ficam como estavam (por classificar continua por rever em todas as outras). */
