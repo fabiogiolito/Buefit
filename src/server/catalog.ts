@@ -3,6 +3,7 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
 import { db } from "@/db";
 import * as t from "@/db/schema";
+import { safeDiets } from "@/lib/catalog";
 import type { PriceGroup } from "@/lib/pricing";
 import { tags } from "./cache";
 
@@ -42,17 +43,19 @@ export async function getCatalog() {
   return {
     diets,
     sizes,
-    categories: categories.map((c) => ({ ...c, products: products.filter((p) => p.categoryId === c.id) })),
+    /* Uma categoria simples só aparece com preço unitário e pelo menos um produto ativo. */
+    categories: categories.map((c) => ({ ...c, products: products.filter((p) => p.categoryId === c.id).map(safeDiets) }))
+      .filter((c) => c.kind !== "simples" || c.weekly || (c.products.length > 0 && priceGroups.some((g) => g.categoryId === c.id))),
     priceGroups,
     ingredientCategories: ingredientCategories.map((c) => ({
       ...c,
       groups: ingredientGroups.filter((g) => g.categoryId === c.id),
-      ingredients: ingredients.filter((i) => i.categoryId === c.id),
+      ingredients: ingredients.filter((i) => i.categoryId === c.id).map(safeDiets),
     })),
     poke: {
-      types: pokeOptions.filter((o) => o.kind === "tipo"),
-      bases: pokeOptions.filter((o) => o.kind === "base"),
-      ingredients: pokeOptions.filter((o) => o.kind === "ingrediente"),
+      types: pokeOptions.filter((o) => o.kind === "tipo").map(safeDiets),
+      bases: pokeOptions.filter((o) => o.kind === "base").map(safeDiets),
+      ingredients: pokeOptions.filter((o) => o.kind === "ingrediente").map(safeDiets),
     },
   };
 }
@@ -70,6 +73,6 @@ export async function getActiveMenu() {
   const items = await db.select().from(t.weeklyMenuItems)
     .where(and(eq(t.weeklyMenuItems.menuId, menu.id), eq(t.weeklyMenuItems.active, true)))
     .orderBy(asc(t.weeklyMenuItems.position), asc(t.weeklyMenuItems.id));
-  return { id: menu.id, year: menu.year, week: menu.week, items }; // items.categoryId liga a getCatalog().categories
+  return { id: menu.id, year: menu.year, week: menu.week, items: items.map(safeDiets) }; // items.categoryId liga a getCatalog().categories
 }
 export type ActiveMenu = NonNullable<Awaited<ReturnType<typeof getActiveMenu>>>;
