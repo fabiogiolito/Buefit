@@ -1,6 +1,6 @@
 /* Leituras sem cache do que está ativo: para gravar pedidos, para o admin, os scripts e os testes.
    As páginas da loja usam as versões com cache, em src/server. */
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { safeDiets } from "../lib/catalog.ts";
 import type { PriceGroup } from "../lib/pricing.ts";
 import type { Db, Tx } from "./index.ts";
@@ -54,15 +54,15 @@ export async function readCatalog(db: Db | Tx) {
 }
 export type Catalog = Awaited<ReturnType<typeof readCatalog>>;
 
-/* Menu ativo: o publicado mais recente, como no site antigo. Um menu futuro fica em rascunho até ser a vez dele. */
-export async function readActiveMenu(db: Db | Tx) {
-  const [menu] = await db.select().from(t.weeklyMenus).where(eq(t.weeklyMenus.status, "publicado"))
-    .orderBy(desc(t.weeklyMenus.year), desc(t.weeklyMenus.week)).limit(1);
+/* Menu ativo: o publicado cujo intervalo contém `today` (em Lisboa). A base de dados garante que há no máximo um. */
+export async function readActiveMenu(db: Db | Tx, today: string) {
+  const [menu] = await db.select().from(t.weeklyMenus)
+    .where(and(eq(t.weeklyMenus.status, "publicado"), lte(t.weeklyMenus.startsOn, today), gte(t.weeklyMenus.endsOn, today)));
   if (!menu) return null;
   const items = await db.select().from(t.weeklyMenuItems)
     .where(and(eq(t.weeklyMenuItems.menuId, menu.id), eq(t.weeklyMenuItems.active, true)))
     .orderBy(asc(t.weeklyMenuItems.position), asc(t.weeklyMenuItems.id));
-  return { id: menu.id, year: menu.year, week: menu.week, items: items.map(safeDiets) }; // items.categoryId liga a readCatalog().categories
+  return { id: menu.id, year: menu.year, week: menu.week, startsOn: menu.startsOn, endsOn: menu.endsOn, items: items.map(safeDiets) }; // items.categoryId liga a readCatalog().categories
 }
 export type ActiveMenu = NonNullable<Awaited<ReturnType<typeof readActiveMenu>>>;
 

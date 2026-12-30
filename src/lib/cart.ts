@@ -1,6 +1,7 @@
 /* Carrinho: puro, igual no browser (o que se mostra) e no servidor (o que se grava).
    Uma linha guarda só referências ao catálogo; nome, preço e componentes resolvem-se sempre
    contra o catálogo atual. É isso que garante que o total mostrado é o total gravado. */
+import { inPeriod, type Period } from "./menu.ts";
 import { groupKey, orderTotals, pokePrice, unitPrice, type CategoryKind, type PriceGroup } from "./pricing.ts";
 
 export const MAX_LINES = 50;
@@ -33,6 +34,7 @@ export type ShopData = {
   ingredientCategories: { id: number; name: string; groups: { id: number; name: string }[]; ingredients: ShopIngredient[] }[];
   poke: { types: ShopPokeOption[]; bases: ShopPokeOption[]; ingredients: ShopPokeOption[]; includedIngredients: number; extraIngredientCents: number };
   priceGroups: PriceGroup[];
+  menu: Period | null; // intervalo do menu ativo
 };
 
 export type ShopZone = { id: number; name: string; feeCents: number };
@@ -48,7 +50,7 @@ type CatalogInput = Pick<ShopData, "diets" | "sizes" | "priceGroups"> & {
 /* Junta catálogo, menu ativo e regras dos pokes, só com os campos de que a loja precisa. */
 export function shopData(
   catalog: CatalogInput,
-  menu: { items: (Item & { categoryId: number })[] } | null,
+  menu: ({ items: (Item & { categoryId: number })[] } & Partial<Period>) | null,
   poke: { includedIngredients: number; extraIngredientCents: number },
 ): ShopData {
   const option = (o: ShopPokeOption): ShopPokeOption => ({ ...item(o), color: o.color });
@@ -71,6 +73,7 @@ export function shopData(
       includedIngredients: poke.includedIngredients, extraIngredientCents: poke.extraIngredientCents,
     },
     priceGroups: catalog.priceGroups,
+    menu: menu?.startsOn && menu.endsOn ? { startsOn: menu.startsOn, endsOn: menu.endsOn } : null,
   };
 }
 
@@ -219,6 +222,15 @@ export function resolveCart<T extends CartEntry>(entries: T[], shop: ShopData) {
   }
   return { lines, missing, totals: orderTotals(lines, shop.priceGroups) };
 }
+
+/* ---------- Dia de entrega ---------- */
+
+/* Marmitas, sopas e sumos do menu da semana. */
+export const isWeekly = (ref: CartRef) => "itemId" in ref;
+
+/* Dias que se podem escolher. Com algum item do menu da semana, só os que caem no intervalo desse menu. */
+export const openDays = <D extends { date: string; available: boolean }>(days: D[], weekly: boolean, menu: Period | null): D[] =>
+  days.filter((d) => d.available && (!weekly || (menu !== null && inPeriod(d.date, menu))));
 
 /* Zona guardada no browser: o id, ou o nome (como o site antigo guardava). */
 export const findZone = (saved: string, zones: ShopZone[]) => zones.find((z) => String(z.id) === saved || z.name === saved) ?? null;

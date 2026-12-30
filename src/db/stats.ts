@@ -103,12 +103,12 @@ export const pokeRanking = (db: Source, period: Period, previous: Period, part: 
   sql`select id::text as key, name, null::text as "group" from poke_options where active and kind::text = ${part}`);
 
 /* Sobremesas, sopas, sumos e o que a equipa criar. Os que vêm do menu da semana agrupam-se pelo nome, como os pratos;
-   os que estão à venda são os do menu publicado mais recente. */
+   os que estão à venda são os do menu que está hoje no site. */
 export const extraRanking = (db: Source, period: Period, previous: Period) => ranking(db, period, previous, sql`
   select coalesce(i.product_id::text, i.category_id || ':' || lower(trim(i.name))) as key, i.name, i.category_name as "group", null::text as size, i.quantity, o.delivery_date as date, i.id
   from o join order_items i on i.order_id = o.id where i.kind = 'simples'`,
   sql`select p.id::text as key, p.name, c.name as "group" from products p join categories c on c.id = p.category_id where p.active and c.active and c.kind = 'simples' and not c.weekly
     union select c.id || ':' || lower(trim(w.name)), max(w.name), c.name from weekly_menu_items w join categories c on c.id = w.category_id
       where w.active and c.active and c.kind = 'simples' and c.weekly
-        and w.menu_id = (select id from weekly_menus where status = 'publicado' order by year desc, week desc limit 1)
+        and w.menu_id = (select id from weekly_menus where status = 'publicado' and (now() at time zone 'Europe/Lisbon')::date between starts_on and ends_on)
       group by c.id, c.name, lower(trim(w.name))`);

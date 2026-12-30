@@ -2,7 +2,8 @@
 
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { Drawer, Icon, TabPanel, Tabs } from "uizg";
-import { MAX_LINES, mergeLines, resolveCart, resolveItem, type CartLine, type CartRef, type ShopData, type ShopZone } from "@/lib/cart";
+import { MAX_LINES, mergeLines, openDays, resolveCart, resolveItem, type CartLine, type CartRef, type ShopData, type ShopZone } from "@/lib/cart";
+import type { DeliveryDay } from "@/lib/delivery";
 import type { Settings } from "@/db/settings";
 import { Builder } from "./builder";
 import { CartPanel, PackNudge, useCart } from "./cart-panel";
@@ -25,10 +26,12 @@ function openTab(value: string) {
   window.dispatchEvent(new HashChangeEvent("hashchange")); // replaceState não avisa ninguém
 }
 
-export function Shop({ shop, zones, texts, whatsapp, payments }: { shop: ShopData; zones: ShopZone[]; texts: Settings["shop"]; whatsapp: string; payments: string[] }) {
+type Props = { shop: ShopData; zones: ShopZone[]; days: DeliveryDay[]; texts: Settings["shop"] & { menuEmpty: string }; whatsapp: string; payments: string[] };
+
+export function Shop({ shop, zones, days, texts, whatsapp, payments }: Props) {
   const hash = useSyncExternalStore(subscribeHash, () => location.hash.slice(1), () => "");
   const active = useDiets(shop.diets);
-  const current = useCart(shop, zones);
+  const current = useCart(shop, zones, days);
   const [drawer, setDrawer] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [unlocked, setUnlocked] = useState<{ cents: number; hideDiscount: boolean } | null>(null);
@@ -101,7 +104,7 @@ export function Shop({ shop, zones, texts, whatsapp, payments }: { shop: ShopDat
         <div className={styles.filter}><DietFilter diets={shop.diets} active={active} /></div>
         <Tabs id={TABS_ID} aria-label="O que queres encomendar" className={styles.tabs} items={tabs} value={tab} onChange={openTab} />
         <TabPanel tabsId={TABS_ID} value="week" hidden={tab !== "week"}>
-          <WeekPanel shop={shop} active={active} add={add} lead={texts.weekLead} onBuild={hasBuild ? () => openTab("build") : null} />
+          <WeekPanel shop={shop} active={active} add={add} lead={texts.weekLead} emptyText={texts.menuEmpty} closed={!openDays(days, true, shop.menu).length} onBuild={hasBuild ? () => openTab("build") : null} />
         </TabPanel>
         {hasPoke && <TabPanel tabsId={TABS_ID} value="poke" hidden={tab !== "poke"}><PokePanel shop={shop} active={active} add={add} /></TabPanel>}
         {extras.length > 0 && (

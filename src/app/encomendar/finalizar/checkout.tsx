@@ -3,12 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { Banner, Button, Calendar, Field, Input, PhoneInput, Text, Textarea } from "uizg";
-import { lineKey, type ShopData, type ShopZone } from "@/lib/cart";
+import { isWeekly, lineKey, type ShopData, type ShopZone } from "@/lib/cart";
 import { formatDate } from "@/lib/dates";
 import type { DeliveryDay } from "@/lib/delivery";
+import { inPeriod } from "@/lib/menu";
 import { formatEuro, whatsappUrl } from "@/lib/format";
 import { normalizePhone } from "@/lib/phone";
-import { CartNotices, useCart, ZoneSelect } from "../cart-panel";
+import { CartNotices, removeWeekly, useCart, ZoneSelect } from "../cart-panel";
+import { MenuClosed } from "../panels";
 import { attemptKey, cart, clearAttempt, customer, lastOrder, useHydrated, zoneChoice } from "../store";
 import { LinePrice, Totals } from "../totals";
 import { submitOrder } from "./actions";
@@ -37,7 +39,7 @@ function CheckoutForm(props: Props) {
      Valem até a página receber dados novos. */
   const [fresh, setFresh] = useState<{ over: DeliveryDay[]; data: Partial<Props> } | null>(null);
   const { shop, zones, days, whatsapp, note } = { ...props, ...(fresh?.over === props.days ? fresh.data : null) };
-  const current = useCart(shop, zones);
+  const current = useCart(shop, zones, days);
   const contact = customer.use();
   const [date, setDate] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
@@ -72,8 +74,7 @@ function CheckoutForm(props: Props) {
   }
 
   const contactLink = (text: string) => whatsapp && <Button href={whatsappUrl(whatsapp)} {...{ target: "_blank", rel: "noreferrer" }}>{text}</Button>;
-  const available = days.filter((d) => d.available);
-  if (!available.length) {
+  if (!days.some((d) => d.available)) {
     return (
       <Banner color="warning" title="Não há dias de entrega disponíveis" description="Os próximos dias estão cheios ou fechados. Fala connosco para combinar. A tua encomenda fica guardada." actionsPosition="bottom"
         actions={<>{contactLink("Falar no WhatsApp")}<Button href="/encomendar" variant="ghost">Voltar à encomenda</Button></>} />
@@ -81,9 +82,10 @@ function CheckoutForm(props: Props) {
   }
 
   const phone = normalizePhone(contact.phone);
+  const available = current.days;
   const chosen = available.some((d) => d.date === date) ? date : null;
   const problems: Partial<Record<FieldName, string>> = {
-    date: chosen ? undefined : (dayGone ?? "Escolhe o dia de entrega."),
+    date: chosen ? undefined : current.menuClosed ? "Remove os itens do menu da semana para escolheres o dia." : (dayGone ?? "Escolhe o dia de entrega."),
     name: contact.name.trim() ? undefined : "Escreve o teu nome.",
     phone: phone ? undefined : contact.phone ? "Este número não parece estar completo." : "Escreve o teu telemóvel.",
     address: contact.address.trim() ? undefined : "Escreve a morada de entrega.",
@@ -94,7 +96,7 @@ function CheckoutForm(props: Props) {
 
   const focusField = (name: FieldName) => requestAnimationFrame(() => {
     const field = form.current?.querySelector(`[data-field="${name}"]`);
-    const control = field?.querySelector<HTMLElement>(name === "date" ? '[data-date][tabindex="0"]' : name === "phone" ? "input[type=tel]" : "input, select, textarea");
+    const control = field?.querySelector<HTMLElement>(name === "date" ? '[data-date][tabindex="0"], [role=alert] button' : name === "phone" ? "input[type=tel]" : "input, select, textarea");
     (control ?? field)?.scrollIntoView({ block: "center" });
     control?.focus({ preventScroll: true });
   });
@@ -133,9 +135,11 @@ function CheckoutForm(props: Props) {
       switch (result.reason) {
         case "dia": {
           const reason = result.days.find((d) => d.date === chosen)?.reason;
-          setFresh({ over: props.days, data: { ...(fresh?.over === props.days && fresh.data), days: result.days } });
+          const { menu } = result.shop;
+          const outside = menu && saved.some((line) => isWeekly(line.ref)) && !inPeriod(content.date, menu);
+          setFresh({ over: props.days, data: { ...(fresh?.over === props.days && fresh.data), days: result.days, shop: result.shop } });
           setDate(null);
-          setDayGone(reason === "cheio" ? "Esse dia acabou de ficar cheio. Escolhe outro." : "Esse dia já não está disponível. Escolhe outro.");
+          setDayGone(outside ? "Esse dia fica fora das datas do menu da semana. Escolhe outro." : reason === "cheio" ? "Esse dia acabou de ficar cheio. Escolhe outro." : "Esse dia já não está disponível. Escolhe outro.");
           focusField("date");
           break;
         }
@@ -163,10 +167,13 @@ function CheckoutForm(props: Props) {
         <section className={styles.box}>
           <fieldset className={styles.day} data-field="date" aria-describedby={dayText}>
             <legend>Dia de entrega</legend>
+            {current.menuClosed ? <MenuClosed endsOn={shop.menu?.endsOn} actions={<Button size="sm" onClick={removeWeekly}>Remover itens do menu</Button>} /> : <>
+            {current.weekly && shop.menu && <Text size="sm">Tens itens do menu da semana, que só se entregam até <b>{formatDate(shop.menu.endsOn)}</b>. Para outro dia, tira-os da encomenda.</Text>}
             <Calendar locale="pt-PT" weekStartsOn={1} min={toLocal(available[0].date)} max={toLocal(days[days.length - 1].date)} value={chosen ? toLocal(chosen) : null}
               isDateDisabled={(d) => !available.some((day) => day.date === toText(d))} onChange={(d) => { setDate(toText(d)); setDayGone(null); }} />
+            </>}
             <div id={dayText} aria-live="polite">
-              {chosen ? <p><b>Entrega {formatDate(chosen)}</b></p> : errors.date ? <p className={styles.error}>{errors.date}</p> : <Text size="sm" tone="muted">Os dias apagados estão cheios, fechados ou já não dão tempo.</Text>}
+              {chosen ? <p><b>Entrega {formatDate(chosen)}</b></p> : errors.date ? <p className={styles.error}>{errors.date}</p> : !current.menuClosed && <Text size="sm" tone="muted">Os dias apagados estão {current.weekly && "fora das datas do menu, "}cheios, fechados ou já não dão tempo.</Text>}
             </div>
           </fieldset>
         </section>

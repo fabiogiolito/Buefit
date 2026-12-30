@@ -4,7 +4,7 @@ import { legacyExists, parsePrices, readLegacy } from "../../scripts/legacy.ts";
 import { answerDiet, mediaError, nextCode, safeDiets, uniqueSlug } from "./catalog.ts";
 import { lisbonNow } from "./dates.ts";
 import { parseEuro } from "./format.ts";
-import { cleanDishes, dishKey, parseWeekKey, proposeWeek, weekChoices, weekKey, weekLabel } from "./menu.ts";
+import { cleanDishes, dishKey, menuDayWarning, menuLabel, menuState, parseWeekKey, proposeWeek, weekChoices, weekKey, weekLabel, weekPeriod } from "./menu.ts";
 import { templateError } from "./messages.ts";
 import { flattenTexts, replaceTexts } from "./texts.ts";
 import { tierInfo } from "./tiers.ts";
@@ -23,6 +23,31 @@ test("semanas: datas e semana proposta", () => {
   assert.equal(propose("2026-12-29T12:00:00Z", ["2026-53"]), "2027-01");
   assert.equal(propose("2026-12-29T12:00:00Z", ["2026-53", "2027-01", "2027-03"]), "2027-02"); // com falha
   assert.deepEqual(["2026-53", "2027-53", "2026-00", "2026-1", "x"].map((k) => !!parseWeekKey(k)), [true, false, false, false, false]);
+});
+
+test("estado do menu: troca à meia-noite de Lisboa, no inverno e no verão", () => {
+  const week53 = { status: "publicado" as const, year: 2026, week: 53, ...weekPeriod({ year: 2026, week: 53 }) };
+  assert.deepEqual([week53.startsOn, week53.endsOn], ["2026-12-28", "2027-01-03"]);
+  const at = (menu: typeof week53, instant: string) => menuState(menu, lisbonNow(new Date(instant)).date);
+  // Inverno: Lisboa = UTC
+  assert.equal(at(week53, "2026-12-27T23:59:59Z"), "agendado");
+  assert.equal(at(week53, "2026-12-28T00:00:00Z"), "no-site");
+  assert.equal(at(week53, "2027-01-03T23:59:59Z"), "no-site");
+  assert.equal(at(week53, "2027-01-04T00:00:00Z"), "terminado");
+  // Verão: Lisboa = UTC+1, a meia-noite chega às 23:00 UTC
+  const summer = { ...week53, startsOn: "2027-07-05", endsOn: "2027-07-11" };
+  assert.equal(at(summer, "2027-07-04T22:59:59Z"), "agendado");
+  assert.equal(at(summer, "2027-07-04T23:00:00Z"), "no-site");
+  assert.equal(at(summer, "2027-07-11T22:59:59Z"), "no-site");
+  assert.equal(at(summer, "2027-07-11T23:00:00Z"), "terminado");
+  // No domingo em que a hora muda
+  const change = { ...week53, startsOn: "2027-03-28", endsOn: "2027-03-28" };
+  assert.deepEqual(["2027-03-27T23:59:59Z", "2027-03-28T00:00:00Z", "2027-03-28T22:59:59Z", "2027-03-28T23:00:00Z"].map((i) => at(change, i)), ["agendado", "no-site", "no-site", "terminado"]);
+
+  assert.equal(menuState({ ...week53, status: "rascunho" }, "2026-12-30"), "rascunho");
+  assert.equal(menuLabel({ ...week53, startsOn: "2026-12-26" }), "Semana 53 · 26 dez 2026 a 3 jan 2027");
+  assert.equal(menuDayWarning("2027-01-03", [week53]), null);
+  assert.match(menuDayWarning("2027-01-04", [week53])!, /Semana 53/);
 });
 
 test("colar lista de pratos", () => {

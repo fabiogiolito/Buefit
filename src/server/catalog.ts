@@ -1,7 +1,9 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
+import { connection } from "next/server";
 import { db } from "@/db";
 import { readActiveMenu, readCatalog } from "@/db/catalog";
+import { lisbonNow } from "@/lib/dates";
 import { tags } from "./cache";
 
 export { readActiveMenu, readCatalog };
@@ -16,9 +18,16 @@ export async function getCatalog() {
   return readCatalog(db);
 }
 
+/* A data lê-se em cada visita e faz parte da chave da cache: à meia-noite de Lisboa a chave é outra e o menu
+   troca sozinho. Por isso o resultado nunca fica na página pré-gerada: chamar sempre dentro de <Suspense>. */
 export async function getActiveMenu() {
+  await connection();
+  return menuOn(lisbonNow().date);
+}
+
+async function menuOn(today: string) {
   "use cache";
   cacheTag(tags.menu);
   cacheLife("hours");
-  return readActiveMenu(db);
+  return readActiveMenu(db, today);
 }

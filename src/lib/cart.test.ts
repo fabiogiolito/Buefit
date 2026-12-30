@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dietConflicts, findZone, lineKey, mergeLines, parseEntry, parseLines, resolveCart, type CartRef, type ShopData } from "./cart.ts";
+import { dietConflicts, findZone, lineKey, mergeLines, parseEntry, openDays, parseLines, resolveCart, type CartRef, type ShopData } from "./cart.ts";
 
 const item = (id: number, name: string, extraCents = 0) => ({ id, name, extraCents, violates: null, description: null, code: null, groupId: null, icon: null, color: null });
 const tiers = (...pairs: [number, number][]) => pairs.map(([quantity, priceCents]) => ({ quantity, priceCents }));
@@ -26,8 +26,19 @@ const shop: ShopData = {
     { categoryId: 4, sizeId: null, kind: "simples", label: "Sobremesas", tiers: tiers([1, 350]) },
     { categoryId: 5, sizeId: null, kind: "simples", label: "Sopas", tiers: tiers([1, 280]) },
   ],
+  menu: { startsOn: "2026-12-28", endsOn: "2027-01-03" },
 };
 const line = (ref: CartRef, quantity = 1) => ({ ref, quantity, seen: { name: "x", unitPriceCents: 1 } });
+
+test("dias de entrega: o menu só limita quem tem itens dele", () => {
+  const days = ["2026-12-31", "2027-01-01", "2027-01-03", "2027-01-04"].map((date) => ({ date, available: date !== "2027-01-01" }));
+  const dates = (weekly: boolean, menu: ShopData["menu"]) => openDays(days, weekly, menu).map((d) => d.date);
+  assert.deepEqual(dates(false, shop.menu), ["2026-12-31", "2027-01-03", "2027-01-04"]);
+  assert.deepEqual(dates(true, shop.menu), ["2026-12-31", "2027-01-03"]);
+  assert.deepEqual(dates(true, { startsOn: "2026-12-28", endsOn: "2026-12-30" }), []);
+  assert.deepEqual(dates(true, null), []);
+  assert.deepEqual(dates(false, null).length, 3);
+});
 
 test("resolve todos os tipos de linha", () => {
   const { lines, missing, totals } = resolveCart([

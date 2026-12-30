@@ -3,8 +3,7 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import * as t from "@/db/schema";
 import { defaultSettings, type Settings } from "@/db/settings";
-import { isoWeek, lisbonNow } from "@/lib/dates";
-import { weekKey } from "@/lib/menu";
+import { lisbonNow } from "@/lib/dates";
 import { requireUser } from "@/server/auth";
 import { readSettingsForEdit } from "@/server/settings";
 import { itemState } from "../components/state";
@@ -29,13 +28,12 @@ export default async function Page() {
   ]);
   const setting = <K extends keyof Settings>(key: K) => ({ ...defaultSettings[key], ...saved[key] }) as Settings[K];
 
-  /* Só os menus que ainda interessam: o que está no site e os da semana atual em diante. */
-  const thisWeek = weekKey(isoWeek(lisbonNow().date));
-  const live = dishes.filter((d) => d.menu.status === "publicado").map((d) => weekKey(d.menu)).sort().at(-1);
+  const today = lisbonNow().date;
   const pick = (list: Classifiable["list"], where: string, row: { id: number; name: string; violates: string[] | null; unreviewed: string[] }): Classifiable =>
     ({ list, where, id: row.id, name: row.name, diets: { violates: row.violates, unreviewed: row.unreviewed } });
   const items = [
-    ...dishes.filter((d) => weekKey(d.menu) >= thisWeek || weekKey(d.menu) === live).map((d) => pick("weeklyMenuItems", `Menu da semana ${d.menu.week}`, d.item)),
+    // Só os menus que ainda não terminaram.
+    ...dishes.filter((d) => d.menu.endsOn >= today).map((d) => pick("weeklyMenuItems", `Menu da semana ${d.menu.week}`, d.item)),
     ...ingredients.map((r) => pick("ingredients", "Marmitas", r)), ...pokes.map((r) => pick("pokeOptions", "Pokes", r)), ...products.map((r) => pick("products", "Produtos", r)),
   ];
   const { includedIngredients, extraIngredientCents } = setting("poke");

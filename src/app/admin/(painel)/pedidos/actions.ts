@@ -11,6 +11,7 @@ import {
 import { paymentMethods, weeklyMenuItems, weeklyMenus } from "@/db/schema";
 import { isDate } from "@/lib/dates";
 import { dayWarning, orderStatuses, paymentStatuses, type MenuItem, type OrderStatus } from "@/lib/orders";
+import { menuDayWarning } from "@/lib/menu";
 import { requireUser } from "@/server/auth";
 import { getDeliveryDays, lockDeliveryDate } from "@/server/delivery";
 
@@ -70,8 +71,10 @@ export async function menuItems(menuId: number): Promise<MenuItem[]> {
 export async function preview(orderId: number | null, input: unknown) {
   await requireUser();
   const draft = parseDraft(input);
-  const { savedDate, ...result } = await previewDraft(db, toId(orderId), draft);
-  return { ...result, dayWarning: isDate(draft.deliveryDate) ? dayWarning(draft.deliveryDate, await getDeliveryDays(), savedDate) : null };
+  const { savedDate, menus, ...result } = await previewDraft(db, toId(orderId), draft);
+  const date = draft.deliveryDate;
+  const warnings = isDate(date) ? [dayWarning(date, await getDeliveryDays(), savedDate), menuDayWarning(date, menus)].filter(Boolean) : [];
+  return { ...result, dayWarning: warnings.join(" ") || null };
 }
 
 /* Lê um link ou código do site antigo para pré-preencher um pedido novo. Não grava nada. */

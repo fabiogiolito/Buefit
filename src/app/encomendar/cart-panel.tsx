@@ -2,26 +2,38 @@
 
 import { useRef } from "react";
 import { Banner, Button, CopyButton, Field, Select, Text } from "uizg";
-import { findZone, lineKey, MAX_QUANTITY, mergeLines, resolveCart, type CartLine, type ShopData, type ShopZone } from "@/lib/cart";
+import { findZone, isWeekly, lineKey, MAX_QUANTITY, mergeLines, openDays, resolveCart, type CartLine, type ShopData, type ShopZone } from "@/lib/cart";
+import type { DeliveryDay } from "@/lib/delivery";
 import { formatEuro } from "@/lib/format";
 import { packProgress } from "@/lib/pricing";
+import { MenuClosed } from "./panels";
 import { cart, lastOrder, zoneChoice } from "./store";
 import { LinePrice, Totals } from "./totals";
 import styles from "./encomendar.module.css";
 
 const PACK_WINDOW = 3; // a quantas marmitas do pacote seguinte começa o aviso
 
-export function useCart(shop: ShopData, zones: ShopZone[]) {
+export function useCart(shop: ShopData, zones: ShopZone[], days: DeliveryDay[]) {
   const saved = cart.use();
   const savedZone = zoneChoice.use();
   const zone = findZone(savedZone, zones);
-  return { ...resolveCart(saved, shop), saved, zone, zoneGone: savedZone !== "" && !zone, count: saved.reduce((sum, line) => sum + line.quantity, 0) };
+  const resolved = resolveCart(saved, shop);
+  const weekly = resolved.lines.some((line) => isWeekly(line.ref));
+  const open = openDays(days, weekly, shop.menu);
+  return {
+    ...resolved, saved, weekly,
+    days: open, // os que servem para tudo o que está no carrinho
+    menuClosed: weekly && !open.length && days.some((d) => d.available), // sem os itens do menu da semana já há dias
+    zone, zoneGone: savedZone !== "" && !zone, count: saved.reduce((sum, line) => sum + line.quantity, 0),
+  };
 }
 export type Cart = ReturnType<typeof useCart>;
 
 const setQuantity = (key: string, quantity: number) =>
   cart.set(cart.get().flatMap((line) => (lineKey(line.ref) !== key ? [line] : quantity > 0 ? [{ ...line, quantity }] : [])));
 export const removeMissing = (current: Cart) => cart.set(cart.get().filter((line) => !current.missing.some((m) => m.key === lineKey(line.ref))));
+
+export const removeWeekly = () => cart.set(cart.get().filter((line) => !isWeekly(line.ref)));
 
 /* O que mudou desde a última visita. Também aparece ao finalizar. */
 export function CartNotices({ current }: { current: Cart }) {
@@ -119,6 +131,7 @@ export function CartPanel({ current, shop, zones, texts, whatsapp, payments, unl
       <div className={styles.cartList}>
         {notice && <Banner color="warning" title={notice} actionsPosition="bottom" actions={<Button size="sm" onClick={() => onNotice(null)}>Está bem</Button>} />}
         <CartNotices current={current} />
+        {current.menuClosed && <MenuClosed endsOn={shop.menu?.endsOn} actions={<Button size="sm" onClick={() => { removeWeekly(); focusHeading(); }}>Remover itens do menu</Button>} />}
         {!saved.length && (
           <div className={styles.empty}>
             <Text tone="muted">{texts.emptyCart}</Text>
@@ -161,7 +174,7 @@ export function CartPanel({ current, shop, zones, texts, whatsapp, payments, unl
         <PackNudge current={current} shop={shop} unlockedCents={unlocked?.cents ?? null} />
         <ZoneSelect zones={zones} current={current} />
         <Totals {...totals} discountCents={unlocked?.hideDiscount ? 0 : totals.discountCents} feeCents={saved.length ? zone?.feeCents ?? null : null} />
-        {current.lines.length > 0 && !current.missing.length
+        {current.lines.length > 0 && !current.missing.length && !current.menuClosed
           ? <Button href="/encomendar/finalizar" onClick={onLeave} variant="fill" color="primary" size="lg" block>Escolher dia e finalizar</Button>
           : <Button disabled variant="fill" color="primary" size="lg" block>Escolher dia e finalizar</Button>}
         <Text size="sm" tone="muted">{texts.confirmNote}</Text>

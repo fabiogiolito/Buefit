@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { Suspense } from "react";
 import { Button } from "uizg";
 import { canOptimize } from "@/lib/catalog";
 import { formatEuro, whatsappUrl } from "@/lib/format";
@@ -50,18 +51,13 @@ function startingPrice(kind: CategoryKind, { priceGroups, poke, ingredientCatego
 }
 
 export default async function Page() {
-  const [{ homepage: t, contacts }, catalog, menu, gallery, zones, payments] = await Promise.all([
-    getSettings(), getCatalog(), getActiveMenu(), getGallery(), getZones(), getPaymentMethods(),
+  const [{ homepage: t, contacts }, catalog, gallery, zones, payments] = await Promise.all([
+    getSettings(), getCatalog(), getGallery(), getZones(), getPaymentMethods(),
   ]);
 
   const weekGroups = catalog.priceGroups.filter((g) => g.kind === "semanal");
   const weekSizes = weekGroups.map((g) => catalog.sizes.find((s) => s.id === g.sizeId)!);
   const weights = weekSizes.filter((s) => s.weightGrams).map((s) => `${s.code}: ${s.weightGrams} g`);
-  const dishes = catalog.categories
-    .map((category) => ({ ...category, items: menu?.items.filter((i) => i.categoryId === category.id) ?? [] }))
-    .filter((category) => category.items.length > 0);
-  const meals = dishes.find((c) => c.kind === "semanal");
-  const extras = dishes.filter((c) => c !== meals);
   const poster = (src: string) => gallery.find((g) => g.url === src)?.posterUrl;
   const whatsapp = contacts.whatsapp && whatsappUrl(contacts.whatsapp);
 
@@ -193,19 +189,9 @@ export default async function Page() {
               <h2>{t.menuTitle}</h2>
               <div className={styles.pinned}><Media src={t.menuImageUrl} alt={t.menuImageAlt} sizes="220px" /></div>
             </div>
-            {dishes.length === 0 && t.menuEmptyText && <p className={styles.lead}>{t.menuEmptyText}</p>}
-            {meals && <ol className={styles.meals}>{meals.items.map((item) => <li key={item.id}>{item.name}</li>)}</ol>}
-            {extras.length > 0 && (
-              <div className={styles.extras}>
-                {extras.map((category) => (
-                  <div key={category.id}>
-                    <h3>{category.name}</h3>
-                    <ul>{category.items.map((item) => <li key={item.id}>{item.name}</li>)}</ul>
-                  </div>
-                ))}
-              </div>
-            )}
-            <Button href={`${ORDER}#week`} size="lg">{dishes.length ? t.menuCta : t.heroCta}</Button>
+            <Suspense fallback={<div className={styles.menuLoading} role="status" aria-label="A carregar o menu" />}>
+              <WeekMenu categories={catalog.categories} texts={t} />
+            </Suspense>
           </div>
         </section>
 
@@ -259,6 +245,33 @@ export default async function Page() {
       </footer>
       <HomeVideos className={styles.pause} />
     </div>
+  );
+}
+
+/* O menu depende do dia, por isso é a única parte da página que se faz em cada visita. */
+async function WeekMenu({ categories, texts }: { categories: Catalog["categories"]; texts: { menuCta: string; heroCta: string; menuEmptyText: string } }) {
+  const menu = await getActiveMenu();
+  const dishes = categories
+    .map((category) => ({ ...category, items: menu?.items.filter((i) => i.categoryId === category.id) ?? [] }))
+    .filter((category) => category.items.length > 0);
+  const meals = dishes.find((c) => c.kind === "semanal");
+  const extras = dishes.filter((c) => c !== meals);
+  return (
+    <>
+      {dishes.length === 0 && texts.menuEmptyText && <p className={styles.lead}>{texts.menuEmptyText}</p>}
+      {meals && <ol className={styles.meals}>{meals.items.map((item) => <li key={item.id}>{item.name}</li>)}</ol>}
+      {extras.length > 0 && (
+        <div className={styles.extras}>
+          {extras.map((category) => (
+            <div key={category.id}>
+              <h3>{category.name}</h3>
+              <ul>{category.items.map((item) => <li key={item.id}>{item.name}</li>)}</ul>
+            </div>
+          ))}
+        </div>
+      )}
+      <Button href={`${ORDER}#week`} size="lg">{dishes.length ? texts.menuCta : texts.heroCta}</Button>
+    </>
   );
 }
 
