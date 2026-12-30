@@ -64,6 +64,8 @@ test("os preços atuais não geram avisos", { skip: !legacyExists("data/precos.j
 
 test("modelos de mensagem", () => {
   assert.equal(templateError("order", "*Olá* {numero}\n{link}"), null);
+  assert.equal(templateError("order", "{numero} {link} {itens} {dia} {zona}"), null);
+  assert.match(templateError("reminder", "{itens}")!, /não existe/);
   assert.equal(templateError("reminder", "Olá {nmoe}"), "{nmoe} não existe. Querias dizer {nome}?");
   assert.equal(templateError("reminder", "Olá {número}"), "{número} não existe. Querias dizer {numero}?");
   assert.match(templateError("reminder", "Olá {abcdefgh}")!, /Podes usar/);

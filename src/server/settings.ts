@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
-import { db, type Tx } from "@/db";
+import { db, type Db, type Tx } from "@/db";
 import * as t from "@/db/schema";
 import { defaultSettings, type Settings, type SettingsKey } from "@/db/settings";
 import { requireUser } from "./auth";
@@ -11,7 +11,12 @@ export async function getSettings(): Promise<Settings> {
   "use cache";
   cacheTag(tags.site);
   cacheLife("hours");
-  const saved = Object.fromEntries((await db.select().from(t.settings)).map((row) => [row.key, row.value]));
+  return readSettings(db);
+}
+
+/* Sem cache, para gravar um pedido. */
+export async function readSettings(source: Db | Tx): Promise<Settings> {
+  const saved = Object.fromEntries((await source.select().from(t.settings)).map((row) => [row.key, row.value]));
   return Object.fromEntries(Object.entries(defaultSettings).map(([key, initial]) => [key, { ...initial, ...saved[key] }])) as Settings;
 }
 
@@ -23,7 +28,7 @@ export async function saveSettings<K extends SettingsKey>(key: K, value: Setting
 }
 
 /* Para o admin: sem cache, com a versão de cada chave (para detetar gravações de outra pessoa). */
-export async function readSettings() {
+export async function readSettingsForEdit() {
   const rows = await db.select().from(t.settings);
   return {
     saved: Object.fromEntries(rows.map((row) => [row.key, row.value])),
@@ -52,7 +57,11 @@ export async function getZones() {
   "use cache";
   cacheTag(tags.loja);
   cacheLife("hours");
-  return db.select().from(t.zones).where(eq(t.zones.active, true)).orderBy(asc(t.zones.position), asc(t.zones.id));
+  return readZones(db);
+}
+
+export async function readZones(source: Db | Tx) {
+  return source.select().from(t.zones).where(eq(t.zones.active, true)).orderBy(asc(t.zones.position), asc(t.zones.id));
 }
 
 export async function getPaymentMethods() {

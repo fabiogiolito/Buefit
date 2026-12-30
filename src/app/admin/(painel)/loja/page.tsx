@@ -6,7 +6,7 @@ import { defaultSettings, type Settings } from "@/db/settings";
 import { isoWeek, lisbonNow } from "@/lib/dates";
 import { weekKey } from "@/lib/menu";
 import { requireUser } from "@/server/auth";
-import { readSettings } from "@/server/settings";
+import { readSettingsForEdit } from "@/server/settings";
 import { itemState } from "../components/state";
 import { ShopEditor, type Classifiable } from "./shop-editor";
 
@@ -18,7 +18,7 @@ export default async function Page() {
     db.select().from(t.zones).orderBy(asc(t.zones.position), asc(t.zones.id)),
     db.select().from(t.paymentMethods).orderBy(asc(t.paymentMethods.position), asc(t.paymentMethods.id)),
     db.select().from(t.diets).orderBy(asc(t.diets.position), asc(t.diets.key)),
-    readSettings(),
+    readSettingsForEdit(),
     db.select({ priceCents: t.priceTiers.priceCents }).from(t.priceTiers).innerJoin(t.categories, eq(t.categories.id, t.priceTiers.categoryId))
       .where(and(eq(t.categories.kind, "poke"), eq(t.priceTiers.quantity, 1), eq(t.priceTiers.active, true))),
     db.select().from(t.ingredients).where(isNull(t.ingredients.archivedAt)).orderBy(asc(t.ingredients.categoryId), asc(t.ingredients.position)),

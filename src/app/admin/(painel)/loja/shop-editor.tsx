@@ -137,7 +137,8 @@ function MessageField({ name, value, error, onChange }: { name: string; value: s
     onChange(value.slice(0, from) + text + value.slice(to));
     requestAnimationFrame(() => { area.focus(); area.setSelectionRange(from + text.length, from + text.length); });
   };
-  const preview = fillTemplate(value, messageVariables).split(/\*([^*\n]+)\*/);
+  const variables = messageVariables(name);
+  const preview = fillTemplate(value, variables).split(/\*([^*\n]+)\*/);
   const required = requiredVariables[name];
   return (
     <div className={css.tight}>
@@ -145,7 +146,7 @@ function MessageField({ name, value, error, onChange }: { name: string; value: s
         <Textarea ref={input} value={value} maxLength={1000} onChange={(e) => onChange(e.target.value)} />
       </Field>
       <div className={css.row} role="group" aria-label={`Juntar à ${label.toLowerCase()}`}>
-        {Object.keys(messageVariables).map((v) => <Button key={v} size="sm" variant="outline" aria-label={`Juntar {${v}}`} onClick={() => insert(v)}>{`{${v}}`}</Button>)}
+        {Object.keys(variables).map((v) => <Button key={v} size="sm" variant="outline" aria-label={`Juntar {${v}}`} onClick={() => insert(v)}>{`{${v}}`}</Button>)}
       </div>
       <Text size="sm" tone="muted">Exemplo:</Text>
       <div className={css.preview}>{preview.map((part, i) => <Fragment key={i}>{i % 2 ? <b>{part}</b> : part}</Fragment>)}</div>

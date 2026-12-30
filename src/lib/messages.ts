@@ -1,12 +1,16 @@
 /* Modelos de mensagem do WhatsApp: variáveis e validação. O preenchimento é fillTemplate(), em format.ts. */
 
-export const messageVariables: Record<string, string> = {
+const common: Record<string, string> = {
   numero: "#0042",
   nome: "Maria",
   link: "https://buefit.com/pedido/exemplo",
   data: "terça-feira, 29 de dezembro",
   total: "42,00 €",
 };
+
+/* Exemplos de cada variável. A mensagem do pedido aceita mais (src/app/pedido/[token]/page.tsx). */
+export const messageVariables = (key: string): Record<string, string> => key === "order"
+  ? { ...common, dia: common.data, zona: "Lisboa", itens: "- 5x Frango com arroz (M)\n- 1x Sopa de legumes" } : common;
 
 export const requiredVariables: Record<string, string[]> = { order: ["numero", "link"] };
 
@@ -23,7 +27,7 @@ function distance(a: string, b: string): number {
 export function templateError(key: string, template: string): string | null {
   if (!template.trim()) return "Escreve a mensagem.";
   const used = [...template.matchAll(/\{([^{}]*)\}/g)].map((match) => match[1]);
-  const names = Object.keys(messageVariables);
+  const names = Object.keys(messageVariables(key));
   const unknown = used.find((name) => !names.includes(name));
   if (unknown !== undefined) {
     const plain = unknown.trim().normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();

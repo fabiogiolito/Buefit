@@ -8,6 +8,13 @@
       "when": 1798587960856,
       "tag": "0000_inicial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798588849428,
+      "tag": "0001_encomendas_loja",
+      "breakpoints": true
     }
   ]
 }

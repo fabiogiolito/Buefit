@@ -13,6 +13,7 @@ import { ItemList, ItemListWithArchive } from "../components/item-list";
 import { PriceInput } from "../components/price-input";
 import { EditDrawer, run, SaveBar, toastError, useDraft, useErrorFocus } from "../components/save";
 import { saveCategory, saveGroup, saveItems, type ItemPatch, type Scope } from "./actions";
+import { Texture } from "./texture";
 import { textures } from "./textures";
 
 export type CatalogItem = {
@@ -127,7 +128,7 @@ function ListPanel({ list, diets }: { list: CatalogList; diets: Diet[] }) {
           <ItemList list={list.scope.list} label={section.name || list.title} sortable={sortable} onEdit={(id) => setEditing({ id: Number(id) })}
             items={section.items.map((i) => ({
               id: String(i.id), name: i.name, state: i.state,
-              leading: i.icon ? <Sample icon={i.icon} /> : i.color ? <span className={css.dot} style={{ background: i.color }} aria-hidden /> : undefined,
+              leading: i.icon ? <Texture icon={i.icon} className={css.dot} /> : i.color ? <span className={css.dot} style={{ background: i.color }} aria-hidden /> : undefined,
               detail: (
                 <>
                   {(i.extraCents > 0 || i.code) && <Text size="sm" tone="muted">{[i.code, i.extraCents > 0 && `+${formatEuro(i.extraCents)}`].filter(Boolean).join(" · ")}</Text>}
@@ -142,10 +143,6 @@ function ListPanel({ list, diets }: { list: CatalogList; diets: Diet[] }) {
     </div>
   );
 }
-
-const Sample = ({ icon }: { icon: string }) => (
-  <span className={css.dot} aria-hidden style={{ background: `linear-gradient(${textures[icon]?.top ?? "#eee"} 65%, ${textures[icon]?.side ?? "#ccc"} 65%)` }} />
-);
 
 function ItemDrawer({ list, item, diets, onClose }: { list: CatalogList; item?: CatalogItem; diets: Diet[]; onClose: () => void }) {
   const { list: kind } = list.scope;
@@ -192,11 +189,11 @@ function ItemDrawer({ list, item, diets, onClose }: { list: CatalogList; item?: 
               <Text weight="medium">Ícone</Text>
               {errors[`${id}.icon`] && <Text className={css.error}>{errors[`${id}.icon`]}</Text>}
               <div className={css.swatches}>
-                {Object.entries(textures).map(([icon, t]) => (
+                {Object.entries(textures).map(([icon, name]) => (
                   <label key={icon} className={css.swatch}>
                     <input type="radio" name="icon" checked={value.icon === icon} onChange={() => set({ icon })} />
-                    <span className={css.sample} style={{ background: `linear-gradient(${t.top} 65%, ${t.side} 65%)` }} />
-                    {t.name}
+                    <Texture icon={icon} className={css.sample} />
+                    {name}
                   </label>
                 ))}
               </div>

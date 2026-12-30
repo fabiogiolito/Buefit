@@ -10,7 +10,7 @@ import { formatPhone, normalizePhone } from "@/lib/phone";
 import { ActionError, attempt, conflict, lockDiets, readCents, readId, readInt, readList, readText, type Result } from "@/server/admin";
 import { requireUser } from "@/server/auth";
 import { publish } from "@/server/cache";
-import { readSettings, saveSettingsIfUnchanged } from "@/server/settings";
+import { readSettingsForEdit, saveSettingsIfUnchanged } from "@/server/settings";
 
 const GONE = "Este item já não existe. Recarrega a página.";
 
@@ -104,7 +104,7 @@ export type ShopForm = {
 export async function saveShopSettings(input: ShopForm, versions: Record<string, string>): Promise<Result> {
   await requireUser();
   return attempt(async () => {
-    const { saved } = await readSettings();
+    const { saved } = await readSettingsForEdit();
     const current = <K extends keyof Settings>(key: K) => ({ ...defaultSettings[key], ...saved[key] }) as Settings[K];
     const changes: Record<string, Record<string, unknown>> = {};
     const fields: Record<string, string> = {};

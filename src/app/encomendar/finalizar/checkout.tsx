@@ -1,0 +1,226 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useId, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { Banner, Button, Calendar, Field, Input, PhoneInput, Text, Textarea } from "uizg";
+import { lineKey, type ShopData, type ShopZone } from "@/lib/cart";
+import { formatDate } from "@/lib/dates";
+import type { DeliveryDay } from "@/lib/delivery";
+import { formatEuro, whatsappUrl } from "@/lib/format";
+import { normalizePhone } from "@/lib/phone";
+import { CartNotices, useCart, ZoneSelect } from "../cart-panel";
+import { attemptKey, cart, clearAttempt, customer, lastOrder, useHydrated, zoneChoice } from "../store";
+import { LinePrice, Totals } from "../totals";
+import { submitOrder } from "./actions";
+import styles from "../encomendar.module.css";
+
+/* O calendário trabalha com a data local do browser; nós com texto AAAA-MM-DD. */
+const toLocal = (date: string) => {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(year, month - 1, day);
+};
+const toText = (d: Date) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+
+type FieldName = "date" | "name" | "phone" | "address" | "zone";
+const ORDER: FieldName[] = ["date", "name", "phone", "address", "zone"];
+
+type Props = { shop: ShopData; zones: ShopZone[]; days: DeliveryDay[]; whatsapp: string; note: string };
+
+export function Checkout(props: Props) {
+  // O carrinho está no browser: antes da hidratação não se sabe se está vazio.
+  return useHydrated() ? <CheckoutForm {...props} /> : <div className={styles.skeleton} role="status" aria-label="A carregar" />;
+}
+
+function CheckoutForm(props: Props) {
+  const router = useRouter();
+  /* Quando o servidor recusa, devolve os dados atuais: usam-se em vez dos da página, que podem estar em cache.
+     Valem até a página receber dados novos. */
+  const [fresh, setFresh] = useState<{ over: DeliveryDay[]; data: Partial<Props> } | null>(null);
+  const { shop, zones, days, whatsapp, note } = { ...props, ...(fresh?.over === props.days ? fresh.data : null) };
+  const current = useCart(shop, zones);
+  const contact = customer.use();
+  const [date, setDate] = useState<string | null>(null);
+  const [notes, setNotes] = useState("");
+  const [tried, setTried] = useState(false);
+  const [refusal, setRefusal] = useState<{ title: string; description?: string; oldTotalCents?: number } | null>(null);
+  const [dayGone, setDayGone] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const form = useRef<HTMLFormElement>(null);
+  const dayText = useId();
+
+  /* O Next guarda a página escondida: a encomenda seguinte começa sem dia nem notas. */
+  const done = useRef(false);
+  useLayoutEffect(() => () => {
+    if (!done.current) return;
+    done.current = false;
+    setSent(false);
+    setDate(null);
+    setNotes("");
+    setTried(false);
+    setRefusal(null);
+  }, []);
+
+  if (sent) return <Text size="lg" role="status">Pedido registado. A abrir a confirmação…</Text>;
+  if (!current.saved.length) {
+    return (
+      <div className={styles.empty}>
+        <Text size="lg">A tua encomenda está vazia.</Text>
+        <Button href="/encomendar" variant="fill" color="primary">Escolher itens</Button>
+      </div>
+    );
+  }
+
+  const contactLink = (text: string) => whatsapp && <Button href={whatsappUrl(whatsapp)} {...{ target: "_blank", rel: "noreferrer" }}>{text}</Button>;
+  const available = days.filter((d) => d.available);
+  if (!available.length) {
+    return (
+      <Banner color="warning" title="Não há dias de entrega disponíveis" description="Os próximos dias estão cheios ou fechados. Fala connosco para combinar. A tua encomenda fica guardada." actionsPosition="bottom"
+        actions={<>{contactLink("Falar no WhatsApp")}<Button href="/encomendar" variant="ghost">Voltar à encomenda</Button></>} />
+    );
+  }
+
+  const phone = normalizePhone(contact.phone);
+  const chosen = available.some((d) => d.date === date) ? date : null;
+  const problems: Partial<Record<FieldName, string>> = {
+    date: chosen ? undefined : (dayGone ?? "Escolhe o dia de entrega."),
+    name: contact.name.trim() ? undefined : "Escreve o teu nome.",
+    phone: phone ? undefined : contact.phone ? "Este número não parece estar completo." : "Escreve o teu telemóvel.",
+    address: contact.address.trim() ? undefined : "Escreve a morada de entrega.",
+    zone: current.zone ? undefined : "Escolhe a zona de entrega.",
+  };
+  const errors = tried ? problems : { date: dayGone && !chosen ? dayGone : undefined };
+  const totalCents = current.totals.totalCents + (current.zone?.feeCents ?? 0);
+
+  const focusField = (name: FieldName) => requestAnimationFrame(() => {
+    const field = form.current?.querySelector(`[data-field="${name}"]`);
+    const control = field?.querySelector<HTMLElement>(name === "date" ? '[data-date][tabindex="0"]' : name === "phone" ? "input[type=tel]" : "input, select, textarea");
+    (control ?? field)?.scrollIntoView({ block: "center" });
+    control?.focus({ preventScroll: true });
+  });
+
+  const submit = (event: React.SyntheticEvent) => {
+    event.preventDefault();
+    if (pending) return;
+    setTried(true);
+    setRefusal(null);
+    const first = ORDER.find((name) => problems[name]);
+    if (first) return focusField(first);
+    if (current.missing.length) return setRefusal({ title: "Há itens que já não estão disponíveis", description: "Remove-os do resumo para continuar." });
+
+    const saved = cart.get();
+    const content = {
+      entries: saved.map(({ ref, quantity }) => ({ ref, quantity })), date: chosen!, name: contact.name.trim(), phone: phone!,
+      address: contact.address.trim(), zoneId: current.zone!.id, notes: notes.trim(), seenTotalCents: totalCents,
+    };
+    startTransition(async () => {
+      let result: Awaited<ReturnType<typeof submitOrder>>;
+      try {
+        result = await submitOrder({ key: attemptKey(JSON.stringify(content)), ...content });
+      } catch {
+        result = { ok: false, reason: "erro" };
+      }
+      if (result.ok) {
+        done.current = true;
+        setSent(true);
+        lastOrder.set({ id: result.id, lines: saved });
+        zoneChoice.set(String(content.zoneId));
+        cart.set([]);
+        clearAttempt();
+        router.replace(`/pedido/${result.token}?novo=1`);
+        return;
+      }
+      switch (result.reason) {
+        case "dia": {
+          const reason = result.days.find((d) => d.date === chosen)?.reason;
+          setFresh({ over: props.days, data: { ...(fresh?.over === props.days && fresh.data), days: result.days } });
+          setDate(null);
+          setDayGone(reason === "cheio" ? "Esse dia acabou de ficar cheio. Escolhe outro." : "Esse dia já não está disponível. Escolhe outro.");
+          focusField("date");
+          break;
+        }
+        case "catalogo": {
+          const { shop, zones } = result;
+          setFresh({ over: props.days, data: { ...(fresh?.over === props.days && fresh.data), shop, zones } });
+          setRefusal({ title: "A encomenda mudou entretanto", oldTotalCents: totalCents });
+          break;
+        }
+        case "limite":
+          setRefusal({ title: "Demasiados pedidos seguidos", description: "Espera um pouco e tenta de novo, ou fala connosco pelo WhatsApp." });
+          break;
+        case "invalido":
+          setRefusal({ title: "Há dados que não conseguimos ler", description: "Confirma os campos e tenta de novo." });
+          break;
+        case "erro":
+          setRefusal({ title: "Não conseguimos confirmar o registo.", description: "Tenta de novo, não vai duplicar." });
+      }
+    });
+  };
+
+  return (
+    <form ref={form} className={styles.columns} onSubmit={submit} noValidate>
+      <div className={styles.form}>
+        <section className={styles.box}>
+          <fieldset className={styles.day} data-field="date" aria-describedby={dayText}>
+            <legend>Dia de entrega</legend>
+            <Calendar locale="pt-PT" weekStartsOn={1} min={toLocal(available[0].date)} max={toLocal(days[days.length - 1].date)} value={chosen ? toLocal(chosen) : null}
+              isDateDisabled={(d) => !available.some((day) => day.date === toText(d))} onChange={(d) => { setDate(toText(d)); setDayGone(null); }} />
+            <div id={dayText} aria-live="polite">
+              {chosen ? <p><b>Entrega {formatDate(chosen)}</b></p> : errors.date ? <p className={styles.error}>{errors.date}</p> : <Text size="sm" tone="muted">Os dias apagados estão cheios, fechados ou já não dão tempo.</Text>}
+            </div>
+          </fieldset>
+        </section>
+
+        <section className={styles.box}>
+          <h2>Os teus dados</h2>
+          <div data-field="name"><Field label="Nome" error={!!errors.name} hint={errors.name}>
+            <Input autoComplete="name" required maxLength={80} value={contact.name} onChange={(e) => customer.set({ ...contact, name: e.target.value })} />
+          </Field></div>
+          <div data-field="phone"><Field label="Telemóvel" error={!!errors.phone} hint={errors.phone}>
+            <PhoneInput defaultCountry="PT" required value={contact.phone} onChange={(value) => customer.set({ ...contact, phone: value })} />
+          </Field></div>
+          <div data-field="address"><Field label="Morada" error={!!errors.address} hint={errors.address}>
+            <Input autoComplete="street-address" required maxLength={200} value={contact.address} onChange={(e) => customer.set({ ...contact, address: e.target.value })} />
+          </Field></div>
+          <div data-field="zone"><ZoneSelect zones={zones} current={current} error={errors.zone} /></div>
+          <Field label="Notas (opcional)" hint="Diz-nos aqui se tens alergias ou restrições alimentares.">
+            <Textarea maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </Field>
+        </section>
+      </div>
+
+      <div className={styles.form}>
+        <section className={styles.box}>
+          <h2>Resumo</h2>
+          <CartNotices current={current} />
+          <ul className={styles.lines}>
+            {current.saved.map((line) => {
+              const now = current.lines.find((l) => l.key === lineKey(line.ref));
+              return now ? (
+                <li key={now.key}>
+                  <div className={styles.lineTop}><p>{now.quantity} × <b>{now.name}</b>{now.sizeName && ` (${now.sizeName})`}</p><LinePrice line={now} /></div>
+                  {now.description && <p className={styles.lineText}>{now.description}</p>}
+                </li>
+              ) : (
+                <li key={lineKey(line.ref)} className={styles.gone}>
+                  <div className={styles.lineTop}><b>{line.seen.name}</b>
+                    <Button size="sm" variant="ghost" aria-label={`Remover ${line.seen.name}`} onClick={() => cart.set(cart.get().filter((l) => lineKey(l.ref) !== lineKey(line.ref)))}>Remover</Button>
+                  </div>
+                  <p className={styles.goneText}>Já não está disponível</p>
+                </li>
+              );
+            })}
+          </ul>
+          <Button href="/encomendar" variant="ghost" icon="arrowLeft">Alterar a encomenda</Button>
+        </section>
+        <div className={styles.submit}>
+          {refusal && <Banner color="danger" title={refusal.title} description={refusal.oldTotalCents === undefined ? refusal.description
+            : <>{refusal.oldTotalCents !== totalCents && <>O total passou de {formatEuro(refusal.oldTotalCents)} para <b>{formatEuro(totalCents)}</b>. </>}Revê o resumo e confirma outra vez.</>} />}
+          <Totals {...current.totals} feeCents={current.zone?.feeCents ?? null} />
+          <Button type="submit" variant="fill" color="primary" size="lg" block disabled={pending}>{pending ? "A registar…" : "Confirmar pedido"}</Button>
+          <Text size="sm" tone="muted">{note}</Text>
+        </div>
+      </div>
+    </form>
+  );
+}

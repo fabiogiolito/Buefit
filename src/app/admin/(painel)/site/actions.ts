@@ -9,14 +9,14 @@ import { flattenTexts, replaceTexts, type Json } from "@/lib/texts";
 import { ActionError, attempt, conflict, readId, readText, type Result } from "@/server/admin";
 import { requireUser } from "@/server/auth";
 import { publish } from "@/server/cache";
-import { readSettings, saveSettingsIfUnchanged } from "@/server/settings";
+import { readSettingsForEdit, saveSettingsIfUnchanged } from "@/server/settings";
 import { isMediaPath, isOptional, notHere } from "./fields";
 
 /* `texts` por caminho completo ('homepage.heroTitle'). Só muda textos que já existem. */
 export async function saveTexts(texts: Record<string, string>, versions: Record<string, string>): Promise<Result> {
   await requireUser();
   return attempt(async () => {
-    const { saved } = await readSettings();
+    const { saved } = await readSettingsForEdit();
     const fields: Record<string, string> = {};
     const byKey: Record<string, Record<string, string>> = {};
     for (const [path, value] of Object.entries(texts ?? {})) {

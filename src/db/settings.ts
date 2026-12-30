@@ -9,7 +9,9 @@ export const defaultSettings = {
     instagramHandle: "@buefit_",
     instagramUrl: "https://www.instagram.com/buefit_/",
   },
-  /* Marcadores disponíveis: {numero} {nome} {link} {data} {total} — ver fillTemplate() */
+  /* Marcadores disponíveis: {numero} {nome} {link} {data} {total} — ver fillTemplate().
+     A mensagem do pedido (order) aceita também {itens} {dia} {zona}; {dia} e {data} são o mesmo.
+     É mostrada na página pública do pedido, por isso não tem morada nem telemóvel. */
   messages: {
     order: "*Encomenda Bué FIT! {numero}*\n{link}",
     reminder: "Olá {nome}! A tua encomenda Bué FIT! {numero} chega {data}.",
