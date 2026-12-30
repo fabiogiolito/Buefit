@@ -1,0 +1,205 @@
+/* Precisa de uma base de dados local com `npm run db:setup`. Não deixa nada gravado: cada teste corre numa
+   transação que se desfaz, ou num esquema à parte que se apaga. */
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import test, { after } from "node:test";
+import { eq, inArray } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
+import { addDays, lisbonNow } from "../lib/dates.ts";
+import type { CartRef } from "../lib/cart.ts";
+import type { Tx } from "./index.ts";
+import { isLocalDatabase } from "./local.ts";
+import * as t from "./schema.ts";
+
+const url = process.env.DATABASE_URL;
+const options = { skip: !isLocalDatabase(url) && "sem base de dados local" };
+const { db } = options.skip ? { db: null! } : await import("./index.ts");
+const { changeStatus, createOrder, getOrder, listOrders, parseDraft, parseFilters, restoreOrder, savePayment, updateOrder } = await import("./orders.ts");
+const { codeFrom, importLegacy } = await import("./legacy-import.ts");
+const { setUserActive } = await import("./team.ts");
+after(() => db?.$client.end());
+
+class Rollback extends Error {}
+const inTransaction = (run: (tx: Tx) => Promise<void>) => async () => {
+  await db.transaction(async (tx) => {
+    await run(tx);
+    throw new Rollback();
+  }).catch((error) => {
+    if (!(error instanceof Rollback)) throw error;
+  });
+};
+
+const phone = "+351900000999";
+async function fixture(tx: Tx) {
+  const [user] = await tx.insert(t.users).values({ email: `${randomBytes(6).toString("hex")}@exemplo.pt`, name: "Teste", passwordHash: "x" }).returning();
+  const [category] = await tx.select().from(t.categories).where(eq(t.categories.kind, "semanal"));
+  const [size] = await tx.select().from(t.mealSizes).where(eq(t.mealSizes.code, "M"));
+  const [dish] = await tx.select().from(t.weeklyMenuItems).where(eq(t.weeklyMenuItems.categoryId, category.id)).limit(1);
+  const [zone, otherZone] = await tx.select().from(t.zones).orderBy(t.zones.id);
+  await tx.update(t.priceTiers).set({ active: false }).where(eq(t.priceTiers.categoryId, category.id));
+  await tx.update(t.priceTiers).set({ active: true, priceCents: 760 }).where(eq(t.priceTiers.quantity, 1));
+  await tx.update(t.priceTiers).set({ active: true, priceCents: 7400 }).where(eq(t.priceTiers.quantity, 10));
+  const ref: CartRef = { kind: "semanal", itemId: dish.id, sizeId: size.id };
+  const draft = {
+    items: [{ id: null as number | null, ref: ref as CartRef | undefined, quantity: 10 }], deliveryDate: addDays(lisbonNow().date, 3), name: "Conceição Ávila", phone, zoneId: zone.id,
+    address: "", notes: "", internalNotes: "", fee: "4,00", discount: "1,00",
+  };
+  const token = randomBytes(16).toString("base64url");
+  const created = await createOrder(tx, parseDraft(draft), token, user.id);
+  assert.ok("id" in created);
+  const read = async () => (await getOrder(tx, created.id))!;
+  const edit = { ...draft, items: [{ id: (await read()).lines[0].id, ref: undefined as CartRef | undefined, quantity: 10 }] };
+  return { user, category, dish, otherZone, ref, draft, edit, token, id: created.id, read };
+}
+
+test("criar: totais do servidor, nasce recebido e um toque duplo não cria dois", options, inTransaction(async (tx) => {
+  const { user, draft, token, id, read } = await fixture(tx);
+  const order = await read();
+  assert.equal(order.status, "recebido");
+  assert.deepEqual(order.history.map((h) => [h.from, h.to, h.by]), [[null, "recebido", "Teste"]]);
+  assert.deepEqual([order.amounts.subtotalCents, order.amounts.packDiscountCents, order.amounts.manualDiscountCents, order.amounts.totalCents], [7600, 200, 100, 7700]);
+  assert.deepEqual(await createOrder(tx, parseDraft(draft), token, user.id), { id });
+
+  const invalid = await createOrder(tx, parseDraft({ ...draft, items: [], name: " ", phone: "12", discount: "-1", zoneId: "1" }), "outro", user.id);
+  assert.ok("errors" in invalid);
+  assert.deepEqual(Object.keys(invalid.errors).sort(), ["discount", "items", "name", "phone", "zoneId"]);
+}));
+
+test("editar: a morada não muda valores e um item antigo mantém o preço", options, inTransaction(async (tx) => {
+  const { category, ref, edit, otherZone, id, read } = await fixture(tx);
+  await tx.update(t.priceTiers).set({ priceCents: 900 }).where(eq(t.priceTiers.quantity, 1));
+  await tx.update(t.priceTiers).set({ active: false }).where(eq(t.priceTiers.quantity, 10));
+
+  const before = await read();
+  assert.deepEqual(await updateOrder(tx, id, before.version, parseDraft({ ...edit, address: "Rua Nova 1" })), { ok: true });
+  const moved = await read();
+  assert.equal(moved.address, "Rua Nova 1");
+  assert.deepEqual(moved.amounts, before.amounts);
+
+  // Quem ainda tem a versão antiga não grava por cima.
+  assert.deepEqual(await updateOrder(tx, id, before.version, parseDraft(edit)), { ok: false, reason: "conflict" });
+
+  // Mais um igual entra ao preço novo, numa linha à parte; o antigo fica como estava e o pacote recalcula-se.
+  await updateOrder(tx, id, moved.version, parseDraft({ ...edit, items: [...edit.items, { id: null, ref, quantity: 1 }, { id: null, ref, quantity: 1 }], zoneId: otherZone.id }));
+  const more = await read();
+  assert.deepEqual(more.lines.map((l) => [l.unitPriceCents, l.quantity]), [[760, 10], [900, 2]]);
+  assert.equal(more.amounts.packDiscountCents, 0);
+  assert.equal(more.zoneName, otherZone.name);
+
+  // Itens de outro pedido, fora do catálogo ou desconto acima do valor são recusados.
+  const refused = async (patch: object) => {
+    const r = await updateOrder(tx, id, more.version, parseDraft({ ...edit, ...patch }));
+    return !r.ok && r.reason === "invalid" ? Object.keys(r.errors) : r;
+  };
+  assert.deepEqual(await refused({ items: [{ id: 2 ** 30, quantity: 1 }] }), ["items"]);
+  assert.deepEqual(await refused({ items: [{ id: null, ref: { ...ref, itemId: 2 ** 30 }, quantity: 1 }] }), ["items"]);
+  assert.deepEqual(await refused({ discount: "76,01" }), ["discount"]);
+  await tx.update(t.categories).set({ active: false }).where(eq(t.categories.id, category.id));
+  assert.deepEqual(await refused({ items: [{ id: null, ref, quantity: 1 }] }), ["items"]);
+}));
+
+test("mudar o telemóvel liga a outro cliente sem lhe mudar o nome", options, inTransaction(async (tx) => {
+  const { edit, id, read } = await fixture(tx);
+  const [other] = await tx.insert(t.customers).values({ phone: "+351900000998", name: "Nome guardado" }).returning();
+  assert.deepEqual(await updateOrder(tx, id, (await read()).version, parseDraft({ ...edit, name: "Outro nome", phone: "900 000 998" })), { ok: true });
+  const [row] = await tx.select().from(t.orders).where(eq(t.orders.id, id));
+  assert.equal(row.customerId, other.id);
+  assert.equal((await tx.select().from(t.customers).where(eq(t.customers.id, other.id)))[0].name, "Nome guardado");
+}));
+
+test("estados: conflito, anular, arquivar e repor", options, inTransaction(async (tx) => {
+  const { user, id, read } = await fixture(tx);
+  assert.equal((await changeStatus(tx, id, "recebido", "aprovado", user.id)).ok, true);
+  assert.deepEqual(await changeStatus(tx, id, "recebido", "em_preparacao", user.id), { ok: false, current: "aprovado" });
+  assert.equal((await changeStatus(tx, id, "aprovado", "arquivado", user.id)).ok, true);
+  const restored = await restoreOrder(tx, id, user.id);
+  assert.ok(restored.ok);
+  assert.equal(restored.to, "aprovado");
+  assert.deepEqual(await restoreOrder(tx, id, user.id), { ok: false, current: "aprovado" });
+  assert.deepEqual((await read()).history.map((h) => h.to), ["aprovado", "arquivado", "aprovado", "recebido"]);
+}));
+
+test("pagamento: pago regista a data, sair de pago limpa-a", options, inTransaction(async (tx) => {
+  const { id, read } = await fixture(tx);
+  await savePayment(tx, id, { status: "pago" });
+  assert.equal((await read()).paidOn, lisbonNow().date);
+  await savePayment(tx, id, { paidOn: "2026-07-01" });
+  assert.deepEqual([(await read()).paymentStatus, (await read()).paidOn], ["pago", "2026-07-01"]);
+  await savePayment(tx, id, { status: "a_cobrar" });
+  assert.equal((await read()).paidOn, null);
+}));
+
+test("pesquisa por número, nome sem acentos e telemóvel parcial", options, inTransaction(async (tx) => {
+  const { user, id } = await fixture(tx);
+  await changeStatus(tx, id, "recebido", "arquivado", user.id);
+  const found = async (q: string) => (await listOrders(tx, parseFilters({ q }), lisbonNow().date)).orders.some((o) => o.id === id);
+  for (const q of [String(id), `#${String(id).padStart(4, "0")}`, "conceicao", "AVILA conc", "900 000 999", "+351 900000999", "00351900000999", "0000999"]) assert.equal(await found(q), true, q);
+  for (const q of [`#${id + 1}`, "%", "conceicao silva", "900000997"]) assert.equal(await found(q), false, q);
+}));
+
+/* Verificação do formato antigo: ver codeChecksum em src/lib/legacy-orders.ts. */
+const seal = (body: string) => `BF-${body}-${"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[[...body].reduce((s, c) => (s * 7 + c.charCodeAt(0)) % 36, 0)]}`;
+
+test("importar um pedido antigo: preços antigos, ingredientes ligados e o que não se percebe", options, inTransaction(async (tx) => {
+  const { user, draft } = await fixture(tx);
+  const code = seal("W2641-2S1M-B1A2P3L-K1B2I1.3-D1-E2");
+  assert.equal(codeFrom(`Olá! https://buefit.com/pedido.html?c=${code}&x=1 obrigado`), code);
+  assert.equal(codeFrom(` ${code.toLowerCase()} `), code.toLowerCase());
+
+  const read = await importLegacy(tx, `https://buefit.com/pedido.html?c=${code}`);
+  assert.deepEqual(read.problems, []);
+  assert.equal(read.repeatedWeek, null);
+  assert.deepEqual(read.lines.map((l) => [l.item.kind, l.quantity, l.item.sizeName]), [["semanal", 2, "M"], ["propria", 1, "L"], ["poke", 1, null], ["simples", 1, null]]);
+  const [dish, own, poke, dessert] = read.lines.map((l) => l.item);
+  assert.ok(dish.menuItemId && dessert.productId);
+  const linked = await tx.select().from(t.ingredients).where(inArray(t.ingredients.id, own.components.map((c) => c.ingredientId!)));
+  assert.deepEqual(linked.map((i) => i.legacyCode).sort(), ["A2", "B1", "P3"]);
+  const options = await tx.select().from(t.pokeOptions).where(inArray(t.pokeOptions.id, poke.components.map((c) => c.pokeOptionId!)));
+  assert.deepEqual(options.map((o) => `${o.kind}:${o.legacyCode}`).sort(), ["base:B2", "ingrediente:I1", "ingrediente:I3", "tipo:K1"]);
+
+  // Os preços de hoje mudam; o servidor volta a ler o código e mantém os antigos.
+  await tx.update(t.priceTiers).set({ priceCents: 5000 }).where(eq(t.priceTiers.quantity, 1));
+  const created = await createOrder(tx, parseDraft({ ...draft, discount: "", legacyCode: code, items: read.lines.map((l) => ({ id: null, legacy: l.index, quantity: l.quantity })) }), "importado", user.id);
+  assert.ok("id" in created);
+  assert.deepEqual((await getOrder(tx, created.id))!.lines.map((l) => l.unitPriceCents), read.lines.map((l) => l.item.unitPriceCents));
+
+  const wrong = await importLegacy(tx, code.slice(0, -1) + (code.endsWith("0") ? "1" : "0"));
+  assert.equal(wrong.lines.length, 4);
+  assert.match(wrong.problems.join(), /verificação/);
+  const unknown = await importLegacy(tx, seal("2S1M-X9"));
+  assert.equal(unknown.lines.length, 1);
+  assert.match(unknown.problems.join(), /X9/);
+
+  // Chave repetida: avisa, e o prato fica só com o texto.
+  const repeated = await importLegacy(tx, seal("W2648-S1M"));
+  assert.equal(repeated.repeatedWeek, "2026-48");
+  assert.equal(repeated.lines[0].item.menuItemId, null);
+  assert.equal((await importLegacy(tx, seal("W2648-B1A2P3M"))).repeatedWeek, null);
+  assert.deepEqual((await importLegacy(tx, "nada disto")).lines, []);
+}));
+
+test("o último utilizador ativo não se desativa, nem com dois pedidos ao mesmo tempo", options, async () => {
+  /* Ligações que só veem cópias vazias destas duas tabelas, para não mexer nos utilizadores verdadeiros. */
+  const schema = `teste_${randomBytes(6).toString("hex")}`;
+  const pool = new pg.Pool({ connectionString: url, max: 4, options: `-c search_path=${schema}` });
+  try {
+    await pool.query(`create schema ${schema}; create table users (like public.users including all); create table sessions (like public.sessions including all)`);
+    const own = drizzle(pool, { schema: t, casing: "snake_case" });
+    const [a, b] = await own.insert(t.users).values([1, 2].map((n) => ({ email: `${n}@exemplo.pt`, name: String(n), passwordHash: "x" }))).returning();
+    for (let round = 0; round < 10; round++) {
+      await own.update(t.users).set({ active: true });
+      const results = await Promise.all([setUserActive(own, a.id, false), setUserActive(own, b.id, false)]);
+      assert.deepEqual(results.sort(), ["ok", "ultimo"]);
+      assert.equal(await own.$count(t.users, eq(t.users.active, true)), 1);
+    }
+    await own.insert(t.sessions).values({ tokenHash: "x", userId: a.id, expiresAt: new Date(Date.now() + 1e6) });
+    await setUserActive(own, a.id, true);
+    await setUserActive(own, b.id, true);
+    await setUserActive(own, a.id, false);
+    assert.equal(await own.$count(t.sessions), 0);
+  } finally {
+    await pool.query(`drop schema if exists ${schema} cascade`);
+    await pool.end();
+  }
+});

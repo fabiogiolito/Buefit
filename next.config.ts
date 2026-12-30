@@ -5,8 +5,8 @@ const config: NextConfig = {
   partialPrefetching: true,
   transpilePackages: ["uizg"],
   images: { remotePatterns: [{ protocol: "https", hostname: "*.public.blob.vercel-storage.com" }] }, // fotos enviadas no admin
-  // Lidos do disco por src/lib/legacy-orders.ts: sem isto podiam faltar na Vercel.
-  outputFileTracingIncludes: { "/pedido.html": ["./data/*.js"] },
+  // Lidos do disco por src/lib/legacy-orders.ts, na página dos links antigos e ao importar no admin: sem isto podiam faltar na Vercel.
+  outputFileTracingIncludes: { "/pedido.html": ["./data/*.js"], "/admin/pedidos/**": ["./data/*.js"] },
   // O #separador fica no browser, que o volta a aplicar ao destino.
   redirects: async () => [
     { source: "/index.html", destination: "/", permanent: true },

@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import test, { after, before, describe } from "node:test";
 import { eq, sql } from "drizzle-orm";
+import { euroInput } from "@/lib/format";
 import { resolveCart, shopData, type CartEntry } from "@/lib/cart";
 import type { OrderInput, OrderResult } from "./orders";
 
@@ -17,6 +18,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
 
   const { db } = await import("@/db");
   const t = await import("@/db/schema");
+  const { getOrder, parseDraft, updateOrder } = await import("@/db/orders");
   const { createOrder, getPublicOrder } = await import("./orders");
   const { readActiveMenu, readCatalog } = await import("./catalog");
   const { getDeliveryDays } = await import("./delivery");
@@ -63,10 +65,48 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     assert.equal(shown.totalCents, order.seenTotalCents);
     assert.deepEqual(shown.items.map((i) => i.components.length), [0, 3, 8, 0]);
     assert.ok(shown.discountCents > 0 && shown.packs.length === 1);
+    assert.equal(shown.manualDiscountCents, 0);
     assert.doesNotMatch(JSON.stringify(shown), /911|Secreta|Campainha|Apelido/);
     const history = await db.select().from(t.orderStatusHistory).where(eq(t.orderStatusHistory.orderId, result.id));
     assert.deepEqual(history.map((h) => [h.fromStatus, h.toStatus]), [[null, "criado"]]);
     assert.equal(await getPublicOrder("x"), null);
+  });
+
+  test("o admin lê e edita um pedido da loja, e a página pública separa o desconto manual do de pacotes", async () => {
+    const result = await send({ date: days[9], phone: "912000001" });
+    assert.ok(result.ok);
+    const read = async () => (await getOrder(db, result.id))!;
+    const view = await read();
+    const before = (await getPublicOrder(result.token))!;
+    assert.deepEqual([view.status, view.name, view.phone, view.address, view.notes, view.deliveryDate], ["criado", order.name, "+351912000001", order.address, order.notes, days[9]]);
+    assert.equal(view.amounts.totalCents, order.seenTotalCents);
+    assert.deepEqual(view.lines.map((l) => [l.name, l.quantity, l.unitPriceCents]), before.items.map((i) => [i.name, i.quantity, i.unitPriceCents]));
+
+    const draft = parseDraft({ ...view, items: view.lines.map(({ id, quantity }) => ({ id, quantity })), fee: euroInput(view.amounts.feeCents), discount: "5,00" });
+    assert.deepEqual(await db.transaction((tx) => updateOrder(tx, view.id, view.version, draft)), { ok: true });
+    const after = (await getPublicOrder(result.token))!;
+    assert.deepEqual([after.manualDiscountCents, after.discountCents, after.totalCents], [500, before.discountCents + 500, before.totalCents - 500]);
+    assert.deepEqual(after.packs, before.packs);
+  });
+
+  test("mudar preços, nomes e arquivar no admin não muda um pedido já feito", async () => {
+    const result = await send({ date: days[10], phone: "912000002" });
+    assert.ok(result.ok);
+    const before = await getOrder(db, result.id);
+    const undo = new Error("desfazer");
+    await assert.rejects(db.transaction(async (tx) => {
+      await tx.update(t.priceTiers).set({ priceCents: 1 });
+      const archive = { name: "Outro nome", extraCents: 999, active: false };
+      for (const table of [t.ingredients, t.pokeOptions, t.products]) await tx.update(table).set({ ...archive, archivedAt: new Date() });
+      await tx.update(t.weeklyMenuItems).set(archive);
+      await tx.update(t.mealSizes).set({ active: false, archivedAt: new Date() });
+      await tx.update(t.zones).set({ feeCents: 1, active: false, archivedAt: new Date() });
+      assert.equal((await readCatalog(tx)).sizes.length, 0);
+      const orders = await tx.select().from(t.orders).where(eq(t.orders.id, result.id));
+      assert.equal(orders[0].totalCents, order.seenTotalCents);
+      assert.deepEqual(await getOrder(tx, result.id), before);
+      throw undo;
+    }), undo);
   });
 
   test("recusa totais falsos, itens desaparecidos e dados inválidos sem gravar nada", async () => {

@@ -14,7 +14,7 @@
   position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
   padding: var(--space-3) var(--space-4); background: var(--color-raised); border-radius: var(--radius); box-shadow: var(--shadow-lg);
 }
-.saveBar > :first-child { flex: 1 1 auto; }
+.saveBar > :first-child { flex: 1 1 7em; }
 
 /* Linha de uma lista */
 .item {

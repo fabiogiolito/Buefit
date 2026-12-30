@@ -79,7 +79,7 @@ export function shopData(
 const isId = (value: unknown): value is number => Number.isInteger(value) && (value as number) > 0 && (value as number) <= 2147483647;
 const isIds = (value: unknown, max: number): value is number[] => Array.isArray(value) && value.length > 0 && value.length <= max && value.every(isId);
 
-function parseRef(value: unknown): CartRef | null {
+export function parseRef(value: unknown): CartRef | null {
   if (typeof value !== "object" || value === null) return null;
   const { kind, itemId, sizeId, ingredientIds, typeId, baseId, productId } = value as Record<string, unknown>;
   if (kind === "semanal" && isId(itemId) && isId(sizeId)) return { kind, itemId, sizeId };

@@ -2,8 +2,9 @@ import "server-only";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
 import { db, type Db, type Tx } from "@/db";
+import { readSettings } from "@/db/catalog";
 import * as t from "@/db/schema";
-import { defaultSettings, type Settings, type SettingsKey } from "@/db/settings";
+import type { Settings, SettingsKey } from "@/db/settings";
 import { requireUser } from "./auth";
 import { publish, tags } from "./cache";
 
@@ -14,11 +15,7 @@ export async function getSettings(): Promise<Settings> {
   return readSettings(db);
 }
 
-/* Sem cache, para gravar um pedido. */
-export async function readSettings(source: Db | Tx): Promise<Settings> {
-  const saved = Object.fromEntries((await source.select().from(t.settings)).map((row) => [row.key, row.value]));
-  return Object.fromEntries(Object.entries(defaultSettings).map(([key, initial]) => [key, { ...initial, ...saved[key] }])) as Settings;
-}
+export { readSettings };
 
 /* Grava uma chave inteira e publica. Só em server actions; valida os campos antes de chamar. */
 export async function saveSettings<K extends SettingsKey>(key: K, value: Settings[K]) {

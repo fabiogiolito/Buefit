@@ -15,6 +15,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.ts",
     "db:seed": "node --env-file-if-exists=.env.local scripts/seed.ts",
+    "db:exemplo": "node --env-file-if-exists=.env.local scripts/example-data.ts",
     "db:setup": "npm run db:migrate && npm run db:seed",
     "user:create": "node --env-file-if-exists=.env.local scripts/create-user.ts"
   },

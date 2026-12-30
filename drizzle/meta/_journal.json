@@ -15,6 +15,20 @@
       "when": 1798588849428,
       "tag": "0001_encomendas_loja",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798589886940,
+      "tag": "0002_desconto_manual",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798590345857,
+      "tag": "0003_arquivo_e_dietas_por_rever",
+      "breakpoints": true
     }
   ]
 }

@@ -3,23 +3,26 @@ import { formatEuro } from "@/lib/format";
 import styles from "./encomendar.module.css";
 
 /* Usado no carrinho, ao finalizar e na página do pedido. */
-export function Totals({ subtotalCents, discountCents, packs, feeCents, zoneName }: {
+export function Totals({ subtotalCents, discountCents, manualDiscountCents = 0, packs, feeCents, zoneName }: {
   subtotalCents: number;
-  discountCents: number;
+  discountCents: number; // o desconto todo
+  manualDiscountCents?: number; // a parte dada pela equipa, já incluída em discountCents
   packs: AppliedPack[];
   feeCents: number | null; // null = zona por escolher
   zoneName?: string;
 }) {
   const [pack] = packs;
+  const packDiscountCents = discountCents - manualDiscountCents;
   return (
     <dl className={styles.totals} data-cart-totals>
       <div><dt>Subtotal</dt><dd>{formatEuro(subtotalCents)}</dd></div>
-      {discountCents > 0 && (
+      {packDiscountCents > 0 && (
         <div className={styles.discount}>
           <dt>{packs.length === 1 ? `Pacote ${pack.label} (${pack.packs.join("+")})` : "Desconto de pacotes"}</dt>
-          <dd>−{formatEuro(discountCents)}</dd>
+          <dd>−{formatEuro(packDiscountCents)}</dd>
         </div>
       )}
+      {manualDiscountCents > 0 && <div className={styles.discount}><dt>Desconto</dt><dd>−{formatEuro(manualDiscountCents)}</dd></div>}
       <div><dt>Entrega{zoneName && ` (${zoneName})`}</dt><dd>{feeCents === null ? "—" : formatEuro(feeCents)}</dd></div>
       <div className={styles.grand}>
         <dt>{feeCents === null ? "Total sem entrega" : "Total"}</dt>

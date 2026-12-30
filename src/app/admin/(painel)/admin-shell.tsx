@@ -56,8 +56,8 @@ export function AdminShell({ user, children }: { user: { name: string; email: st
       >
         {children}
       </AppShell>
-      {/* Em cima, para não tapar a barra de alterações por gravar. */}
-      <Toaster position="top-right" />
+      {/* Em cima, para não tapar os botões de estado, que no telemóvel ficam em baixo */}
+      <Toaster position="top-center" />
       <Confirmer />
     </div>
   );
