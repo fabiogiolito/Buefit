@@ -274,6 +274,7 @@ export const orders = pgTable("orders", {
   totalCents: integer().notNull(),
   packs: jsonb().$type<AppliedPack[]>().notNull().default([]), // pacotes aplicados, para mostrar
   reminderSentAt: at(), // último lembrete aberto no WhatsApp pela equipa
+  reminderUserId: integer().references(() => users.id), // quem o abriu
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [

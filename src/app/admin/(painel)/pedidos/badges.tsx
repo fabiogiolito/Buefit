@@ -18,5 +18,5 @@ export const PaymentBadge = ({ status }: { status: PaymentStatus }) =>
   <Badge {...paymentLook[status]}>{status === "por_combinar" ? "Pagamento por combinar" : paymentLabels[status]}</Badge>;
 
 /* Só abre a conversa; não envia nada. */
-export const WhatsAppButton = ({ phone, ...rest }: { phone: string; children?: string; "aria-label"?: string }) =>
+export const WhatsAppButton = ({ phone, ...rest }: { phone: string; size?: "sm" | "md" | "lg"; children?: string; "aria-label"?: string }) =>
   <Button icon="messageCircle" href={whatsappUrl(phone)} {...{ target: "_blank", rel: "noopener noreferrer" }} {...rest} />;

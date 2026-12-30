@@ -18,6 +18,7 @@ const { db } = options.skip ? { db: null! } : await import("./index.ts");
 const { changeStatus, createOrder, getOrder, listOrders, parseDraft, parseFilters, restoreOrder, savePayment, updateOrder } = await import("./orders.ts");
 const { codeFrom, importLegacy } = await import("./legacy-import.ts");
 const { setUserActive } = await import("./team.ts");
+const { clearReminder, dayOrders, markPaid, markReminder, ordersLosingDelivery, readPlan, saveRoute, setDelivered } = await import("./agenda.ts");
 after(() => db?.$client.end());
 
 class Rollback extends Error {}
@@ -118,6 +119,65 @@ test("estados: conflito, anular, arquivar e repor", options, inTransaction(async
   assert.equal(restored.to, "aprovado");
   assert.deepEqual(await restoreOrder(tx, id, user.id), { ok: false, current: "aprovado" });
   assert.deepEqual((await read()).history.map((h) => h.to), ["aprovado", "arquivado", "aprovado", "recebido"]);
+}));
+
+test("entregar e desfazer: volta ao estado anterior e repetir não cria histórico", options, inTransaction(async (tx) => {
+  const { user, id, read } = await fixture(tx);
+  await changeStatus(tx, id, "recebido", "em_preparacao", user.id);
+  for (const delivered of [true, true, false, false]) assert.deepEqual(await setDelivered(tx, id, delivered, user.id), { ok: true });
+  assert.deepEqual((await read()).history.map((h) => h.to), ["em_preparacao", "entregue", "em_preparacao", "recebido"]);
+  await changeStatus(tx, id, "em_preparacao", "arquivado", user.id);
+  assert.deepEqual(await setDelivered(tx, id, true, user.id), { ok: false, current: "arquivado" });
+  assert.deepEqual(await markPaid(tx, id, null), { ok: false, reason: "estado" });
+}));
+
+test("cobrar: pede o método se faltar e repetir não muda nada", options, inTransaction(async (tx) => {
+  const { id, read } = await fixture(tx);
+  const [method] = await tx.select().from(t.paymentMethods).limit(1);
+  assert.deepEqual(await markPaid(tx, id, null), { ok: false, reason: "metodo" });
+  assert.deepEqual(await markPaid(tx, id, 2 ** 30), { ok: false, reason: "metodo" });
+  assert.deepEqual(await markPaid(tx, id, method.id), { ok: true, previous: { status: "por_combinar", hadMethod: false } });
+  assert.deepEqual(await markPaid(tx, id, null), { ok: true, previous: null });
+  assert.deepEqual([(await read()).paymentStatus, (await read()).paymentMethodId, (await read()).paidOn], ["pago", method.id, lisbonNow().date]);
+}));
+
+test("rota e lembrete: gravam sem mudar a versão e mudar a data limpa-os", options, inTransaction(async (tx) => {
+  const { user, id, draft, edit, read } = await fixture(tx);
+  const more: number[] = [];
+  for (const n of [1, 2]) {
+    const created = await createOrder(tx, parseDraft(draft), `rota-${n}-${randomBytes(6).toString("hex")}`, user.id);
+    assert.ok("id" in created);
+    more.push(created.id);
+  }
+  const mine = async () => (await dayOrders(tx, draft.deliveryDate)).filter((o) => [id, ...more].includes(o.id));
+  const { version } = await read();
+  // Ignora repetidos e ids de fora; o que falta na lista (id) vai para o fim.
+  await saveRoute(tx, draft.deliveryDate, [more[1], 2 ** 30, more[1], more[0]]);
+  const position = new Map((await mine()).map((o) => [o.id, o.routePosition!]));
+  assert.deepEqual([position.get(more[1]), position.get(more[0])], [1, 2]);
+  assert.ok(position.get(id)! > 2);
+
+  assert.equal(await markReminder(tx, id, user.id), true);
+  assert.equal((await mine()).find((o) => o.id === id)!.reminderBy, "Teste");
+  assert.equal((await read()).version, version);
+  await clearReminder(tx, id);
+  assert.equal((await mine()).find((o) => o.id === id)!.reminderSentAt, null);
+  await markReminder(tx, id, user.id);
+  assert.equal(await markReminder(tx, id, user.id, new Date(Date.now() + 10 * 864e5)), false); // a entrega já passou
+
+  const moved = addDays(draft.deliveryDate, 1);
+  assert.deepEqual(await updateOrder(tx, id, version, parseDraft({ ...edit, deliveryDate: moved })), { ok: true });
+  const [row] = await tx.select().from(t.orders).where(eq(t.orders.id, id));
+  assert.deepEqual([row.deliveryDate, row.routePosition, row.reminderSentAt, row.reminderUserId], [moved, null, null, null]);
+
+  // Fechar o dia encontra os pedidos; os entregues não contam.
+  const today = lisbonNow().date;
+  const plan = (await readPlan(tx, today))!;
+  const open = { ...plan, exceptions: [{ date: draft.deliveryDate, closed: false, capacity: 9 }] };
+  const lost = async () => (await ordersLosingDelivery(tx, open, { ...plan, exceptions: [{ date: draft.deliveryDate, closed: true, capacity: null }] }, today)).flatMap((d) => d.orders.map((o) => o.id)).filter((o) => [id, ...more].includes(o));
+  assert.deepEqual(await lost(), more);
+  await setDelivered(tx, more[0], true, user.id);
+  assert.deepEqual(await lost(), [more[1]]);
 }));
 
 test("pagamento: pago regista a data, sair de pago limpa-a", options, inTransaction(async (tx) => {

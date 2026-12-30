@@ -10,7 +10,8 @@ const common: Record<string, string> = {
 
 /* Exemplos de cada variável. A mensagem do pedido aceita mais (src/app/pedido/[token]/page.tsx). */
 export const messageVariables = (key: string): Record<string, string> => key === "order"
-  ? { ...common, dia: common.data, zona: "Lisboa", itens: "- 5x Frango com arroz (M)\n- 1x Sopa de legumes" } : common;
+  ? { ...common, dia: common.data, zona: "Lisboa", itens: "- 5x Frango com arroz (M)\n- 1x Sopa de legumes" }
+  : key === "reminder" ? { ...common, quando: "amanhã" } : common; // {quando}: ver whenText(), em dates.ts
 
 export const requiredVariables: Record<string, string[]> = { order: ["numero", "link"] };
 

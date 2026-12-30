@@ -9,6 +9,7 @@ import { orderNumber } from "@/lib/format";
 import { kitchenTotals, type Row } from "@/lib/kitchen";
 import { statusLabels } from "@/lib/orders";
 import { requireUser } from "@/server/auth";
+import "../print.css";
 import "./cozinha.css";
 import { KitchenNav } from "./kitchen-nav";
 import { kitchenHref, parseStatuses } from "./query";
@@ -38,7 +39,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   ] as const;
 
   return (
-    <div className="cozinha">
+    <div className="cozinha print-page">
       <Text size="title" as="h1">Cozinha</Text>
       <div className="cozinha-screen">
         <KitchenNav date={date} statuses={statuses} />

@@ -225,7 +225,7 @@ export async function updateOrder(tx: Tx, id: number, version: string, draft: Or
     zoneId: zone.id, zoneName: zone.id === row.zoneId ? row.zoneName : zone.name,
     address: draft.address, notes: draft.notes || null, internalNotes: draft.internalNotes || null,
     deliveryDate: draft.deliveryDate,
-    routePosition: draft.deliveryDate === row.deliveryDate ? row.routePosition : null, // a ordem na rota é de cada dia
+    ...(draft.deliveryDate !== row.deliveryDate && { routePosition: null, reminderSentAt: null, reminderUserId: null }), // são de cada dia
     ...amountColumns(amounts),
   }).where(eq(t.orders.id, id));
 
@@ -255,12 +255,12 @@ export async function changeStatus(db: Source, id: number, from: OrderStatus, to
   });
 }
 
-/* Devolve um pedido arquivado ao estado que tinha antes, lido do histórico. */
-export async function restoreOrder(db: Source, id: number, userId: number): Promise<StatusResult> {
+/* Devolve um pedido arquivado (ou entregue) ao estado que tinha antes, lido do histórico. */
+export async function restoreOrder(db: Source, id: number, userId: number, status: "arquivado" | "entregue" = "arquivado"): Promise<StatusResult> {
   const [last] = await db.select({ from: t.orderStatusHistory.fromStatus }).from(t.orderStatusHistory)
-    .where(and(eq(t.orderStatusHistory.orderId, id), eq(t.orderStatusHistory.toStatus, "arquivado")))
+    .where(and(eq(t.orderStatusHistory.orderId, id), eq(t.orderStatusHistory.toStatus, status)))
     .orderBy(desc(t.orderStatusHistory.id)).limit(1);
-  return changeStatus(db, id, "arquivado", last?.from ?? "recebido", userId);
+  return changeStatus(db, id, status, last?.from ?? "recebido", userId);
 }
 
 export type PaymentPatch = { methodId?: number | null; status?: PaymentStatus; paidOn?: string };

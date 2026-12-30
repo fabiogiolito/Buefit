@@ -1,4 +1,5 @@
-import { addDays, lisbonNow, weekday } from "./dates.ts";
+import { addDays, formatDate, lisbonNow, weekday } from "./dates.ts";
+import type { OrderStatus } from "./orders.ts";
 
 export type DeliveryRules = {
   weekdays: number[]; // 1 = segunda … 7 = domingo
@@ -7,7 +8,7 @@ export type DeliveryRules = {
   cutoffTime: string; // 'HH:MM'
   horizonDays: number;
 };
-export type DeliveryException = { date: string; closed: boolean; capacity: number | null };
+export type DeliveryException = { date: string; closed: boolean; capacity: number | null; note?: string | null };
 
 export type DeliveryDay = {
   date: string;
@@ -18,10 +19,23 @@ export type DeliveryDay = {
   booked: number;
 };
 
-/* Primeiro dia que ainda se pode escolher. "Até às 18h do dia anterior" = minDays 1, cutoffTime 18:00. */
+/* A hora limite de um dia de entrega, em hora de parede de Lisboa: aceita-se enquanto for antes disto. */
+export const cutoffFor = (rules: Pick<DeliveryRules, "minDays" | "cutoffTime">, date: string) => ({ date: addDays(date, -rules.minDays), time: rules.cutoffTime.slice(0, 5) });
+
+/* Primeiro dia que ainda se pode escolher. "Até às 18h do dia anterior" = minDays 1, cutoffTime 18:00.
+   Compara texto com texto, sem somar horas nem passar por UTC, por isso a mudança da hora não interfere.
+   Limitação aceite: na noite em que a hora recua, uma hora limite entre a 01:00 e as 02:00 acontece duas
+   vezes. Fecha na primeira, reabre quando o relógio recua e volta a fechar na segunda. */
 export function firstDeliveryDate(rules: DeliveryRules, now = new Date()): string {
   const { date, time } = lisbonNow(now);
   return addDays(date, rules.minDays + (time >= rules.cutoffTime.slice(0, 5) ? 1 : 0));
+}
+
+/* O único sítio que decide se um dia tem entregas, e quantas. A exceção da data ganha ao dia da semana. */
+function dayPlan(date: string, rules: DeliveryRules, exceptions: DeliveryException[]) {
+  const exception = exceptions.find((e) => e.date === date);
+  const closed = exception ? exception.closed : !rules.weekdays.includes(weekday(date));
+  return { exception, closed, capacity: closed ? 0 : (exception?.capacity ?? rules.dailyCapacity) };
 }
 
 /* Todos os dias desde hoje até ao horizonte, com o motivo quando não estão disponíveis.
@@ -38,11 +52,53 @@ export function deliveryDays(input: {
   const first = firstDeliveryDate(rules, now);
   return Array.from({ length: rules.horizonDays + 1 }, (_, i) => {
     const date = addDays(today, i);
-    const exception = exceptions.find((e) => e.date === date);
-    const closed = exception ? exception.closed : !rules.weekdays.includes(weekday(date));
-    const capacity = closed ? 0 : (exception?.capacity ?? rules.dailyCapacity);
+    const { closed, capacity } = dayPlan(date, rules, exceptions);
     const booked = input.booked[date] ?? 0;
     const reason = date < first ? "antecedencia" : closed ? "fechado" : booked >= capacity ? "cheio" : null;
     return { date, available: reason === null, reason, capacity, booked };
   });
+}
+
+/* ---------- Agenda do admin ---------- */
+
+export type DeliveryPlan = { rules: DeliveryRules; exceptions: DeliveryException[] };
+export type DayState = "aberto" | "cheio" | "fechado" | "sem-entregas" | "prazo";
+export const dayStateLabels: Record<DayState, string> = { aberto: "Aberto", cheio: "Cheio", fechado: "Fechado", "sem-entregas": "Sem entregas", prazo: "Prazo terminado" };
+
+/* Estado de um dia qualquer, passado ou para lá do horizonte da loja. */
+export function dayState(date: string, { rules, exceptions }: DeliveryPlan, booked: number, now = new Date()) {
+  const { exception, closed, capacity } = dayPlan(date, rules, exceptions);
+  const state: DayState = closed ? (exception ? "fechado" : "sem-entregas") : date < firstDeliveryDate(rules, now) ? "prazo" : booked >= capacity ? "cheio" : "aberto";
+  return { state, closed, capacity, note: exception?.note ?? null, special: !!exception, usual: rules.weekdays.includes(weekday(date)) };
+}
+
+/* Um pedido que ainda conta com a entrega: nem arquivado nem já entregue. */
+export const awaitsDelivery = (status: OrderStatus) => status !== "arquivado" && status !== "entregue";
+
+/* Dias, de hoje em diante, que tinham entregas, deixam de ter e já têm pedidos à espera. */
+export function daysLosingDelivery(before: DeliveryPlan, after: DeliveryPlan, orders: { deliveryDate: string; status: OrderStatus }[], today: string): string[] {
+  const dates = new Set(orders.filter((o) => o.deliveryDate >= today && awaitsDelivery(o.status)).map((o) => o.deliveryDate));
+  return [...dates].filter((date) => !dayPlan(date, before.rules, before.exceptions).closed && dayPlan(date, after.rules, after.exceptions).closed).sort();
+}
+
+export type ExceptionRun = { from: string; to: string; closed: boolean; capacity: number | null; note: string | null };
+
+/* Dias seguidos com a mesma regra contam como uma só linha. */
+export function exceptionRuns(exceptions: DeliveryException[]): ExceptionRun[] {
+  const runs: ExceptionRun[] = [];
+  for (const { date, closed, capacity, note = null } of [...exceptions].sort((a, b) => (a.date < b.date ? -1 : 1))) {
+    const last = runs.at(-1);
+    if (last && addDays(last.to, 1) === date && last.closed === closed && last.capacity === capacity && last.note === note) last.to = date;
+    else runs.push({ from: date, to: date, closed, capacity, note });
+  }
+  return runs;
+}
+
+/* 'Para receber na quinta, 14 de janeiro, encomenda-se até quarta, 13 de janeiro, às 18:00.' */
+export function cutoffSentence(plan: DeliveryPlan, now: Date): string {
+  const next = deliveryDays({ ...plan, booked: {}, now }).find((d) => d.available);
+  if (!next) return "Com estas regras não há nenhum dia de entrega para escolher na loja.";
+  const day = (date: string) => formatDate(date).replace("-feira", "");
+  const cutoff = cutoffFor(plan.rules, next.date);
+  return `Para receber ${weekday(next.date) > 5 ? "no" : "na"} ${day(next.date)}, encomenda-se até ${day(cutoff.date)}, às ${cutoff.time}.`;
 }
