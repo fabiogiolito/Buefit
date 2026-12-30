@@ -19,6 +19,7 @@ import { Credits } from "./credits";
 import { CustomerForm } from "./customer-form";
 import { EraseCustomer } from "./erase";
 import { loadCustomer } from "./load";
+import { ShopAccess } from "./shop-access";
 
 export const metadata: Metadata = { title: "Cliente" };
 
@@ -69,7 +70,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
               {history.map((order) => (
                 <li key={order.id} data-archived={order.status === "arquivado"}>
                   <div className={css.row}>
-                    <Link href={`/admin/pedidos/${order.id}`}>{orderNumber(order.id)}</Link>
+                    <Link href={`/admin/pedidos/${order.id}`}>{orderNumber(order.reference)}</Link>
                     <Text as="span">{formatDate(order.deliveryDate, "numeric")}</Text>
                     <Text as="span" numeric weight="medium" className={css.total}>{formatEuro(order.totalCents)}</Text>
                   </div>
@@ -83,11 +84,12 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         <div>
           <Credits id={customer.id} tradeCents={customer.tradeBalanceCents} prepaidCents={customer.balanceCents - customer.tradeBalanceCents} movements={movements}
             methods={methods.map(({ id, name }) => ({ id, name }))} today={lisbonNow().date} />
-          <CustomerForm id={customer.id} version={customer.version} zones={zoneRows} oldPhones={customer.oldPhones.map(formatPhone)}
+          <ShopAccess id={customer.id} lastLoginAt={customer.lastLoginAt} accessCodeAt={customer.accessCodeAt} sessions={customer.sessions} />
+          <CustomerForm sessions={customer.sessions} hasCode={!!customer.accessCodeAt} id={customer.id} version={customer.version} zones={zoneRows} oldPhones={customer.oldPhones.map(formatPhone)}
             saved={{ name: customer.name ?? "", phone: formatPhone(customer.phone), address: customer.address, zoneId: customer.zoneId ? String(customer.zoneId) : "", notes: customer.notes }} />
           <EraseCustomer id={customer.id} balanceCents={customer.balanceCents} name={customer.name || "este cliente"}
-            undelivered={history.filter((o) => o.status !== "arquivado" && o.status !== "entregue").map((o) => o.id)}
-            unpaid={history.filter((o) => o.status === "entregue" && o.paymentStatus !== "pago").map((o) => o.id)} />
+            undelivered={history.filter((o) => o.status !== "arquivado" && o.status !== "entregue").map(({ id, reference }) => ({ id, reference }))}
+            unpaid={history.filter((o) => o.status === "entregue" && o.paymentStatus !== "pago").map(({ id, reference }) => ({ id, reference }))} />
         </div>
       </div>
     </div>

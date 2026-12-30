@@ -13,10 +13,12 @@ export const defaultSettings = {
      {total} é o que falta cobrar ou, se não faltar nada, o total menos os créditos.
      A mensagem do pedido (order) aceita também {itens} {dia} {zona}; {dia} e {data} são o mesmo.
      A de lembrete (reminder) aceita também {quando}: "hoje", "amanhã" ou "na quinta-feira, 14 de janeiro".
-     É mostrada na página pública do pedido, por isso não tem morada nem telemóvel. */
+     É mostrada na página pública do pedido, por isso não tem morada nem telemóvel.
+     A do link de entrada (login) só aceita {nome}, {link} e {codigo}. */
   messages: {
     order: "*Encomenda Bué FIT! {numero}*\n{link}",
     reminder: "Olá {nome}! A tua encomenda Bué FIT! {numero} chega {quando}.",
+    login: "Olá {nome}! Este é o teu link para entrares na loja Bué FIT!:\n{link}\nGuarda esta mensagem: o link serve sempre que precisares. Se te pedirem o código de cliente, é {codigo}",
   },
   poke: {
     includedIngredients: 5,
@@ -25,6 +27,12 @@ export const defaultSettings = {
   /* Só para o admin: dias sem comprar a partir dos quais um cliente "deixou de comprar". */
   customers: {
     inactiveDays: 45,
+  },
+  /* Como se faz o pedido, e os códigos de entrada por WhatsApp, que têm um custo cada um. */
+  login: {
+    mode: "livre" as "livre" | "confirmar", // confirmar: pede o código antes de encomendar, se o envio estiver ligado (ver asksCode())
+    dailyCodes: 200, // máximo por 24 horas, em toda a loja
+    countries: ["351"], // indicativos para onde se envia
   },
   homepage: {
     heroTitle: "Comida a sério, pronta para a tua semana.",

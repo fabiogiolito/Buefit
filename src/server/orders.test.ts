@@ -1,12 +1,14 @@
 /* Contra uma base de dados à parte, criada se faltar: a do .env.local com o sufixo _test. Só no Postgres local. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import test, { after, before, describe } from "node:test";
 import { eq, sql } from "drizzle-orm";
 import { addDays, lisbonInstant, lisbonNow } from "@/lib/dates";
 import { euroInput } from "@/lib/format";
 import { resolveCart, shopData, type CartEntry } from "@/lib/cart";
+import type { OrderView } from "@/db/orders";
 import type { OrderInput, OrderResult } from "./orders";
 
 const source = /@?(localhost|127\.0\.0\.1)[:/]/.test(process.env.DATABASE_URL ?? "") ? process.env.DATABASE_URL : undefined;
@@ -19,8 +21,10 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
 
   const { db } = await import("@/db");
   const t = await import("@/db/schema");
+  const login = await import("@/db/customer-login");
+  const { createCustomer, eraseCustomer, getCustomer, mergeCustomers, updateCustomer } = await import("@/db/customers");
   const { addMovement, balanceOf } = await import("@/db/credits");
-  const { changeStatus, getOrder, parseDraft, updateOrder } = await import("@/db/orders");
+  const { changeStatus, freeReference, getOrder, listOrders, parseDraft, parseFilters, updateOrder } = await import("@/db/orders");
   const { createOrder, getPublicOrder } = await import("./orders");
   const { readActiveMenu, readCatalog } = await import("./catalog");
   const { getDeliveryDays } = await import("./delivery");
@@ -30,8 +34,20 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
   let days: string[];
   let phones = 910000000;
   let ips = 0;
-  const send = (changes: Partial<OrderInput> = {}, ip = `ip-${ips++}`) =>
-    createOrder({ ...order, date: days[0], key: randomUUID(), phone: String(phones++), ...changes }, ip);
+  const send = (changes: Partial<OrderInput> = {}, ip = `ip-${ips++}`, token: string | null = null) =>
+    createOrder({ ...order, date: days[0], key: randomUUID(), phone: String(phones++), ...changes }, ip, token);
+  const redeem = (challenge: string, code: string) => db.transaction((tx) => login.useCode(tx, challenge, code));
+  const reserve = async (phone: string, ip = `ip-${ips++}`) => (await login.reserveCode(db, phone, ip, 1000))!;
+  const pickIds = async (token: string) => { const { id, publicId } = (await login.customerBySession(db, token))!; return { token, id, publicId }; };
+  /* Entra como na loja e devolve a sessão e o cliente. */
+  const enter = async (phone: string) => {
+    const { challenge, code } = await reserve(phone);
+    const result = await redeem(challenge, code);
+    assert.ok(result.ok);
+    return pickIds(result.token);
+  };
+  const row = async (id: number) => (await db.select().from(t.customers).where(eq(t.customers.id, id)))[0];
+  const orderRow = async (result: OrderResult) => (await db.select().from(t.orders).where(eq(t.orders.token, result.ok ? result.token : "")))[0];
   const today = lisbonNow().date;
   let menuId: number;
   const setMenu = (startsOn: string, endsOn: string) => db.update(t.weeklyMenus).set({ startsOn, endsOn, ordersFrom: lisbonInstant(startsOn, "00:00") }).where(eq(t.weeklyMenus.id, menuId));
@@ -41,8 +57,8 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
 
   before(async () => {
     for (const script of ["migrate", "seed"]) execFileSync(process.execPath, [`scripts/${script}.ts`], { env: process.env });
-    await db.execute(sql`truncate orders, customers, order_attempts restart identity cascade`);
-    await db.update(t.deliveryRules).set({ weekdays: [1, 2, 3, 4, 5, 6, 7], dailyCapacity: 3 });
+    await db.execute(sql`truncate orders, customers, order_attempts, customer_sessions, login_codes, code_failures restart identity cascade`);
+    await db.update(t.deliveryRules).set({ weekdays: [1, 2, 3, 4, 5, 6, 7], dailyCapacity: 3, horizonDays: 45 });
     days = (await getDeliveryDays()).filter((d) => d.available).map((d) => d.date);
 
     /* Um só menu publicado, com todos os dias da loja; os testes do intervalo mudam-no e repõem-no. */
@@ -64,7 +80,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
       { ref: { kind: "simples", productId: dessert.items[0].id }, quantity: 1 },
     ];
     order = {
-      entries, name: "Maria Teste Apelido", address: "Rua Secreta 12", notes: "Campainha avariada", zoneId: zone.id, useCredits: false,
+      entries, name: "Maria Teste Apelido", address: "Rua Secreta 12", notes: "Campainha avariada", zoneId: zone.id, unconfirmed: false, useCredits: false, seenCustomerId: null,
       seenTotalCents: resolveCart(entries, shop).totals.totalCents + zone.feeCents,
     };
   });
@@ -80,7 +96,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     assert.ok(shown.discountCents > 0 && shown.packs.length === 1);
     assert.equal(shown.manualDiscountCents, 0);
     assert.doesNotMatch(JSON.stringify(shown), /911|Secreta|Campainha|Apelido/);
-    const history = await db.select().from(t.orderStatusHistory).where(eq(t.orderStatusHistory.orderId, result.id));
+    const history = await db.select().from(t.orderStatusHistory).where(eq(t.orderStatusHistory.orderId, (await orderRow(result)).id));
     assert.deepEqual(history.map((h) => [h.fromStatus, h.toStatus]), [[null, "criado"]]);
     assert.equal(await getPublicOrder("x"), null);
   });
@@ -88,7 +104,8 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
   test("o admin lê e edita um pedido da loja, e a página pública separa o desconto manual do de pacotes", async () => {
     const result = await send({ date: days[9], phone: "912000001" });
     assert.ok(result.ok);
-    const read = async () => (await getOrder(db, result.id))!;
+    const { id: orderId } = await orderRow(result);
+    const read = async () => (await getOrder(db, orderId))!;
     const view = await read();
     const before = (await getPublicOrder(result.token))!;
     assert.deepEqual([view.status, view.name, view.phone, view.address, view.notes, view.deliveryDate], ["criado", order.name, "+351912000001", order.address, order.notes, days[9]]);
@@ -109,21 +126,21 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     assert.deepEqual(await grant(rich.id, 123456), { ok: true });
     const results = [];
     for (const phone of ["915000001", "915000002"]) results.push(await send({ phone, date: days[16], useCredits: true }));
-    assert.deepEqual(results.map((r) => Object.keys(r).sort()), [["id", "ok", "token"], ["id", "ok", "token"]]);
+    assert.deepEqual(results.map((r) => Object.keys(r).sort()), [["ok", "token"], ["ok", "token"]]);
     const [first, second] = await Promise.all(results.map((r) => getPublicOrder(r.ok ? r.token : "")));
-    const same = (o: typeof first) => ({ ...o, id: 0, items: o!.items.map(({ name, quantity }) => [name, quantity]) });
+    const same = (o: typeof first) => ({ ...o, reference: "", items: o!.items.map(({ name, quantity }) => [name, quantity]) });
     assert.deepEqual(same(first), same(second));
-    assert.deepEqual([first!.useCredits, first!.creditCents], [true, 0]);
+    assert.deepEqual([first!.useCredits, first!.creditCents], [false, 0]); // sem sessão não se usam
     assert.doesNotMatch(JSON.stringify(first), /123456|Segredo|balance/i);
 
-    // Uma página aberta antes desta versão não envia o campo.
-    const old = await createOrder({ ...order, useCredits: undefined, date: days[17], key: randomUUID(), phone: "915000003" }, "ip-antigo");
+    // Uma página aberta antes desta versão não envia os campos novos.
+    const old = await createOrder({ ...order, useCredits: undefined, seenCustomerId: undefined, date: days[17], key: randomUUID(), phone: "915000003" }, "ip-antigo", null);
     assert.ok(old.ok);
     assert.equal((await getPublicOrder(old.token))!.useCredits, false);
   });
 
   test("corridas de créditos: dois pedidos aprovados, duas retiradas e a mesma chave ao mesmo tempo", async () => {
-    const [customer] = await db.insert(t.customers).values({ phone: "+351916000001" }).returning();
+    const { token, ...customer } = await enter("+351916000001");
     const move = (kind: "atribuicao" | "retirada", amountCents: number, key: string = randomUUID()) =>
       db.transaction((tx) => addMovement(tx, { customerId: customer.id, kind, source: "troca", amountCents, paid: null, note: null, key, userId: null }));
     const balance = async () => (await balanceOf(db, customer.id)).totalCents;
@@ -132,8 +149,8 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     assert.ok(granted.every((r) => r.ok));
     assert.equal(await balance(), 1000);
 
-    const placed = await Promise.all([18, 19].map((i) => send({ phone: "916000001", date: days[i], useCredits: true })));
-    const ids = placed.map((r) => (r.ok ? r.id : 0));
+    const placed = await Promise.all([18, 19].map((i) => send({ seenCustomerId: customer.publicId, date: days[i], useCredits: true }, undefined, token)));
+    const ids = (await Promise.all(placed.map(orderRow))).map((o) => o.id);
     await Promise.all(ids.map((id) => changeStatus(db, id, "criado", "aprovado", null)));
     const credits = (await Promise.all(ids.map((id) => getOrder(db, id)))).map((o) => o!.creditCents);
     assert.deepEqual(credits.sort((a, b) => a - b), [0, 1000]);
@@ -149,7 +166,8 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
   test("mudar preços, nomes e arquivar no admin não muda um pedido já feito", async () => {
     const result = await send({ date: days[10], phone: "912000002" });
     assert.ok(result.ok);
-    const before = await getOrder(db, result.id);
+    const { id: orderId } = await orderRow(result);
+    const before = await getOrder(db, orderId);
     const undo = new Error("desfazer");
     await assert.rejects(db.transaction(async (tx) => {
       await tx.update(t.priceTiers).set({ priceCents: 1 });
@@ -159,9 +177,9 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
       await tx.update(t.mealSizes).set({ active: false, archivedAt: new Date() });
       await tx.update(t.zones).set({ feeCents: 1, active: false, archivedAt: new Date() });
       assert.equal((await readCatalog(tx)).sizes.length, 0);
-      const orders = await tx.select().from(t.orders).where(eq(t.orders.id, result.id));
+      const orders = await tx.select().from(t.orders).where(eq(t.orders.id, orderId));
       assert.equal(orders[0].totalCents, order.seenTotalCents);
-      assert.deepEqual(await getOrder(tx, result.id), before);
+      assert.deepEqual(await getOrder(tx, orderId), before);
       throw undo;
     }), undo);
   });
@@ -176,7 +194,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     assert.equal(!zone.ok && zone.reason, "catalogo");
     const bad: Partial<OrderInput>[] = [{ key: "x" }, { name: " " }, { name: "a".repeat(81) }, { phone: "123" }, { address: "" }, { notes: "a".repeat(501) }, { date: "2026-02-30" }, { entries: [] }, { entries: Array(51).fill(order.entries[0]) }];
     for (const changes of bad) assert.deepEqual(await send(changes), { ok: false, reason: "invalido" });
-    assert.deepEqual(await createOrder(null, "x"), { ok: false, reason: "invalido" });
+    assert.deepEqual(await createOrder(null, "x", null), { ok: false, reason: "invalido" });
     assert.equal((await send({ date: "2020-01-01" })).ok, false);
     assert.equal(await total(), count);
   });
@@ -188,7 +206,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     assert.deepEqual(reasons(results), [...Array(7).fill("dia"), ...Array(3).fill("ok")]);
 
     const saved = results.find((r) => r.ok)!;
-    const [row] = await db.select().from(t.orders).where(eq(t.orders.id, saved.ok ? saved.id : 0));
+    const row = await orderRow(saved);
     assert.deepEqual(await send({ date, key: row.idempotencyKey! }), saved); // dia cheio, mas a chave já está gravada
     assert.equal((await send({ date })).ok, false);
     await db.update(t.orders).set({ status: "arquivado" }).where(eq(t.orders.id, row.id));
@@ -212,10 +230,325 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     }
     assert.deepEqual(reasons(results), ["limite", "ok", "ok", "ok", "ok", "ok"]);
     const customers = await db.select().from(t.customers).where(eq(t.customers.phone, "+351914000000"));
-    assert.deepEqual(customers.map((c) => [c.name, c.notes]), [["Nome 4", "interna"]]);
+    assert.deepEqual(customers.map((c) => [c.name, c.notes]), [["Nome 0", "interna"]]);
 
     await db.insert(t.orderAttempts).values(Array.from({ length: 30 }, () => ({ ip: "cheio" })));
     assert.deepEqual(reasons([await send({}, "cheio")]), ["limite"]);
+  });
+
+  test("código: certo, errado, expirado, já usado, esgotado e de outro pedido", async () => {
+    const wrong = (code: string) => String((Number(code) + 1) % 1e6).padStart(6, "0");
+    const [a, b] = [await reserve("+351917000001"), await reserve("+351917000002")];
+    assert.deepEqual(await redeem(a.challenge, wrong(a.code)), { ok: false, reason: "errado" });
+    if (a.code !== b.code) assert.deepEqual(await redeem(b.challenge, a.code), { ok: false, reason: "errado" });
+    assert.equal((await redeem(a.challenge, a.code)).ok, true);
+    assert.deepEqual(await redeem(a.challenge, a.code), { ok: false, reason: "expirado" });
+
+    // O mesmo código ao mesmo tempo em dois separadores só abre uma sessão.
+    const twice = await Promise.all([redeem(b.challenge, b.code), redeem(b.challenge, b.code)]);
+    assert.deepEqual(twice.map((r) => r.ok).sort(), [false, true]);
+
+    const tired = await reserve("+351917000003");
+    const tries = await Promise.all(Array.from({ length: 8 }, () => redeem(tired.challenge, wrong(tired.code))));
+    assert.deepEqual(tries.map((r) => !r.ok && r.reason).sort(), [...Array(5).fill("errado"), ...Array(3).fill("expirado")]);
+    assert.deepEqual(await redeem(tired.challenge, tired.code), { ok: false, reason: "expirado" });
+
+    const late = await reserve("+351917000004");
+    await db.update(t.loginCodes).set({ createdAt: new Date(Date.now() - 10 * 6e4 - 1000) }).where(eq(t.loginCodes.id, late.id));
+    assert.deepEqual(await redeem(late.challenge, late.code), { ok: false, reason: "expirado" });
+    assert.deepEqual(await redeem("inventado", "123456"), { ok: false, reason: "expirado" });
+  });
+
+  test("limites dos códigos, também em simultâneo; os recusados não gastam o teto", async () => {
+    await db.delete(t.loginCodes);
+    const race = async (ask: (i: number) => Promise<unknown>) => (await Promise.all(Array.from({ length: 10 }, (_, i) => ask(i)))).filter(Boolean).length;
+    assert.equal(await race(() => reserve("+351918000001")), 3); // por número e hora
+    await db.update(t.loginCodes).set({ createdAt: new Date(Date.now() - 2 * 36e5) });
+    assert.equal(await race(() => reserve("+351918000001")), 3);
+    await db.update(t.loginCodes).set({ createdAt: new Date(Date.now() - 2 * 36e5) });
+    assert.equal(await reserve("+351918000001"), null); // seis no dia
+
+    await db.insert(t.loginCodes).values(Array.from({ length: 15 }, (_, i) => ({ phone: `+3519181000${10 + i}`, ip: "cheio", challengeHash: `x${i}`, codeHash: "x" })));
+    assert.equal(await race((i) => reserve(`+35191820000${i}`, "cheio")), 5); // por IP e hora
+
+    const count = await db.$count(t.loginCodes);
+    assert.equal(await race((i) => login.reserveCode(db, `+35191830000${i}`, `outro-${i}`, count + 4)), 4); // em toda a loja
+    assert.equal(await db.$count(t.loginCodes), count + 4);
+
+    await db.update(t.loginCodes).set({ createdAt: new Date(Date.now() - 25 * 36e5) });
+    const kept = await reserve("+351918000001"); // ao fim de um dia apagam-se
+    assert.equal(await db.$count(t.loginCodes), 1);
+    await login.failCode(db, kept.id, "190");
+    assert.deepEqual(await login.codeSummary(db), { asked: 1, failed: 1, lastError: "190" });
+  });
+
+  test("um número novo e um de cliente respondem igual, e nada fica em claro na base de dados", async () => {
+    await db.insert(t.customers).values({ phone: "+351917000010", name: "Rica", notes: "Segredo da equipa" });
+    const secrets: string[] = [];
+    const results = [];
+    for (const phone of ["+351917000010", "+351917000011"]) {
+      const { challenge, code } = await reserve(phone);
+      const result = await redeem(challenge, code);
+      assert.ok(result.ok);
+      secrets.push(challenge, code, result.token);
+      results.push(result);
+      assert.deepEqual(Object.keys((await login.customerBySession(db, result.token))!), ["id", "publicId", "name", "phone", "address", "zoneId"]); // sem notas
+    }
+    assert.deepEqual(...results.map((r) => Object.keys(r)) as [string[], string[]]);
+    const hashes = [...await db.select({ a: t.loginCodes.challengeHash, b: t.loginCodes.codeHash }).from(t.loginCodes), ...await db.select({ a: t.customerSessions.tokenHash }).from(t.customerSessions)].flatMap((r) => Object.values(r));
+    assert.ok(hashes.includes(createHash("sha256").update(secrets[2]).digest("hex")));
+    for (const secret of secrets) assert.ok(!hashes.includes(secret));
+    assert.ok(hashes.every((h) => /^[0-9a-f]{64}$/.test(h)));
+  });
+
+  test("com sessão valem o cliente e o número dela; sem sessão a ficha não muda e o pedido fica por confirmar", async () => {
+    const { token, id, publicId } = await enter("+351917000020");
+    const mine = { seenCustomerId: publicId, useCredits: true };
+    const own = await orderRow(await send({ ...mine, date: days[20], phone: "917999999", name: "Maria Dona", address: "Rua da Dona" }, undefined, token));
+    assert.deepEqual([own.customerId, own.customerPhone, own.phoneVerified, own.useCredits], [id, "+351917000020", true, true]);
+    assert.equal((await row(id)).lastAddress, "Rua da Dona");
+
+    const results: OrderResult[] = [];
+    for (let i = 0; i < 4; i++) results.push(await send({ phone: "917000020", date: days[21 + i], name: "Estranho", address: "Outra", useCredits: true }));
+    const stranger = await orderRow(results[0]);
+    assert.deepEqual([stranger.customerId, stranger.phoneVerified, stranger.useCredits, stranger.address], [id, false, false, "Outra"]);
+    assert.deepEqual([(await row(id)).name, (await row(id)).lastAddress], ["Maria Dona", "Rua da Dona"]);
+    // O limite de quem não confirmou não bloqueia o dono do número.
+    assert.deepEqual(reasons([await send({ phone: "917000020", date: days[25] })]), ["limite"]);
+    assert.equal((await send({ ...mine, date: days[25] }, undefined, token)).ok, true);
+  });
+
+  test("se a sessão não é a que a página mostrava, recusa sem gravar; a mesma chave devolve o pedido feito", async () => {
+    const { token, id, publicId } = await enter("+351917000030");
+    const key = randomUUID();
+    const placed = await send({ seenCustomerId: publicId, date: days[26], key }, undefined, token);
+    assert.ok(placed.ok);
+    const count = await total();
+    for (const [seenCustomerId, cookie] of [[null, token], [randomUUID(), token], [String(id), token], [publicId, null], [publicId, "inventado"]] as const)
+      assert.deepEqual(await send({ seenCustomerId, date: days[26] }, undefined, cookie), { ok: false, reason: "cliente" });
+    assert.equal(await total(), count);
+    assert.deepEqual(await send({ seenCustomerId: null, date: days[26], key }), placed);
+    assert.ok(await login.renewSession(db, token));
+    await db.update(t.customerSessions).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(t.customerSessions.customerId, id));
+    assert.deepEqual([await login.customerBySession(db, token), await login.renewSession(db, token)], [null, null]);
+  });
+
+  test("sessões: terminar, mudar o número, juntar e apagar; entrar não muda a versão da ficha", async () => {
+    const session = (token: string) => login.customerBySession(db, token);
+    const a = await enter("+351917000040");
+    const before = await row(a.id);
+    const again = await enter("+351917000040");
+    const after = await row(a.id);
+    assert.deepEqual(after.updatedAt, before.updatedAt);
+    assert.ok(after.lastLoginAt! > before.lastLoginAt!);
+    const view = await getCustomer(db, a.id, today, 45);
+    assert.equal(view && "sessions" in view && view.sessions, 2);
+    await login.endSession(db, again.token);
+    assert.deepEqual([await session(again.token), (await session(a.token))?.id], [null, a.id]);
+
+    const edit = { name: "Ana", address: null, zoneId: null, notes: null };
+    const version = async () => (await row(a.id)).updatedAt.toISOString();
+    await db.transaction(async (tx) => updateCustomer(tx, a.id, await version(), { ...edit, phone: "+351917000040" }));
+    assert.ok(await session(a.token)); // só o nome mudou
+    await db.transaction(async (tx) => updateCustomer(tx, a.id, await version(), { ...edit, phone: "+351917000041" }));
+    assert.equal(await session(a.token), null);
+
+    const kept = await enter("+351917000041");
+    const gone = await enter("+351917000042");
+    const recent = (await row(gone.id)).lastLoginAt;
+    await db.transaction((tx) => mergeCustomers(tx, kept.id, gone.id));
+    assert.deepEqual([(await session(gone.token))?.id, (await session(gone.token))?.phone], [kept.id, "+351917000042"]);
+    assert.deepEqual([(await row(kept.id)).lastLoginAt, (await row(gone.id)).lastLoginAt], [recent, null]);
+    assert.equal((await enter("+351917000042")).id, kept.id); // o número antigo entra no registo que ficou
+
+    const placed = await send({ seenCustomerId: kept.publicId, date: days[27] }, undefined, gone.token);
+    const { id: placedId, customerPhone } = await orderRow(placed);
+    assert.equal(customerPhone, "+351917000042");
+    await db.update(t.orders).set({ status: "arquivado" }).where(eq(t.orders.customerId, kept.id));
+    assert.deepEqual(await db.transaction((tx) => eraseCustomer(tx, kept.id)), { ok: true });
+    assert.deepEqual([await session(kept.token), await session(gone.token)], [null, null]);
+    assert.equal(await db.$count(t.loginCodes, sql`${t.loginCodes.phone} in ('+351917000041', '+351917000042')`), 0);
+    const [erased] = await db.select().from(t.orders).where(eq(t.orders.id, placedId)); // o link público mudou
+    assert.equal(erased.phoneVerified, null);
+  });
+
+  test("mudar o telemóvel de um pedido no admin retira a confirmação; o resto não", async () => {
+    const { token, publicId } = await enter("+351917000050");
+    const placed = await send({ seenCustomerId: publicId, date: days[28] }, undefined, token);
+    assert.ok(placed.ok);
+    const { id: orderId } = await orderRow(placed);
+    for (const [phone, expected] of [["917000050", true], ["917000051", null]] as const) {
+      const view: OrderView = (await getOrder(db, orderId))!;
+      const draft = parseDraft({ ...view, phone, name: "Outro", items: view.lines.map(({ id, quantity }) => ({ id, quantity })), fee: euroInput(view.amounts.feeCents), discount: "" });
+      assert.deepEqual(await db.transaction((tx) => updateOrder(tx, view.id, view.version, draft)), { ok: true });
+      assert.equal((await getOrder(db, orderId))!.phoneVerified, expected);
+    }
+  });
+
+  /* ---------- Código de cliente ---------- */
+
+  const setCode = (id: number, had: boolean, create = true) => db.transaction((tx) => login.setCustomerCode(tx, id, had, create));
+  const enterCode = (code: string, ip = `ip-${ips++}`, now?: Date) => db.transaction((tx) => login.redeemCustomerCode(tx, code, ip, now));
+  const newCustomer = (phone: string, name: string | null = null) => db.transaction((tx) => createCustomer(tx, { phone, name, address: null, zoneId: null, notes: null }));
+  const wrongCode = "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA";
+
+  test("código de cliente: serve sempre e de várias formas, até ser trocado ou anulado, e só o hash fica gravado", async () => {
+    const { id, created } = await newCustomer("+351919000001", "Rita");
+    assert.equal(created, true);
+    assert.deepEqual(await newCustomer("+351919000001", "Outra"), { id, created: false });
+    assert.equal((await row(id)).name, "Rita");
+
+    const { code } = (await setCode(id, false))!;
+    assert.match(code, /^([A-HJKMNP-Z2-9]{4}-){5}[A-HJKMNP-Z2-9]{4}$/);
+    const plain = code.replaceAll("-", "");
+    assert.doesNotMatch(JSON.stringify(await row(id)), new RegExp(`${code}|${plain}`, "i"));
+    const tokens: string[] = [];
+    for (const typed of [code, plain, ` ${code.toLowerCase()} `, code.replaceAll("-", " "), `https://buefit.com/login#${code}`, `Olá Rita! O teu link:\nhttp://localhost:3000/login#${code}\nGuarda-o.`]) {
+      const result = await enterCode(typed);
+      assert.ok(result.ok, typed);
+      tokens.push(result.token);
+    }
+    const me = (await login.customerBySession(db, tokens[0]))!;
+    assert.deepEqual([me.id, me.phone], [id, "+351919000001"]);
+
+    // Um pedido com esta sessão é de um cliente identificado, e pode usar créditos.
+    const placed = await send({ seenCustomerId: me.publicId, date: days[29], useCredits: true }, undefined, tokens[0]);
+    const saved = await orderRow(placed);
+    assert.deepEqual([saved.customerId, saved.phoneVerified, saved.useCredits], [id, true, true]);
+
+    assert.equal(await setCode(id, false), null); // o ecrã não sabia que já havia um
+    const second = (await setCode(id, true))!;
+    assert.equal(await login.customerBySession(db, tokens[0]), null);
+    assert.deepEqual(await enterCode(code), { ok: false, reason: "errado", waitSeconds: 0 });
+    const again = await enterCode(second.code);
+    assert.ok(again.ok);
+    assert.ok(await setCode(id, true, false));
+    assert.equal(await login.customerBySession(db, again.token), null);
+    // Substituído, anulado, inventado e mal escrito respondem todos igual.
+    for (const typed of [code, second.code, wrongCode, "x"]) assert.deepEqual(await enterCode(typed), { ok: false, reason: "errado", waitSeconds: 0 });
+  });
+
+  test("bloqueio: 1, 5, 15, 30 e 60 minutos e a duplicar até 24 horas; não se prolonga e volta a zero", async () => {
+    const { id } = await newCustomer("+351919000002");
+    const { code } = (await setCode(id, false))!;
+    let now = Date.parse("2030-01-01T10:00:00Z");
+    const at = (typed: string, ip = "bloqueado") => enterCode(typed, ip, new Date(now));
+    const wrong = (waitSeconds: number) => ({ ok: false, reason: "errado", waitSeconds });
+    const blocked = (waitSeconds: number) => ({ ok: false, reason: "bloqueado", waitSeconds });
+    assert.deepEqual([await at(wrongCode), await at(wrongCode), await at(wrongCode)], [wrong(0), wrong(0), wrong(60)]);
+    for (const minutes of [5, 15, 30, 60, 120, 240, 480, 960, 1440, 1440]) {
+      const [current] = await db.select().from(t.codeFailures).where(eq(t.codeFailures.ip, "bloqueado"));
+      now = current.blockedUntil.getTime() - 10_000;
+      assert.deepEqual([await at(code), await at(wrongCode)], [blocked(10), blocked(10)]); // nem o certo, e não conta
+      now += 10_000;
+      assert.deepEqual(await at(wrongCode), wrong(minutes * 60));
+    }
+    assert.equal((await at(code, "outro-ip")).ok, true); // só bloqueia quem errou
+    now += 1440 * 6e4 + 864e5 - 1000; // um segundo antes de fazerem 24 horas sem bloqueio
+    assert.deepEqual(await at(wrongCode), wrong(1440 * 60));
+    now += 1440 * 6e4 + 864e5 + 1000;
+    assert.deepEqual([await at(wrongCode), await at(wrongCode)], [wrong(0), wrong(0)]);
+    assert.equal((await at(code)).ok, true); // um certo também volta a zero
+    assert.deepEqual([await at(wrongCode), await at(wrongCode), await at(wrongCode)], [wrong(0), wrong(0), wrong(60)]);
+
+    // Bloqueado, continua a encomendar e a entrar com o código por WhatsApp.
+    assert.equal((await send({ date: days[30] }, "bloqueado")).ok, true);
+    assert.ok(await reserve("+351919000002", "bloqueado"));
+  });
+
+  test("tentativas em simultâneo não escapam à contagem", async () => {
+    const results = await Promise.all(Array.from({ length: 12 }, () => enterCode(wrongCode, "corrida")));
+    assert.deepEqual(results.map((r) => !r.ok && r.reason).sort(), [...Array(9).fill("bloqueado"), ...Array(3).fill("errado")]);
+    const [saved] = await db.select().from(t.codeFailures).where(eq(t.codeFailures.ip, "corrida"));
+    assert.equal(saved.failures, 3);
+  });
+
+  test("juntar, mudar o número e apagar tratam do código de cliente", async () => {
+    const make = async (phone: string, withCode = true) => {
+      const { id } = await newCustomer(phone);
+      return { id, code: withCode ? (await setCode(id, false))!.code : "" };
+    };
+    const owner = async (code: string) => { const r = await enterCode(code); return r.ok ? (await pickIds(r.token)).id : null; };
+    const merge = (keep: number, remove: number) => db.transaction((tx) => mergeCustomers(tx, keep, remove));
+    const [a, b, c] = [await make("+351919000011"), await make("+351919000012"), await make("+351919000013", false)];
+    await merge(a.id, b.id); // os dois têm: fica o do registo que fica
+    assert.deepEqual([await owner(a.code), await owner(b.code)], [a.id, null]);
+    await merge(c.id, a.id); // o que fica não tem: recebe o do outro
+    assert.equal(await owner(a.code), c.id);
+    assert.equal((await row(a.id)).accessCodeHash, null);
+
+    const edit = { name: "Cê", address: null, zoneId: null, notes: null };
+    const save = async (phone: string) => db.transaction(async (tx) => updateCustomer(tx, c.id, (await row(c.id)).updatedAt.toISOString(), { ...edit, phone }));
+    await save("+351919000013");
+    assert.equal(await owner(a.code), c.id); // só o nome mudou
+    await save("+351919000014");
+    assert.equal(await owner(a.code), null);
+
+    const { code } = (await setCode(c.id, false))!;
+    assert.deepEqual(await db.transaction((tx) => eraseCustomer(tx, c.id)), { ok: true });
+    assert.equal(await owner(code), null);
+  });
+
+  test("os dois modos: livre aceita sempre; a confirmar, só com sessão ou escolhendo continuar sem confirmar", async () => {
+    const mode = async (value: "livre" | "confirmar") => {
+      const { login: saved } = await readSettings(db);
+      await db.insert(t.settings).values({ key: "login", value: { ...saved, mode: value } }).onConflictDoUpdate({ target: t.settings.key, set: { value: { ...saved, mode: value } } });
+    };
+    assert.equal((await readSettings(db)).login.mode, "livre");
+    assert.equal((await orderRow(await send({ date: days[31] }))).phoneVerified, false);
+    try {
+      await mode("confirmar"); // com a loja aberta: a página ainda mostrava o modo livre
+      const count = await total();
+      assert.deepEqual(await send({ date: days[31] }), { ok: false, reason: "confirmar" });
+      assert.equal(await total(), count);
+      assert.equal((await orderRow(await send({ date: days[31], unconfirmed: true }))).phoneVerified, false);
+      const { token, publicId } = await enter("+351919000020");
+      assert.equal((await orderRow(await send({ date: days[31], seenCustomerId: publicId }, undefined, token))).phoneVerified, true);
+    } finally {
+      await mode("livre");
+    }
+    assert.equal((await send({ date: days[32] })).ok, true);
+  });
+
+  test("referência: única, repete o sorteio se calhar igual, e a pesquisa encontra-a e ao número antigo", async () => {
+    const saved = await orderRow(await send({ date: days[33], name: "Zulmira Referência" }));
+    assert.match(saved.reference, /^[A-HJKMNP-Z2-9]{6}$/);
+    const draws = [saved.reference, saved.reference, "ZZZZZ2"];
+    assert.equal(await freeReference(db, () => draws.shift()!), "ZZZZZ2");
+    await assert.rejects(db.update(t.orders).set({ reference: saved.reference }).where(eq(t.orders.id, saved.id - 1)), (e: { cause?: { code?: string } }) => e.cause?.code === "23505");
+
+    const find = async (q: string) => (await listOrders(db, parseFilters({ q }), today)).orders.map((o) => o.id);
+    const old = String(saved.id).padStart(4, "0");
+    for (const q of [`#${saved.reference}`, saved.reference, saved.reference.toLowerCase(), `#${saved.reference.toLowerCase()}`, `#${old}`]) assert.deepEqual(await find(q), [saved.id], q);
+    for (const q of [old, "zulmira referencia"]) assert.ok((await find(q)).includes(saved.id), q);
+    assert.deepEqual(await find("#zulmira"), []);
+    await db.update(t.orders).set({ reference: "SANDRA" }).where(eq(t.orders.id, saved.id));
+    const named = await orderRow(await send({ date: days[33], name: "Sandra Nome" }));
+    assert.deepEqual((await find("sandra")).sort(), [saved.id, named.id].sort()); // tanto pode ser referência como nome
+  });
+
+  test("nada do que a loja responde traz ids do pedido, dos itens ou do cliente", async () => {
+    const result = await send({ date: days[34] });
+    assert.deepEqual(Object.keys(result).sort(), ["ok", "token"]);
+    const shown = (await getPublicOrder(result.ok ? result.token : ""))!;
+    const keys = new Set<string>();
+    JSON.stringify(shown, (key, value) => { keys.add(key); return value; });
+    assert.deepEqual([...keys].filter((k) => /id$/i.test(k)), []);
+    assert.equal(shown.reference, (await orderRow(result)).reference);
+  });
+
+  test("a migração preenche os pedidos que já existiam", async () => {
+    const undo = new Error("desfazer");
+    const file = readdirSync("drizzle").find((name) => name.startsWith("0011_"))!;
+    const steps = readFileSync(`drizzle/${file}`, "utf8").split("--> statement-breakpoint").filter((s) => /"orders"/.test(s));
+    await assert.rejects(db.transaction(async (tx) => {
+      await tx.execute(sql`alter table orders drop column reference`);
+      for (const step of steps) await tx.execute(sql.raw(step));
+      const { rows: [check] } = await tx.execute(sql`select count(*)::int as all, count(distinct reference)::int as distinct, bool_and(reference ~ '^[A-HJKMNP-Z2-9]{6}$') as valid from orders`);
+      assert.ok(Number(check.all) > 10);
+      assert.deepEqual([check.distinct, check.valid], [check.all, true]);
+      throw undo;
+    }), undo);
   });
 
   /* Só a sobremesa do pedido de exemplo, com o total certo. */

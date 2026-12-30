@@ -8,6 +8,7 @@ import { addDays, formatDate, formatTime, isDate, isoWeek, lisbonNow, whenText }
 import { awaitsDelivery, dayState } from "@/lib/delivery";
 import { fillTemplate, formatEuro, orderNumber, whatsappUrl } from "@/lib/format";
 import { weekKey } from "@/lib/menu";
+import { greeting } from "@/lib/messages";
 import { inRoute, itemsSummary, mapUrl } from "@/lib/route";
 import { siteUrl } from "@/lib/site-url";
 import { requireUser } from "@/server/auth";
@@ -31,13 +32,12 @@ export default async function Page({ params, searchParams }: Props) {
   const deliveries = orders.map((o): Delivery => {
     const name = o.name.trim();
     const day = formatDate(date);
-    // Sem nome, o cumprimento fica "Olá!" em vez de "Olá !".
-    const message = fillTemplate(name ? messages.reminder : messages.reminder.replace(/ ?\{nome\}/g, ""), {
-      numero: orderNumber(o.id), nome: name.split(/\s+/)[0], link: `${siteUrl}/pedido/${o.token}`, data: day, total: formatEuro(messageTotal(o)), quando: whenText(date, today),
+    const message = fillTemplate(greeting(messages.reminder, name), {
+      numero: orderNumber(o.reference), nome: name.split(/\s+/)[0], link: `${siteUrl}/pedido/${o.token}`, data: day, total: formatEuro(messageTotal(o)), quando: whenText(date, today),
     });
     const sent = o.reminderSentAt && lisbonNow(o.reminderSentAt).date;
     return {
-      id: o.id, status: o.status, name: name || "Sem nome", phone: o.phone, zoneId: o.zoneId, zoneName: o.zoneName, routePosition: o.routePosition,
+      id: o.id, reference: o.reference, status: o.status, name: name || "Sem nome", phone: o.phone, phoneVerified: o.phoneVerified, zoneId: o.zoneId, zoneName: o.zoneName, routePosition: o.routePosition,
       address: o.address.trim(), notes: o.notes, internalNotes: o.internalNotes, summary: itemsSummary(o.items),
       totalCents: o.totalCents, useCredits: o.useCredits, creditCents: o.creditCents, receivedCents: o.receivedCents, balanceCents: o.balanceCents, dueCents: dueCents(o), paymentStatus: o.paymentStatus, hasMethod: o.paymentMethodId !== null, methodName: o.methodName, paidOn: o.paidAt && lisbonNow(o.paidAt).date,
       mapUrl: o.address.trim() ? mapUrl(o.address.trim(), o.zoneName) : null,

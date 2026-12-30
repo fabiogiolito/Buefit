@@ -14,8 +14,7 @@ test("euros", () => {
 });
 
 test("número e modelos de mensagem", () => {
-  assert.equal(orderNumber(42), "#0042");
-  assert.equal(orderNumber(12345), "#12345");
+  assert.equal(orderNumber("K7QF2M"), "#K7QF2M");
   assert.equal(fillTemplate("{numero} {nome} {x}", { numero: "#0042", nome: "$& {numero}" }), "#0042 $& {numero} {x}");
 });
 

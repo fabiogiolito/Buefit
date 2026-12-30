@@ -71,6 +71,20 @@
       "when": 1798593308442,
       "tag": "0009_creditos",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798624101333,
+      "tag": "0010_login_clientes",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798625045402,
+      "tag": "0011_referencia_e_codigo_de_cliente",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,7 @@
 /* Modelos de mensagem do WhatsApp: variáveis e validação. O preenchimento é fillTemplate(), em format.ts. */
 
 const common: Record<string, string> = {
-  numero: "#0042",
+  numero: "#K7QF2M",
   nome: "Maria",
   link: "https://buefit.com/pedido/exemplo",
   data: "terça-feira, 29 de dezembro",
@@ -11,9 +11,13 @@ const common: Record<string, string> = {
 /* Exemplos de cada variável. A mensagem do pedido aceita mais (src/app/pedido/[token]/page.tsx). */
 export const messageVariables = (key: string): Record<string, string> => key === "order"
   ? { ...common, dia: common.data, zona: "Lisboa", itens: "- 5x Frango com arroz (M)\n- 1x Sopa de legumes" }
+  : key === "login" ? { nome: common.nome, link: "https://buefit.com/login#EXEM-PLOE-XEMP-LOEX-EMPL-OEXE", codigo: "EXEM-PLOE-XEMP-LOEX-EMPL-OEXE" }
   : key === "reminder" ? { ...common, quando: "amanhã" } : common; // {quando}: ver whenText(), em dates.ts
 
-export const requiredVariables: Record<string, string[]> = { order: ["numero", "link"] };
+export const requiredVariables: Record<string, string[]> = { order: ["numero", "link"], login: ["link"] };
+
+/* Sem nome, o cumprimento fica "Olá!" em vez de "Olá !". */
+export const greeting = (template: string, name: string) => (name ? template : template.replace(/ ?\{nome\}/g, ""));
 
 function distance(a: string, b: string): number {
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);

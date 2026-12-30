@@ -6,7 +6,8 @@ Next.js (App Router, Cache Components), Postgres com Drizzle, uizg. Código em i
 ## Regras
 
 - A branch de base é `admin`. Nunca fazer merge nem push para `main`, deploy, nem criar recursos na Vercel ou na Neon.
-- Fora do âmbito: pagamentos online, envio automático de WhatsApp, apps nativas.
+- Fora do âmbito: pagamentos online, apps nativas.
+- Mensagens automáticas de WhatsApp só por `sendTemplate()`, em `src/server/whatsapp.ts`. Fora de produção nunca envia: o código de entrada aparece na consola do servidor.
 - Conteúdo e regras de negócio (preços, pacotes, tamanhos, ingredientes, zonas, mensagens, textos, capacidade) vêm da base de dados e editam-se no admin. Nunca fixos no código.
 - Preços, totais e disponibilidade são recalculados e validados no servidor. Nunca confiar no que o browser envia.
 - O repositório é público: nada de segredos nem dados de clientes no git.
@@ -35,7 +36,8 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 | Pasta | O que tem |
 |---|---|
 | `src/app/` | Páginas. `page.tsx` e `home-*` são a homepage |
-| `src/app/encomendar/`, `src/app/pedido/[token]/` | Loja, finalizar e página pública do pedido. O carrinho vive no `localStorage` (`store.ts`) |
+| `src/app/encomendar/`, `src/app/pedido/[token]/` | Loja, finalizar e página pública do pedido. O carrinho vive no `localStorage` (`store.ts`). A entrada está em `phone-login.tsx` (código por WhatsApp), `code-login.tsx` (código de cliente), `login-actions.ts` e `customer-bar.tsx`, que põe os dados do aparelho de acordo com a sessão |
+| `src/app/login/` | Entrar na loja, com os mesmos dois formulários. Um link de entrada é `/login#CÓDIGO`: depois do `#` para nunca chegar aos registos do servidor |
 | `src/proxy.ts` | Dá o 404 a um token de pedido que não existe, antes de a página começar a ser enviada |
 | `src/app/pedido.html/` | Pedidos do site antigo. Não usa a base de dados e os textos ficam no código, de propósito |
 | `src/app/admin/(painel)/<secção>/` | Uma pasta por secção, com os seus componentes e `actions.ts`. A navegação está em `admin-shell.tsx` |
@@ -43,9 +45,9 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 | `src/app/admin/(painel)/agenda/` | Semana, `[dia]/` (rota, vista do estafeta e folha para imprimir), `disponibilidade/` e `lembrete/` (regista o toque no lembrete) |
 | `src/app/dev/tema` | Componentes com o tema, só em desenvolvimento |
 | `src/app/admin/exportar/[tipo]/` | Os CSV das estatísticas. Fora de `(painel)`: só o `requireUser()` protege a rota |
-| `src/lib/` | Lógica pura, usada no browser, no servidor e nos testes: preços, datas, entregas, formatos, telemóvel |
-| `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`), `catalog.ts` (`readCatalog()`, `readActiveMenu()`, `readSettings()`, sem cache), `orders.ts` (os pedidos no admin e a cozinha), `agenda.ts` (semana, rota, entregar, cobrar, lembretes), `revenue.ts` (a regra da receita), `stats.ts`, `export.ts`, `customers.ts` (encontrar, juntar e apagar clientes), `credits.ts` (créditos dos clientes: saldo, atribuir, descontar), `team.ts`, `shopping.ts` (lista de compras), `legacy-import.ts` (pedidos antigos por link ou código BF-). Recebem `db`/`tx` e não verificam a sessão: isso é de quem chama |
-| `src/server/` | Só servidor: `auth`, `admin` (resultados e leitura de campos das actions de conteúdo), `cache`, `catalog`, `settings`, `delivery`, `orders` (os pedidos da loja: `createOrder()`, `getPublicOrder()`) |
+| `src/lib/` | Lógica pura, usada no browser, no servidor e nos testes: preços, datas, entregas, formatos, telemóvel, tempos de bloqueio (`lockout.ts`) |
+| `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`), `catalog.ts` (`readCatalog()`, `readActiveMenu()`, `readSettings()`, sem cache), `orders.ts` (os pedidos no admin e a cozinha), `agenda.ts` (semana, rota, entregar, cobrar, lembretes), `revenue.ts` (a regra da receita), `stats.ts`, `export.ts`, `customers.ts` (encontrar, juntar e apagar clientes), `credits.ts` (créditos dos clientes: saldo, atribuir, descontar), `customer-login.ts` (códigos por WhatsApp, códigos de cliente e sessões na loja), `codes.ts` (gerar e ler referências e códigos de cliente), `team.ts`, `shopping.ts` (lista de compras), `legacy-import.ts` (pedidos antigos por link ou código BF-). Recebem `db`/`tx` e não verificam a sessão: isso é de quem chama |
+| `src/server/` | Só servidor: `auth`, `admin` (resultados e leitura de campos das actions de conteúdo), `cache`, `catalog`, `settings`, `delivery`, `orders` (os pedidos da loja: `createOrder()`, `getPublicOrder()`), `customer` (cookie e `currentCustomer()`), `whatsapp`, `request` (IP e código dos erros) |
 | `scripts/` | Migrar, importar, criar utilizador, dados de exemplo. `test-hooks.ts` deixa os testes importar `@/` e `src/server` |
 | `javascript/`, `styles/` | Site antigo, só referência. Apagar o que se substituir, menos `javascript/funcoes.js`, que os testes de preços e de pedidos antigos usam até ao lançamento |
 
@@ -61,14 +63,23 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 - `violates` são as dietas que o item não respeita: `[]` respeita todas, `null` está por classificar. Pokes, sobremesas e menus importados estão a `null`: a loja tem de o dizer e nunca os mostrar como seguros.
 - `unreviewed` são as dietas criadas depois de o item ser classificado e ainda por rever. Fora do admin, passar sempre os itens por `safeDiets()` (`readCatalog()` e `readActiveMenu()` já o fazem), que as junta a `violates`.
 - Preço de um item = patamar de quantidade 1 da categoria (e do tamanho, nas marmitas) + `extraCents`. Sem esse patamar ativo, o grupo não está à venda.
-- `orders.id` é o número do pedido (`orderNumber(42)` dá `#0042`). O link público usa sempre `orders.token` (`randomBytes(16).toString("base64url")`), nunca o id, e não mostra notas internas.
+- `orders.reference` é o que identifica o pedido para clientes e equipa (`orderNumber("K7M2QX")` dá `#K7M2QX`): aleatória, única e só para mostrar, não abre nada. `orders.id` é interno: só nos endereços do admin e na pesquisa, por causa dos números antigos.
+- O link público usa sempre `orders.token` (`randomBytes(16).toString("base64url")`) e não mostra notas internas.
+- Nada do que chega ao browser de um cliente leva `orders.id` nem `customers.id`: para o cliente usa-se `customers.publicId`. A exceção é o "Abrir no admin" da página do pedido, que só lê o id (`orderIdByToken()`) depois de `getUser()` confirmar a sessão da equipa.
 - `orders.discountCents` é o desconto todo; `manualDiscountCents` é a parte dada à mão, já incluída nele. `packs` só explica o resto.
 - Receita: a regra só existe em `src/db/revenue.ts`. Qualquer soma nova parte de `revenueOrders()`, em SQL. A data é a de entrega.
 - Créditos: o saldo de um cliente é a soma de `credit_movements`, no total e em cada origem (`troca` ou `pago_antes`), e nunca é negativo. Só `settleOrder()` e `addMovement()` gravam movimentos. `orders.creditCents` é sempre −(soma dos movimentos do pedido), gravado na mesma transação; `tradeCreditCents` é a parte de trocas.
 - Falta cobrar = total − créditos − recebido (`dueCents()`, em `src/lib/credits.ts`), nunca o total. `pago` exige créditos + `receivedCents` ≥ total. Quem muda o estado, o total ou os créditos de um pedido passa por `settleOrder()`.
-- Ordem dos bloqueios: `lockCustomers(tx, "partilhado")`, linha do pedido, linha do cliente.
+- Ordem dos bloqueios: `lockDeliveryDate()`, `lockCustomers(tx, "partilhado")`, linha do pedido ou do código, linha do cliente.
 - Os créditos de troca são um desconto e não contam na receita; os pagos antes contam na entrega, e o dinheiro deles vê-se à parte em `creditLoads()`.
-- A loja e a página pública nunca mostram nem deixam adivinhar o saldo: só `anyCredits()`, que não olha ao telemóvel.
+- O saldo e os dados da ficha só se mostram a quem tem sessão, por `currentCustomer()`. Sem sessão, a loja só pode usar `anyCredits()`, que não olha ao telemóvel, e nenhuma resposta diz se um número já é cliente.
+- A definição `login.mode` diz como se faz o pedido: `livre` (por omissão) ou `confirmar`, que só tem efeito com o envio por WhatsApp ligado. Perguntar sempre a `asksCode()`, em `src/server/whatsapp.ts`; `createOrder()` volta a verificar.
+- Código de cliente: 24 caracteres (118 bits), reutilizável e sem prazo. Só se guarda o hash (`customers.accessCodeHash`), por isso só se mostra ao criar. Criar outro, anular ou mudar o telemóvel invalida-o e termina as sessões. Nunca escrever um código em logs nem num endereço antes do `#`.
+- `code_failures` conta os códigos de cliente errados por IP (IPv6 por /64). Verificar um código é só com `redeemCustomerCode()`: três erros bloqueiam 1 minuto, e depois cada vez mais. A resposta nunca diz porque falhou. O bloqueio não impede encomendar nem entrar por WhatsApp.
+- `customer_sessions` são os aparelhos onde o cliente entrou, e `login_codes` os códigos das últimas 24 horas, que também servem para os limites. Só guardam hashes. Os limites globais e os países estão na definição `login`.
+- `orders.phoneVerified`: `true` com sessão, por WhatsApp ou código de cliente ("Cliente identificado"), `false` num pedido da loja por confirmar, `null` quando não se aplica (feito à mão, importado, antigo, apagado ou com o número mudado pela equipa).
+- Um pedido da loja sem sessão nunca usa créditos nem muda uma ficha: só preenche o que lá falta. O token da sessão vem do cookie, nunca do corpo do pedido.
+- Mudar o telemóvel de um cliente termina as sessões dele e anula o código (`updateCustomer()`). Ao juntar, fica o código do registo que fica, ou o do outro se esse não tiver.
 - Ligar um telemóvel a um cliente é sempre com `findOrCreateCustomer()`, que segue `customers.mergedIntoId` (registos juntos). Listas de clientes excluem quem o tem preenchido.
 - `orders.customerId` a null é um cliente apagado (RGPD): o pedido fica sem nome, telemóvel, morada nem notas, e mostra-se "Cliente apagado". Uma coluna ou tabela nova com dados de clientes tem de ser limpa em `eraseCustomer()`.
 - `order_items` e `order_item_components` copiam textos e preços do momento; os ids são só para estatísticas.

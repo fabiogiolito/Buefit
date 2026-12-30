@@ -3,6 +3,17 @@
 .brand { display: flex; align-items: center; gap: var(--space-3); border-radius: var(--radius); }
 .brand:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .wordmark { height: 40px; width: auto; display: block; }
+.customer { margin-inline-start: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0 var(--space-2); font-size: var(--font-size-sm); }
+.customer p { margin: 0; display: flex; flex-wrap: wrap; gap: 0 var(--space-2); }
+.customer p span { color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+/* Na loja, o carrinho está fixo à direita: o topo acaba antes dele */
+@media (min-width: 981px) { .header:has(~ .shop) { padding-inline-end: calc(380px + var(--space-6)); } }
+/* Em telemóvel, quem está identificado tem uma linha só sua */
+@media (max-width: 560px) {
+  .header { flex-wrap: wrap; row-gap: var(--space-1); }
+  .customer:has(> p) { flex: 1 0 100%; justify-content: space-between; }
+  .header:has(~ .shop) .customer:has(> p) { margin-inline-end: calc(var(--space-4) - 76px); }
+}
 .shop { --panel: 380px; padding-inline-end: var(--panel); }
 .main { padding: var(--space-4) clamp(var(--space-4), 4vw, var(--space-12)) var(--space-12); max-width: 1240px; }
 .filter { margin-bottom: var(--space-4); }
@@ -167,7 +178,7 @@ li.faded { background: var(--color-bg); }
 @media (max-width: 980px) {
   .shop { --panel: 0px; }
   .side { display: none; }
-  .header { padding-inline-end: 76px; }
+  .header:has(~ .shop) { padding-inline-end: 76px; }
   .tagline { display: none; }
   .fab { position: fixed; top: var(--space-4); right: var(--space-4); z-index: 6; display: grid; place-items: center; width: 52px; height: 52px; border: 0; border-radius: 50%; background: var(--color-primary); color: var(--color-primary-contrast); font-size: 22px; box-shadow: var(--shadow); cursor: pointer; }
   .fab:focus-visible { outline: none; box-shadow: var(--focus-ring); }
@@ -200,6 +211,12 @@ li.faded { background: var(--color-bg); }
 .day p { margin: 0; }
 .error { color: var(--color-danger); font-size: var(--font-size-sm); }
 .submit { display: grid; gap: var(--space-3); }
+.login { display: grid; justify-items: start; gap: var(--space-3); }
+.login > :global(.field), .codeField { width: 100%; }
+.confirmed p { margin: 0; border-radius: var(--radius); }
+.confirmed p:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.confirmed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3); }
+.nowrap { white-space: nowrap; }
 .order { max-width: 640px; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-12); display: grid; gap: var(--space-6); }
 .order h1 { font-size: 30px; margin: 0; }
 .order h2 { font-size: 20px; margin: 0; }

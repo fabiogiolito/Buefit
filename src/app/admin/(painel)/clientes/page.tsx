@@ -16,6 +16,7 @@ import { ClearFilters } from "../components/filter-bar";
 import css from "./clientes.module.css";
 import { GrantCredits } from "./credit-drawer";
 import { CustomerFilters, InactiveDays } from "./customer-filters";
+import { NewCustomer } from "./new-customer";
 import { customerFields, customersHref, frequency, inactiveLabel, noCustomerFilters, ordersLabel, waitingLabel } from "./query";
 
 export const metadata: Metadata = { title: "Clientes" };
@@ -40,6 +41,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     <div className={css.page}>
       <div className={css.row}>
         <Text size="title" as="h1">Clientes</Text>
+        <NewCustomer zones={allZones.filter((z) => z.active).map(({ id, name }) => ({ id, name }))} />
         <GrantCredits methods={methods.map(({ id, name }) => ({ id, name }))} today={today} />
       </div>
       <CustomerFilters filters={filters} counts={counts} zones={allZones} />
@@ -50,7 +52,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         total > 0 ? <EmptyState icon="users" title="Esta página já não tem resultados" description="A lista ficou mais curta entretanto." actions={<ClearFilters label="Ver a primeira página" href={customersHref(filters)} />} />
           : hasFilters(filters.search, fields) ? <EmptyState icon="search" title="Nenhum cliente corresponde" description={describeFilters(filters.search, fields)} actions={<ClearFilters href={customersHref(filters, noCustomerFilters)} />} />
           : filters.only ? <EmptyState icon="users" title="Ninguém deixou de comprar" description={`Nenhum cliente está há mais de ${inactiveDays} ${inactiveDays === 1 ? "dia" : "dias"} sem comprar.`} />
-          : <EmptyState icon="users" title="Ainda sem clientes" description="Cada cliente aparece aqui com o primeiro pedido." actions={<Button href="/admin/pedidos/novo" icon="plus">Novo pedido</Button>} />
+          : <EmptyState icon="users" title="Ainda sem clientes" description="Aparecem aqui com o primeiro pedido. Também podes criar um à mão, em Novo cliente." actions={<Button href="/admin/pedidos/novo" icon="plus">Novo pedido</Button>} />
       ) : (
         <>
           <div className={css.frame}>

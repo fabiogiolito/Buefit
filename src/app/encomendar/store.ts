@@ -52,10 +52,10 @@ export const customer = stored("buefit-cliente-v1", (raw) => {
   return { name: text(saved.name, 80), phone: text(saved.phone, 20), address: text(saved.address, 200) };
 }, { name: "", phone: "", address: "" });
 
-export const lastOrder = stored<{ id: number; lines: CartLine[] } | null>("buefit-ultima-v1", (raw) => {
+export const lastOrder = stored<{ lines: CartLine[] } | null>("buefit-ultima-v1", (raw) => {
   const saved = record(raw);
   const lines = parseLines(saved.lines);
-  return lines.length && typeof saved.id === "number" ? { id: saved.id, lines } : null;
+  return lines.length ? { lines } : null;
 }, null);
 
 /* Do site antigo: a zona era guardada pelo nome, agora é o id. Ler com findZone(). */
@@ -81,6 +81,46 @@ export function attemptKey(content: string): string {
   return key;
 }
 export const clearAttempt = () => attempt.set(null);
+
+/* O que se está a preencher ao finalizar e não é da ficha: sobrevive a recarregar a página. */
+export const checkoutDraft = stored("buefit-finalizar-v1", (raw) => {
+  const saved = record(raw);
+  return { date: text(saved.date, 10) || null, notes: text(saved.notes, 500) };
+}, { date: null as string | null, notes: "" });
+
+/* O código à espera de ser escrito, para retomar depois de ir ao WhatsApp. Deixa de servir ao fim de 10 minutos. */
+export const CODE_LIFE = 10 * 6e4;
+export const pendingCode = stored<{ challenge: string; phone: string; sentAt: number } | null>("buefit-codigo-v1", (raw) => {
+  const { challenge, phone, sentAt } = record(raw);
+  return typeof challenge === "string" && typeof phone === "string" && typeof sentAt === "number" ? { challenge, phone, sentAt } : null;
+}, null);
+
+export const startCode = (challenge: string, phone: string) => pendingCode.set({ challenge, phone, sentAt: Date.now() });
+
+/* O identificador (publicId) do cliente a quem pertencem os dados deste aparelho. Só customer-bar.tsx o muda. */
+export const OWNER_KEY = "buefit-dono-v1";
+export const owner = stored<string | null>(OWNER_KEY, String, null, String);
+
+/* A página de onde se foi para /login, para voltar. Só neste separador: um link aberto noutro sítio vai para a loja. */
+const PLACE = "buefit-voltar";
+export const rememberPlace = () => { try { sessionStorage.setItem(PLACE, location.pathname + location.search); } catch {} };
+export function takePlace(): string {
+  try {
+    const place = sessionStorage.getItem(PLACE);
+    sessionStorage.removeItem(PLACE);
+    return place ?? "/encomendar";
+  } catch {
+    return "/encomendar";
+  }
+}
+
+/* A hora daqui a uns segundos, para mostrar quanto falta. */
+export const inSeconds = (seconds: number) => Date.now() + seconds * 1000;
+
+/* Ao sair: tudo o que é da pessoa. O carrinho fica. */
+export function forgetDevice() {
+  for (const item of [customer, zoneChoice, checkoutDraft, dietChoice, lastOrder, attempt, pendingCode, owner]) item.set(null);
+}
 
 /* false no servidor e na hidratação: antes disso ainda não se sabe o que está guardado. */
 const never = () => () => {};

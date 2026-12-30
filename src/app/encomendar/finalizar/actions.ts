@@ -1,18 +1,28 @@
 "use server";
 
-import { headers } from "next/headers";
+import { db } from "@/db";
+import { renewSession } from "@/db/customer-login";
+import { saveSessionCookie, sessionToken } from "@/server/customer";
 import { createOrder, type OrderInput, type OrderResult } from "@/server/orders";
+import { clientIp, errorCode } from "@/server/request";
 
 /* Pública. O que chega aqui é validado e recalculado em createOrder(). */
 export async function submitOrder(input: OrderInput): Promise<OrderResult> {
-  // Na Vercel este cabeçalho é escrito pela plataforma, o visitante não o consegue falsificar.
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
+  const token = await sessionToken();
+  let result: OrderResult;
   try {
-    return await createOrder(input, ip);
+    result = await createOrder(input, await clientIp(), token);
   } catch (error) {
-    // Só o código: os erros do Drizzle trazem os parâmetros da consulta, ou seja, nome, telemóvel e morada.
-    const { name, code, cause } = error as { name?: string; code?: string; cause?: { code?: string } };
-    console.error("Falha a criar um pedido da loja:", cause?.code ?? code ?? name ?? "desconhecido");
+    console.error("Falha a criar um pedido da loja:", errorCode(error));
     return { ok: false, reason: "erro" };
   }
+  if (result.ok && token) {
+    try {
+      const expiresAt = await renewSession(db, token);
+      if (expiresAt) await saveSessionCookie(token, expiresAt);
+    } catch (error) {
+      console.error("Falha a renovar a sessão de um cliente:", errorCode(error)); // o pedido já ficou gravado
+    }
+  }
+  return result;
 }

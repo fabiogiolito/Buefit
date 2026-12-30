@@ -4,15 +4,17 @@ import { db } from "@/db";
 import { anyCredits } from "@/db/credits";
 import { shopData } from "@/lib/cart";
 import { getActiveMenu, getCatalog } from "@/server/catalog";
+import { currentCustomer } from "@/server/customer";
 import { getDeliveryDays } from "@/server/delivery";
 import { getSettings, getZones } from "@/server/settings";
+import { asksCode } from "@/server/whatsapp";
 import { Checkout } from "./checkout";
 import styles from "../encomendar.module.css";
 
 export const metadata: Metadata = { title: "Finalizar encomenda · Bué FIT!", robots: { index: false } };
 
 async function Loaded() {
-  const [catalog, menu, settings, zones, days, credits] = await Promise.all([getCatalog(), getActiveMenu(), getSettings(), getZones(), getDeliveryDays(), anyCredits(db)]); // anyCredits sem cache
+  const [catalog, menu, settings, zones, days, credits, me] = await Promise.all([getCatalog(), getActiveMenu(), getSettings(), getZones(), getDeliveryDays(), anyCredits(db), currentCustomer()]); // os dois últimos sem cache
   return (
     <Checkout
       shop={shopData(catalog, menu, settings.poke)}
@@ -20,6 +22,8 @@ async function Loaded() {
       days={days}
       whatsapp={settings.contacts.whatsapp}
       credits={credits}
+      me={me}
+      confirm={asksCode(settings.login)}
       note={settings.shop.confirmNote}
     />
   );

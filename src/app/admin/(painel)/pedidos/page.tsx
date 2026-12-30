@@ -3,6 +3,7 @@ import Link from "next/link";
 import { asc } from "drizzle-orm";
 import { Badge, Banner, Button, EmptyState, Text } from "uizg";
 import { db } from "@/db";
+import { readSettings } from "@/db/catalog";
 import { listOrders, orderAlerts, PAGE_SIZE, parseFilters, type ListedOrder } from "@/db/orders";
 import { zones } from "@/db/schema";
 import { addDays, formatDate, lisbonNow } from "@/lib/dates";
@@ -11,8 +12,9 @@ import { describeFilters, hasFilters } from "@/lib/filters";
 import { formatEuro, orderNumber } from "@/lib/format";
 import { itemTitle, timeAgo } from "@/lib/orders";
 import { requireUser } from "@/server/auth";
+import { asksCode } from "@/server/whatsapp";
 import { ClearFilters } from "../components/filter-bar";
-import { PaymentBadge, StatusBadge, WhatsAppButton } from "./badges";
+import { PaymentBadge, PhoneBadge, StatusBadge, WhatsAppButton } from "./badges";
 import { OrderFilters } from "./order-filters";
 import styles from "./pedidos.module.css";
 import { listHref, noOrderFilters, orderFields } from "./query";
@@ -32,8 +34,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const filters = parseFilters(await searchParams);
   const now = new Date();
   const today = lisbonNow(now).date;
-  const [{ orders, total }, alerts, allZones] = await Promise.all([
-    listOrders(db, filters, today), orderAlerts(db, today), db.select().from(zones).orderBy(asc(zones.position), asc(zones.id)),
+  const [{ orders, total }, alerts, allZones, asked] = await Promise.all([
+    listOrders(db, filters, today), orderAlerts(db, today), db.select().from(zones).orderBy(asc(zones.position), asc(zones.id)), readSettings(db).then(({ login }) => asksCode(login)),
   ]);
 
   const dayTitle = (date: string) => {
@@ -69,7 +71,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       {[...Map.groupBy(orders, (o) => o.deliveryDate)].map(([date, list]) => (
         <section key={date} className={styles.day}>
           <h2>{dayTitle(date)} <span>{plural(list[0].dayCount, "pedido", "pedidos")}</span></h2>
-          {list.map((order) => <OrderRow key={order.id} order={order} now={now} />)}
+          {list.map((order) => <OrderRow key={order.id} order={order} now={now} asked={asked} />)}
         </section>
       ))}
 
@@ -84,15 +86,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   );
 }
 
-function OrderRow({ order, now }: { order: ListedOrder; now: Date }) {
+function OrderRow({ order, now, asked }: { order: ListedOrder; now: Date; asked: boolean }) {
   const name = order.erased ? "Cliente apagado" : order.name || "Sem nome";
-  const { id, status, phone, useCredits, totalCents, creditCents, receivedCents, balanceCents } = order;
+  const { id, reference, status, phone, phoneVerified, useCredits, totalCents, creditCents, receivedCents, balanceCents } = order;
   const detail = moneyDetail(order);
   return (
-    <article className={styles.order} data-status={order.status} aria-label={`${orderNumber(order.id)}, ${name}`}>
+    <article className={styles.order} data-status={order.status} aria-label={`${orderNumber(order.reference)}, ${name}`}>
       <div className={styles.who}>
-        <Link href={`/admin/pedidos/${order.id}`}><span className={styles.number}>{orderNumber(order.id)}</span> {name}</Link>
-        <div className={styles.badges}><StatusBadge status={order.status} /><PaymentBadge status={order.paymentStatus} />
+        <Link href={`/admin/pedidos/${order.id}`}><span className={styles.number}>{orderNumber(order.reference)}</span> {name}</Link>
+        <div className={styles.badges}><StatusBadge status={order.status} /><PaymentBadge status={order.paymentStatus} /><PhoneBadge verified={phoneVerified} asked={asked} />
           {useCredits && !isConfirmed(status) && status !== "arquivado" && <Badge color="primary" variant="outline">Quer usar créditos</Badge>}
         </div>
         {order.status === "criado" && <Text size="sm" className={styles.waiting}>Criado {timeAgo(order.createdAt, now)}, por receber</Text>}
@@ -112,7 +114,7 @@ function OrderRow({ order, now }: { order: ListedOrder; now: Date }) {
       </div>
       <div className={styles.actions}>
         {order.phone && <WhatsAppButton phone={order.phone} aria-label={`WhatsApp de ${name} (abre num separador novo)`} />}
-        <StatusActions order={{ id, status, phone, useCredits, totalCents, creditCents, receivedCents, balanceCents }} className={styles.status} />
+        <StatusActions order={{ id, reference, status, phone, phoneVerified, useCredits, totalCents, creditCents, receivedCents, balanceCents }} className={styles.status} />
       </div>
     </article>
   );

@@ -78,7 +78,7 @@ export function GrantCredits({ methods, today }: { methods: Method[]; today: str
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button icon="plus" variant="fill" color="primary" onClick={() => setOpen(true)}>Atribuir créditos</Button>
+      <Button icon="coins" onClick={() => setOpen(true)}>Atribuir créditos</Button>
       {open && (
         <CreditDrawer contact title="Atribuir créditos" saveLabel="Atribuir" start={noStart} methods={methods} today={today} onClose={() => setOpen(false)}
           onSave={async (form, contact) => {

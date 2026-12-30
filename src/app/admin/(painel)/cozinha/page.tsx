@@ -75,7 +75,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
             <Section title="Notas dos pedidos" note="Podem trazer alergias.">
               <ul className="cozinha-notes">
                 {totals.notes.map((n) => (
-                  <li key={n.id}><strong>{orderNumber(n.id)}</strong> {n.notes}{n.internalNotes && <> <em>Equipa: {n.internalNotes}</em></>}</li>
+                  <li key={n.id}><strong>{orderNumber(n.reference)}</strong> {n.notes}{n.internalNotes && <> <em>Equipa: {n.internalNotes}</em></>}</li>
                 ))}
               </ul>
             </Section>

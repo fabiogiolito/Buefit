@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isDate } from "@/lib/dates";
-import { orderExists } from "@/server/orders";
+import { orderIdByToken } from "@/server/orders";
 
 export const config = { matcher: ["/pedido/:token", "/admin/agenda/:dia"] };
 
@@ -10,6 +10,6 @@ export async function proxy(request: NextRequest) {
   const [, area, token, day = ""] = request.nextUrl.pathname.split("/");
   // O mesmo para a data das entregas do dia: a página mostra o not-found.tsx, daqui vai o estado.
   if (area === "admin") return ["disponibilidade", "lembrete"].includes(day) || isDate(day) && day.startsWith("20") ? NextResponse.next() : NextResponse.rewrite(request.url, { status: 404 });
-  if (/^[\w-]{22}$/.test(token) && (await orderExists(token))) return NextResponse.next();
+  if (/^[\w-]{22}$/.test(token) && (await orderIdByToken(token))) return NextResponse.next();
   return NextResponse.rewrite(new URL("/pedido/x", request.url), { status: 404 });
 }

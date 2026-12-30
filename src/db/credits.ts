@@ -37,9 +37,9 @@ export async function anyCredits(db: Source): Promise<boolean> {
 /* Do mais recente para o mais antigo. */
 export const listMovements = (db: Source, customerId: number) =>
   db.select({
-    id: m.id, at: m.createdAt, kind: m.kind, source: m.source, amountCents: m.amountCents, orderId: m.orderId, note: m.note, by: t.users.name,
+    id: m.id, at: m.createdAt, kind: m.kind, source: m.source, amountCents: m.amountCents, orderId: m.orderId, reference: t.orders.reference, note: m.note, by: t.users.name,
     methodId: m.paymentMethodId, method: t.paymentMethods.name, receivedOn: m.receivedOn,
-  }).from(m).leftJoin(t.users, eq(t.users.id, m.userId)).leftJoin(t.paymentMethods, eq(t.paymentMethods.id, m.paymentMethodId))
+  }).from(m).leftJoin(t.orders, eq(t.orders.id, m.orderId)).leftJoin(t.users, eq(t.users.id, m.userId)).leftJoin(t.paymentMethods, eq(t.paymentMethods.id, m.paymentMethodId))
     .where(eq(m.customerId, customerId)).orderBy(desc(m.id));
 export type Movement = Awaited<ReturnType<typeof listMovements>>[number];
 

@@ -40,10 +40,10 @@ export function useAvailability() {
               {day.orders.map((o) => (
                 <li key={o.id} className={css.item}>
                   <div className={css.itemText}>
-                    <Link href={`/admin/pedidos/${o.id}`} target="_blank" className={css.itemName} style={{ textDecoration: "underline" }}>{orderNumber(o.id)} {o.name || "Sem nome"}<span className="visually-hidden"> (abre num separador novo)</span></Link>
+                    <Link href={`/admin/pedidos/${o.id}`} target="_blank" className={css.itemName} style={{ textDecoration: "underline" }}>{orderNumber(o.reference)} {o.name || "Sem nome"}<span className="visually-hidden"> (abre num separador novo)</span></Link>
                     <div className={css.row}><Text size="sm" tone="muted">{o.zoneName}</Text><StatusBadge status={o.status} /></div>
                   </div>
-                  {o.phone && <WhatsAppButton phone={o.phone} aria-label={`WhatsApp de ${o.name || orderNumber(o.id)} (abre num separador novo)`} />}
+                  {o.phone && <WhatsAppButton phone={o.phone} aria-label={`WhatsApp de ${o.name || orderNumber(o.reference)} (abre num separador novo)`} />}
                 </li>
               ))}
             </ul>

@@ -6,7 +6,7 @@ import type { OrderView } from "@/db/orders";
 import { formatDateTime } from "@/lib/dates";
 import { orderNumber } from "@/lib/format";
 import { statusLabels } from "@/lib/orders";
-import { PaymentBadge, StatusBadge, WhatsAppButton } from "../badges";
+import { PaymentBadge, PhoneBadge, StatusBadge, WhatsAppButton } from "../badges";
 import type { FormOptions } from "../options";
 import { OrderForm } from "../order-form";
 import styles from "../pedidos.module.css";
@@ -14,11 +14,11 @@ import { StatusActions } from "../status-actions";
 import { CreditsCard } from "./credits-card";
 import { PaymentCard } from "./payment-card";
 
-type Props = { order: OrderView; options: FormOptions; methods: { id: number; name: string; active: boolean }[]; publicUrl: string };
+type Props = { order: OrderView; options: FormOptions; methods: { id: number; name: string; active: boolean }[]; publicUrl: string; asked: boolean };
 
 /* `order` chega fresco a cada mudança. O formulário trabalha sobre `base`, o pedido como estava quando
    foi aberto ou gravado, e só passa para o novo se não tiver nada por gravar (ver OrderForm). */
-export function OrderDetail({ order, options, methods, publicUrl }: Props) {
+export function OrderDetail({ order, options, methods, publicUrl, asked }: Props) {
   const [base, setBase] = useState(order);
   const [version, setVersion] = useState(order.version);
   /* Mudar o estado ou o pagamento aqui não é um conflito com o formulário aberto, se ninguém mexeu no meio. */
@@ -28,9 +28,10 @@ export function OrderDetail({ order, options, methods, publicUrl }: Props) {
   return (
     <div className={styles.page}>
       <div className={styles.head}>
-        <Text size="title" as="h1">Pedido {orderNumber(order.id)}</Text>
+        <Text size="title" as="h1">Pedido {orderNumber(order.reference)}</Text>
         <StatusBadge status={order.status} />
         <PaymentBadge status={order.paymentStatus} />
+        <PhoneBadge verified={order.phoneVerified} asked={asked} />
       </div>
       <div className={styles.headActions}>
         <StatusActions order={order} onVersion={onVersion} className={styles.headStatus} />

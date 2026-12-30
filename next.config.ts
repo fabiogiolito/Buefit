@@ -12,6 +12,8 @@ const config: NextConfig = {
     { source: "/index.html", destination: "/", permanent: true },
     { source: "/encomendar.html", destination: "/encomendar", permanent: true },
   ],
+  // Em desenvolvimento, a consola mostrava os argumentos das server actions: códigos, telemóveis e moradas.
+  logging: { serverFunctions: false },
   // Sem isto o Next avisa em desenvolvimento em todas as páginas do admin, que leem a sessão a cada navegação.
   experimental: { instantInsights: { validationLevel: "manual-warning" } },
 };

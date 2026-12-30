@@ -6,9 +6,9 @@ import { SaveBar, run, useDraft, useErrorFocus } from "../../components/save";
 import { saveCustomer, type CustomerForm as Fields, type SavedCustomer } from "../actions";
 import css from "../clientes.module.css";
 
-type Props = { id: number; version: string; saved: Fields; zones: { id: number; name: string }[]; oldPhones: string[] };
+type Props = { id: number; version: string; saved: Fields; zones: { id: number; name: string }[]; oldPhones: string[]; sessions: number; hasCode: boolean };
 
-export function CustomerForm({ id, version, saved, zones, oldPhones }: Props) {
+export function CustomerForm({ id, version, saved, zones, oldPhones, sessions, hasCode }: Props) {
   const draft = useDraft(saved, version);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -41,7 +41,7 @@ export function CustomerForm({ id, version, saved, zones, oldPhones }: Props) {
       <Card title="Dados" description="Mudar estes dados não altera os pedidos já feitos.">
         <div className={css.stack}>
           <Field label="Nome" hint={errors.name} error={!!errors.name}><Input autoComplete="off" maxLength={120} {...field("name")} /></Field>
-          <Field label="Telemóvel" hint={errors.phone} error={!!errors.phone}><Input type="tel" autoComplete="off" {...field("phone")} /></Field>
+          <Field label="Telemóvel" hint={errors.phone ?? ((sessions || hasCode) && draft.draft.phone !== draft.base.phone ? "Mudar o número termina as sessões deste cliente na loja e anula o link de entrada." : undefined)} error={!!errors.phone}><Input type="tel" autoComplete="off" {...field("phone")} /></Field>
           {other && (
             <Banner color="warning" title={`Este número já é de ${other.name || "um cliente sem nome"}`} description="Nada foi gravado. Se for a mesma pessoa, junta os dois registos."
               actionsPosition="bottom" actions={<Button href={`/admin/clientes/${id}/juntar?com=${other.id}`}>Juntar os dois registos</Button>} />

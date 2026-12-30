@@ -19,17 +19,17 @@ import type { Delivery, Method } from "./day-route";
 const external = { target: "_blank", rel: "noopener noreferrer" };
 
 /* A partir de uma notificação: o cartão pode já ter mudado de sítio, por isso o erro também é uma notificação. */
-async function undo(id: number, work: () => Promise<Result<CreditChange | undefined>>) {
+async function undo(number: string, work: () => Promise<Result<CreditChange | undefined>>) {
   const result = await run(work);
-  if (result.ok) return void toast({ title: `${orderNumber(id)}: desfeito`, description: result.data && creditMessage(result.data), color: "success" });
+  if (result.ok) return void toast({ title: `${number}: desfeito`, description: result.data && creditMessage(result.data), color: "success" });
   toast({
-    title: `${orderNumber(id)}: não foi desfeito`, description: result.error, color: "danger", mode: "permanent",
-    actions: (dismiss) => <Button size="sm" onClick={() => { dismiss(); undo(id, work); }}>Tentar de novo</Button>,
+    title: `${number}: não foi desfeito`, description: result.error, color: "danger", mode: "permanent",
+    actions: (dismiss) => <Button size="sm" onClick={() => { dismiss(); undo(number, work); }}>Tentar de novo</Button>,
   });
 }
-const done = (id: number, title: string, reverse?: () => Promise<Result<CreditChange | undefined>>, credits?: CreditChange) => toast({
-  title: `${orderNumber(id)} ${title}`, description: credits && creditMessage(credits), color: "success", duration: 8000,
-  actions: reverse && ((dismiss) => <Button size="sm" onClick={() => { dismiss(); undo(id, reverse); }}>Desfazer</Button>),
+const done = (number: string, title: string, reverse?: () => Promise<Result<CreditChange | undefined>>, credits?: CreditChange) => toast({
+  title: `${number} ${title}`, description: credits && creditMessage(credits), color: "success", duration: 8000,
+  actions: reverse && ((dismiss) => <Button size="sm" onClick={() => { dismiss(); undo(number, reverse); }}>Desfazer</Button>),
 });
 const payment = async (id: number, patch: PaymentPatch): Promise<Result> =>
   (await setPayment(id, patch)) ? { ok: true, data: undefined } : { ok: false, error: "Esse pagamento já não é válido. Abre o pedido para o corrigir." };
@@ -44,7 +44,7 @@ export function DeliveryCard({ delivery: d, methods, large, place, onChanged }: 
   const [pending, startTransition] = useTransition();
   const [busy, setBusy] = useState<"entregue" | "cobrado" | "lembrete" | null>(null);
   const [error, setError] = useState<{ message: string; retry: () => void } | null>(null);
-  const number = orderNumber(d.id);
+  const number = orderNumber(d.reference);
   const delivered = d.status === "entregue";
   const paid = d.paymentStatus === "pago";
   const covered = paidByCredits(d);
@@ -63,11 +63,11 @@ export function DeliveryCard({ delivery: d, methods, large, place, onChanged }: 
   };
   const deliver = async () => {
     if (pending || (!delivered && !(await confirmCredits(d)))) return;
-    act("entregue", () => changeDelivered(d.id, !delivered), (credits) => done(d.id, delivered ? "voltou à rota" : "entregue", () => changeDelivered(d.id, delivered), credits));
+    act("entregue", () => changeDelivered(d.id, !delivered), (credits) => done(number, delivered ? "voltou à rota" : "entregue", () => changeDelivered(d.id, delivered), credits));
   };
   const charge = (methodId: number | null) => act("cobrado", () => collect(d.id, methodId), (previous) =>
-    done(d.id, "cobrado", previous ? () => payment(d.id, { status: previous.status, receivedCents: previous.receivedCents, ...(!previous.hadMethod && { methodId: null }) }) : undefined));
-  const uncharge = () => act("cobrado", () => payment(d.id, { status: "a_cobrar" }), () => done(d.id, "por cobrar", () => payment(d.id, { status: "pago", ...(d.paidOn && { paidOn: d.paidOn }) })));
+    done(number, "cobrado", previous ? () => payment(d.id, { status: previous.status, receivedCents: previous.receivedCents, ...(!previous.hadMethod && { methodId: null }) }) : undefined));
+  const uncharge = () => act("cobrado", () => payment(d.id, { status: "a_cobrar" }), () => done(number, "por cobrar", () => payment(d.id, { status: "pago", ...(d.paidOn && { paidOn: d.paidOn }) })));
 
   /* A ligação abre o WhatsApp; o registo segue à parte, com keepalive, porque o telemóvel muda logo de aplicação. */
   const record = async () => {

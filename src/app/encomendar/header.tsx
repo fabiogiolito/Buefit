@@ -1,7 +1,14 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { Text } from "uizg";
+import { currentCustomer } from "@/server/customer";
 import { getSettings } from "@/server/settings";
+import { CustomerBar } from "./customer-bar";
 import styles from "./encomendar.module.css";
+
+async function Customer() {
+  return <CustomerBar me={await currentCustomer()} />;
+}
 
 export async function ShopHeader() {
   const { shop } = await getSettings();
@@ -14,6 +21,7 @@ export async function ShopHeader() {
         <img src="/images/wordmark.png" alt="" className={styles.wordmark} />
       </Link>
       <Text size="sm" tone="muted" className={styles.tagline}>{shop.tagline}</Text>
+      <Suspense fallback={null}><Customer /></Suspense>
     </header>
   );
 }

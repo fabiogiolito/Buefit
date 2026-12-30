@@ -4,6 +4,7 @@ import type { CategoryKind } from "./pricing.ts";
 
 export type KitchenOrder = {
   id: number;
+  reference: string;
   status: OrderStatus;
   notes: string | null;
   internalNotes: string | null;
@@ -72,7 +73,7 @@ export function kitchenTotals(orders: KitchenOrder[]) {
     pokes: pokeRows,
     pokeParts: [...pokeParts].map(([name, rows]) => ({ name, rows: rows.rows() })),
     others: otherRows.map((c) => ({ ...c, total: sum(c.rows) })),
-    notes: counted.filter((o) => o.notes || o.internalNotes).map(({ id, notes, internalNotes }) => ({ id, notes, internalNotes })),
+    notes: counted.filter((o) => o.notes || o.internalNotes).map(({ id, reference, notes, internalNotes }) => ({ id, reference, notes, internalNotes })),
   };
 }
 export type KitchenTotals = ReturnType<typeof kitchenTotals>;

@@ -122,7 +122,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
       if (!result) return;
       if ("errors" in result) return showErrors(result.errors);
       setCreated(true);
-      toast({ title: `Pedido ${orderNumber(result.id)} criado`, color: "success" });
+      toast({ title: `Pedido ${orderNumber(result.reference)} criado`, color: "success" });
       router.replace(`/admin/pedidos/${result.id}`);
       return;
     }
@@ -130,7 +130,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
     if (!result) return;
     if (result.ok) {
       onSaved(result.order);
-      toast({ title: `${orderNumber(order.id)} gravado`, description: result.credits && creditMessage(result.credits), color: "success" });
+      toast({ title: `${orderNumber(order.reference)} gravado`, description: result.credits && creditMessage(result.credits), color: "success" });
     } else if (result.reason === "invalid") showErrors(result.errors);
     else setConflict(true);
   });

@@ -98,6 +98,7 @@ export type ShopForm = {
   poke?: { baseCents: number | null; includedIngredients: number | null; extraIngredientCents: number | null };
   whatsapp?: string;
   messages?: Record<string, string>;
+  login?: { mode: Settings["login"]["mode"]; dailyCodes: number | null; countries: string }; // indicativos separados por vírgulas
 };
 
 /* Só vêm as partes que mudaram. Grava tudo ou nada. */
@@ -133,6 +134,14 @@ export async function saveShopSettings(input: ShopForm, versions: Record<string,
         messages[key] = text;
       }
       changes.messages = messages;
+    }
+    if (input?.login) {
+      const countries = [...new Set(String(input.login.countries).slice(0, 500).split(/[\s,;]+/).map((c) => c.replace(/^(\+|00)/, "")).filter(Boolean))];
+      if (!countries.length || countries.some((c) => !/^[1-9]\d{0,3}$/.test(c))) fields.loginCountries = "Escreve pelo menos um indicativo, de 1 a 4 algarismos. Por exemplo 351, 34.";
+      const { mode, dailyCodes } = input.login;
+      if (mode !== "livre" && mode !== "confirmar") throw new ActionError("Escolhe como se faz o pedido.");
+      if (typeof dailyCodes !== "number" || !Number.isInteger(dailyCodes) || dailyCodes < 0 || dailyCodes > 5000) fields.loginDaily = "Escreve um número entre 0 e 5000.";
+      changes.login = { ...current("login"), mode, dailyCodes, countries };
     }
     if (Object.keys(fields).length) throw new ActionError(Object.values(fields)[0], fields);
 

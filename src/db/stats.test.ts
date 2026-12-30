@@ -146,7 +146,7 @@ test("exportações: a coluna total soma a receita do ecrã", options, inTransac
   assert.equal(orders.length, 3);
   assert.equal(column("Total"), (await stats.periodTotals(tx, october)).totalCents);
   assert.equal(column("Subtotal") + column("Descontos") + column("Taxa de entrega"), 12430);
-  assert.match(orders[0].join(";"), /^"#\d{4,}";02\/10\/2026;\d\d\/\d\d\/\d{4};"Entregue";"Ana Sigilosa";"\(\+351\) 900 000 901"/);
+  assert.match(orders[0].join(";"), /^"#[A-Z2-9]{6}";02\/10\/2026;\d\d\/\d\d\/\d{4};"Entregue";"Ana Sigilosa";"\(\+351\) 900 000 901"/);
 
   const items = (await table("itens")).slice(1);
   assert.equal(items.reduce((sum, row) => sum + cents(row[8]), 0), 11280);

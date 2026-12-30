@@ -4,6 +4,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, eq, gte, inArray, like, or } from "drizzle-orm";
 import { readCatalog, readSettings } from "../src/db/catalog.ts";
+import { customerCodeHash, randomCustomerCode } from "../src/db/codes.ts";
 import { addMovement, setUseCredits, type NewMovement } from "../src/db/credits.ts";
 import { db } from "../src/db/index.ts";
 import { isLocalDatabase } from "../src/db/local.ts";
@@ -139,7 +140,7 @@ await db.transaction(async (tx) => {
     ids.set(c.phone, row.id);
   }
 
-  for (const { forced, date, status, customer, created } of plans) {
+  for (const [index, { forced, date, status, customer, created }] of plans.entries()) {
     const lines = randomLines(date);
     const discount = forced?.discount ?? (chance(5) ? pick([100, 200, 500]) : 0);
     const amounts = orderAmounts({ lines, groups: catalog.priceGroups, feeCents: customer.zone.feeCents, manualDiscountCents: discount });
@@ -155,6 +156,7 @@ await db.transaction(async (tx) => {
     const paymentStatus: PaymentStatus = !confirmed ? "por_combinar" : status === "entregue" ? (chance(93) ? "pago" : "a_cobrar") : pick(["pago", "a_cobrar", "a_cobrar", "por_combinar"] as const);
     const [order] = await tx.insert(t.orders).values({
       token: randomBytes(16).toString("base64url"), status, customerId: ids.get(customer.phone)!, customerName: customer.name, customerPhone: customer.phone,
+      phoneVerified: byHand || date < addDays(today, -60) ? null : index % 3 > 0, // à mão ou de antes dos códigos: não se aplica
       zoneId: customer.zone.id, zoneName: customer.zone.name, address: customer.address, notes: forced?.note ?? (chance(15) ? pick(notes) : null),
       deliveryDate: date, paymentMethodId: paymentStatus === "por_combinar" ? null : pick(methods).id, paymentStatus,
       paidAt: paymentStatus === "pago" ? when(steps.indexOf("aprovado")) : null,
@@ -166,6 +168,15 @@ await db.transaction(async (tx) => {
     await tx.insert(t.orderStatusHistory).values(steps.map((toStatus, i) =>
       ({ orderId: order.id, fromStatus: steps[i - 1] ?? null, toStatus, userId: toStatus === "criado" ? null : (user?.id ?? null), createdAt: when(i) })));
   }
+
+  /* Um cliente que já entrou na loja com código, em dois aparelhos. */
+  const [{ phone: known }] = customers;
+  await tx.update(t.customers).set({ lastLoginAt: now, updatedAt: now }).where(eq(t.customers.phone, known));
+  await tx.insert(t.customerSessions).values([1, 2].map(() =>
+    ({ tokenHash: randomBytes(32).toString("hex"), customerId: ids.get(known)!, phone: known, expiresAt: new Date(now.getTime() + 365 * 864e5) })));
+
+  /* Outro com link de entrada. O código perde-se aqui, como no admin: para o usar, cria-se outro na ficha. */
+  await tx.update(t.customers).set({ accessCodeHash: customerCodeHash(randomCustomerCode()), accessCodeAt: now, updatedAt: now }).where(eq(t.customers.phone, customers[1].phone));
 
   /* Créditos: um pedido por aprovar que os quer usar, um coberto em parte e um por inteiro, de três clientes. */
   const userId = user?.id ?? null;
