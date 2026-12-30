@@ -5,6 +5,13 @@ const config: NextConfig = {
   partialPrefetching: true,
   transpilePackages: ["uizg"],
   images: { remotePatterns: [{ protocol: "https", hostname: "*.public.blob.vercel-storage.com" }] }, // fotos enviadas no admin
+  // Lidos do disco por src/lib/legacy-orders.ts: sem isto podiam faltar na Vercel.
+  outputFileTracingIncludes: { "/pedido.html": ["./data/*.js"] },
+  // O #separador fica no browser, que o volta a aplicar ao destino.
+  redirects: async () => [
+    { source: "/index.html", destination: "/", permanent: true },
+    { source: "/encomendar.html", destination: "/encomendar", permanent: true },
+  ],
   // Sem isto o Next avisa em desenvolvimento em todas as páginas do admin, que leem a sessão a cada navegação.
   experimental: { instantInsights: { validationLevel: "manual-warning" } },
 };

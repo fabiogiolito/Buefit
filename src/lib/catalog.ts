@@ -31,7 +31,7 @@ export function uniqueSlug(name: string, taken: string[]): string {
   return slug;
 }
 
-export const isVideo = (url: string) => /\.(mp4|webm|mov)(\?|$)/i.test(url);
+export const isVideo = (url: string) => /\.(mp4|webm|mov)$/i.test(url);
 
 /* Erro a mostrar, ou null se o endereço puder ser usado no site. */
 export function mediaError(url: string): string | null {
@@ -46,3 +46,6 @@ export function isHttps(url: string): boolean {
 
 export const MAX_IMAGE_MB = 15;
 export const MAX_VIDEO_MB = 50;
+
+/* Imagens que o next/image pode otimizar: as do site e as enviadas no admin (ver remotePatterns em next.config.ts). */
+export const canOptimize = (url: string) => url.startsWith("/") || /^https:\/\/[\w-]+\.public\.blob\.vercel-storage\.com\//.test(url);
