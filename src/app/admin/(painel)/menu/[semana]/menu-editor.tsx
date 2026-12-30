@@ -106,7 +106,7 @@ export function MenuEditor({ menu, items, sections, diets, suggestions }: { menu
         <div><Button href="/admin/menu" variant="ghost" size="sm" icon="arrowLeft">Todos os menus</Button></div>
         <div className={css.header}>
           <Text size="title" as="h1">{menu.label}</Text>
-          <StateBadge state={state} startsOn={menu.startsOn} />
+          <StateBadge state={state} />
         </div>
         <div className={css.row}>
           <Button icon="eye" onClick={() => setPreviewing(true)}>Pré-visualizar</Button>

@@ -30,9 +30,9 @@ export function MenuList({ menus, choices, proposed, today }: { menus: Menu[]; c
     <li key={m.id} className={css.item}>
       <div className={css.itemText}>
         <Link href={`/admin/menu/${m.key}`} className={css.itemName} style={{ textDecoration: "underline" }}>{m.label}</Link>
-        <Text size="sm" tone="muted">{m.matches.length ? m.matches.join(" · ") : count(m.dishes)}</Text>
+        <Text size="sm" tone="muted">{m.matches.length ? m.matches.join(" · ") : `${count(m.dishes)}${m.state === "agendado" ? ` · entra ${formatDate(m.startsOn)}` : ""}`}</Text>
       </div>
-      <StateBadge {...m} />
+      <StateBadge state={m.state} />
       <Button size="sm" variant="ghost" icon="copy" aria-label={`Duplicar ${m.label}`} title="Duplicar para outra semana" onClick={() => setCreating({ copyFrom: m.id })} />
     </li>
   );
