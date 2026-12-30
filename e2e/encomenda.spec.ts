@@ -17,6 +17,12 @@ test("1. encomendar de todos os tipos", async ({ page }) => {
   const tab = (name: string) => page.getByRole("tabpanel", { name });
   let expected = 0;
 
+  const dishes = await tab("Menu da semana").getByRole("button", { name: /^Adicionar marmita \d+, tamanho M/ }).count();
+  await tab("Menu da semana").getByRole("button", { name: /^Adicionar todos .* tamanho M$/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: `${dishes} pratos na encomenda.` })).toBeAttached();
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+
   const meal = tab("Menu da semana").getByRole("button", { name: /^Adicionar marmita 1, tamanho M/ });
   expected += 2 * cents((await meal.getAttribute("aria-label"))!);
   dish = (await tab("Menu da semana").getByRole("listitem").filter({ has: page.getByRole("button", { name: /^Adicionar marmita 1, tamanho M/ }) }).getByRole("paragraph").innerText()).split("\n")[0].trim();
@@ -41,7 +47,7 @@ test("1. encomendar de todos os tipos", async ({ page }) => {
 
   await page.goto("/encomendar#build");
   await tab("Monta a tua").getByRole("button", { name: "Surpreende-me" }).click();
-  await expect(tab("Monta a tua").getByRole("heading", { name: "Resumo" })).toBeVisible();
+  await expect(tab("Monta a tua").getByText("Resumo · escolhe o tamanho")).toBeVisible();
   expected += cents(await tab("Monta a tua").locator("b[aria-live]").innerText());
   await tab("Monta a tua").getByRole("button", { name: "Adicionar à encomenda" }).click();
 

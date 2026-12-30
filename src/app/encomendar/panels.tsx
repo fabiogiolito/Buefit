@@ -7,7 +7,7 @@ import { flyToCart } from "./motion";
 import { Price, priceText } from "./price";
 import styles from "./encomendar.module.css";
 
-export type Add = (ref: CartRef) => void;
+export type Add = (...refs: CartRef[]) => void;
 type PanelProps = { shop: ShopData; add: Add };
 export type Category = ShopData["categories"][number];
 
@@ -70,6 +70,19 @@ export function WeekPanel({ shop, add, lead, emptyText, closed, deliveries, onBu
           </div>
           {closed && <MenuClosed />}
           <ol className={styles.week}>
+            {week.items.length > 1 && (
+              <li className={styles.all}>
+                <p>Adicionar todos <small>(um prato de cada)</small></p>
+                <div className={styles.sizes}>
+                  {sizes.map((s) => (
+                    <Button key={s.id} disabled={closed} aria-label={`Adicionar todos os pratos, um de cada, tamanho ${s.code}`} onClick={(e) => {
+                      add(...week.items.map((item): CartRef => ({ kind: "semanal", itemId: item.id, sizeId: s.id })));
+                      flyToCart(e.currentTarget.closest("li"));
+                    }}>{s.code}</Button>
+                  ))}
+                </div>
+              </li>
+            )}
             {week.items.map((item, i) => (
               <li key={item.id}>
                 <span className={styles.number} aria-hidden>{String(i + 1).padStart(2, "0")}</span>

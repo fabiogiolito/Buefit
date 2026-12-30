@@ -1,6 +1,6 @@
 "use client";
 
-import { Checkbox, Popover, Text } from "uizg";
+import { Button, Checkbox, Popover, Text } from "uizg";
 import { dietConflicts, type ShopData } from "@/lib/cart";
 import { dietChoice } from "./store";
 import styles from "./encomendar.module.css";
@@ -18,13 +18,12 @@ export const useDiets = (diets: Diets) => {
 
 export function DietFilter({ diets, active }: { diets: Diets; active: string[] }) {
   if (!diets.length) return null;
-  const label = active.length === 0 ? "Restrições alimentares" : active.length === 1 ? diets.find((d) => d.key === active[0])!.name : `${active.length} restrições escolhidas`;
+  const label = active.length === 0 ? "Restrições alimentares" : active.length === 1 ? diets.find((d) => d.key === active[0])!.name : `${active.length} restrições`;
   return (
     <Popover
-      label={label}
-      icon="slidersHorizontal"
-      color={active.length ? "primary" : "default"}
-      variant={active.length ? "flat" : "default"}
+      trigger={(props) => (
+        <Button {...props} size="sm" trailingIcon="chevronDown" color={active.length ? "primary" : "default"} variant={active.length ? "fill" : "default"}>{label}</Button>
+      )}
       panelLabel="Restrições alimentares"
       width={300}
       content={
@@ -54,5 +53,3 @@ export function DietNote({ violates, active, diets }: { violates: string[] | nul
   return conflicts.length > 0 && <span className="visually-hidden"> (não compatível com: {dietNames(conflicts, diets)})</span>;
 }
 
-/* Classe para esbater: tudo o que não é comprovadamente compatível. */
-export const fadedClass = (violates: string[] | null, active: string[]) => (dietConflicts(violates, active)?.length ? styles.faded : undefined);

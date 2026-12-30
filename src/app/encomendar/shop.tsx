@@ -2,12 +2,12 @@
 
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { Drawer, Icon, TabPanel, Tabs } from "uizg";
-import { MAX_LINES, mergeLines, menuDaysText, openDays, resolveCart, resolveItem, type CartLine, type CartRef, type ShopData, type ShopZone } from "@/lib/cart";
+import { lineKey, MAX_LINES, mergeLines, menuDaysText, openDays, resolveCart, resolveItem, type CartLine, type CartRef, type ShopData, type ShopZone } from "@/lib/cart";
 import type { DeliveryDay } from "@/lib/delivery";
 import type { Settings } from "@/db/settings";
 import { Builder } from "./builder";
 import { CartPanel, PackNudge, useCart } from "./cart-panel";
-import { DietFilter, useDiets } from "./diet-filter";
+import { useDiets } from "./diet-filter";
 import { celebratePack, findVisible, reducedMotion, removeClones } from "./motion";
 import { groupOf, PacksPanel, SimpleSection, sizesOf, WeekPanel } from "./panels";
 import { PokePanel } from "./poke";
@@ -74,12 +74,13 @@ export function Shop({ shop, zones, days, texts, whatsapp, payments }: Props) {
     removeClones();
   }, []);
 
-  const increase = (line: CartLine) => {
+  const increase = (...lines: CartLine[]) => {
     const before = cart.get();
-    const after = mergeLines(before, [line]);
-    const name = resolveItem(line.ref, shop)?.name ?? line.seen.name;
-    if (before.length >= MAX_LINES && after.length === before.length && after.every((l, i) => l.quantity === before[i].quantity))
-      return setNotice(`A encomenda já tem ${MAX_LINES} itens diferentes, o máximo por pedido.`);
+    const after = mergeLines(before, lines);
+    const name = lines.length > 1 ? `${lines.length} pratos` : resolveItem(lines[0].ref, shop)?.name ?? lines[0].seen.name;
+    /* Tudo ou nada: "Adicionar todos" nunca deixa pratos de fora sem se dar por isso. */
+    if (lines.some((line) => !after.some((l) => lineKey(l.ref) === lineKey(line.ref))))
+      return setNotice(`Uma encomenda leva no máximo ${MAX_LINES} itens diferentes. Não adicionámos ${name}.`);
     cart.set(after);
     const count = after.reduce((sum, l) => sum + l.quantity, 0);
     const [old, now] = [before, after].map((lines) => resolveCart(lines, shop).totals.packDiscountCents);
@@ -87,9 +88,12 @@ export function Shop({ shop, zones, days, texts, whatsapp, payments }: Props) {
     if (saving) setUnlocked({ cents: now, hideDiscount: !reducedMotion() });
     setSaid(`${name} na encomenda. ${count} ${count === 1 ? "item" : "itens"}.${saving ? " Pacote desbloqueado!" : ""}`);
   };
-  const add = (ref: CartRef) => {
-    const item = resolveItem(ref, shop);
-    if (item) increase({ ref, quantity: 1, seen: { name: item.name, unitPriceCents: item.unitPriceCents } });
+  const add = (...refs: CartRef[]) => {
+    const lines = refs.flatMap((ref) => {
+      const item = resolveItem(ref, shop);
+      return item ? [{ ref, quantity: 1, seen: { name: item.name, unitPriceCents: item.unitPriceCents } }] : [];
+    });
+    if (lines.length) increase(...lines);
   };
 
   const panel = {
@@ -113,7 +117,6 @@ export function Shop({ shop, zones, days, texts, whatsapp, payments }: Props) {
           </TabPanel>
         )}
         {hasBuild && <TabPanel tabsId={TABS_ID} value="build" hidden={tab !== "build"}>
-          <div className={styles.filter}><DietFilter diets={shop.diets} active={active} /></div>
           <Builder shop={shop} active={active} add={add} />
         </TabPanel>}
         <TabPanel tabsId={TABS_ID} value="pacotes" hidden={tab !== "pacotes"}><PacksPanel shop={shop} lead={texts.packsLead} note={texts.packsNote} /></TabPanel>
