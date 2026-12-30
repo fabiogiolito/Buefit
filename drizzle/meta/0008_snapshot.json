@@ -1,5 +1,5 @@
 {
-  "id": "a5680980-8066-4de6-b03f-1a3553fc0910",
+  "id": "bdec7701-a1e2-4fa4-967e-d02b6515654d",
   "prevId": "957327c6-4eb3-45d2-95db-9e9975d2fb2c",
   "version": "7",
   "dialect": "postgresql",
@@ -109,214 +109,6 @@
       },
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.credit_movements": {
-      "name": "credit_movements",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "type": "always",
-            "name": "credit_movements_id_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "2147483647",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "customer_id": {
-          "name": "customer_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "credit_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "credit_source",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_cents": {
-          "name": "amount_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "order_id": {
-          "name": "order_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "payment_method_id": {
-          "name": "payment_method_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "received_on": {
-          "name": "received_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "key": {
-          "name": "key",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "credit_movements_customer_id_index": {
-          "name": "credit_movements_customer_id_index",
-          "columns": [
-            {
-              "expression": "customer_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "credit_movements_order_id_index": {
-          "name": "credit_movements_order_id_index",
-          "columns": [
-            {
-              "expression": "order_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "credit_movements_customer_id_customers_id_fk": {
-          "name": "credit_movements_customer_id_customers_id_fk",
-          "tableFrom": "credit_movements",
-          "tableTo": "customers",
-          "columnsFrom": [
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "credit_movements_order_id_orders_id_fk": {
-          "name": "credit_movements_order_id_orders_id_fk",
-          "tableFrom": "credit_movements",
-          "tableTo": "orders",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "credit_movements_payment_method_id_payment_methods_id_fk": {
-          "name": "credit_movements_payment_method_id_payment_methods_id_fk",
-          "tableFrom": "credit_movements",
-          "tableTo": "payment_methods",
-          "columnsFrom": [
-            "payment_method_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "credit_movements_user_id_users_id_fk": {
-          "name": "credit_movements_user_id_users_id_fk",
-          "tableFrom": "credit_movements",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "credit_movements_key_unique": {
-          "name": "credit_movements_key_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "key"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "credit_movements_sign": {
-          "name": "credit_movements_sign",
-          "value": "\"credit_movements\".\"amount_cents\" <> 0 and (\"credit_movements\".\"amount_cents\" > 0) = (\"credit_movements\".\"kind\" in ('atribuicao', 'devolucao'))"
-        },
-        "credit_movements_order": {
-          "name": "credit_movements_order",
-          "value": "(\"credit_movements\".\"order_id\" is not null) = (\"credit_movements\".\"kind\" in ('desconto', 'devolucao'))"
-        },
-        "credit_movements_key": {
-          "name": "credit_movements_key",
-          "value": "(\"credit_movements\".\"key\" is not null) = (\"credit_movements\".\"kind\" in ('atribuicao', 'retirada'))"
-        },
-        "credit_movements_paid": {
-          "name": "credit_movements_paid",
-          "value": "(\"credit_movements\".\"payment_method_id\" is not null) = (\"credit_movements\".\"kind\" = 'atribuicao' and \"credit_movements\".\"source\" = 'pago_antes') and (\"credit_movements\".\"received_on\" is not null) = (\"credit_movements\".\"payment_method_id\" is not null)"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.customers": {
@@ -1818,34 +1610,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "use_credits": {
-          "name": "use_credits",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "credit_cents": {
-          "name": "credit_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "trade_credit_cents": {
-          "name": "trade_credit_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "received_cents": {
-          "name": "received_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "packs": {
           "name": "packs",
           "type": "jsonb",
@@ -2017,18 +1781,6 @@
         "orders_manual_discount": {
           "name": "orders_manual_discount",
           "value": "\"orders\".\"manual_discount_cents\" between 0 and \"orders\".\"discount_cents\""
-        },
-        "orders_credits": {
-          "name": "orders_credits",
-          "value": "\"orders\".\"credit_cents\" between 0 and \"orders\".\"total_cents\" and \"orders\".\"trade_credit_cents\" between 0 and \"orders\".\"credit_cents\""
-        },
-        "orders_received": {
-          "name": "orders_received",
-          "value": "\"orders\".\"received_cents\" >= 0"
-        },
-        "orders_paid_covered": {
-          "name": "orders_paid_covered",
-          "value": "\"orders\".\"payment_status\" <> 'pago' or \"orders\".\"credit_cents\" + \"orders\".\"received_cents\" >= \"orders\".\"total_cents\""
         },
         "orders_paid_at": {
           "name": "orders_paid_at",
@@ -2937,6 +2689,19 @@
           "primaryKey": false,
           "notNull": true
         },
+        "orders_from": {
+          "name": "orders_from",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "orders_from_edited": {
+          "name": "orders_from_edited",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -3006,6 +2771,10 @@
         "weekly_menus_period": {
           "name": "weekly_menus_period",
           "value": "\"weekly_menus\".\"ends_on\" >= \"weekly_menus\".\"starts_on\""
+        },
+        "weekly_menus_orders_from": {
+          "name": "weekly_menus_orders_from",
+          "value": "(\"weekly_menus\".\"orders_from\" at time zone 'Europe/Lisbon')::date <= \"weekly_menus\".\"ends_on\""
         }
       },
       "isRLSEnabled": false
@@ -3101,24 +2870,6 @@
         "propria",
         "poke",
         "simples"
-      ]
-    },
-    "public.credit_kind": {
-      "name": "credit_kind",
-      "schema": "public",
-      "values": [
-        "atribuicao",
-        "retirada",
-        "desconto",
-        "devolucao"
-      ]
-    },
-    "public.credit_source": {
-      "name": "credit_source",
-      "schema": "public",
-      "values": [
-        "troca",
-        "pago_antes"
       ]
     },
     "public.order_status": {

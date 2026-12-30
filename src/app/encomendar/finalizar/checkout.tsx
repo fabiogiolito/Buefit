@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { Banner, Button, Calendar, Checkbox, Field, Input, PhoneInput, Text, Textarea } from "uizg";
-import { isWeekly, lineKey, type ShopData, type ShopZone } from "@/lib/cart";
+import { isWeekly, lineKey, menuDaysText, type ShopData, type ShopZone } from "@/lib/cart";
 import { formatDate } from "@/lib/dates";
 import type { DeliveryDay } from "@/lib/delivery";
 import { inPeriod } from "@/lib/menu";
@@ -169,8 +169,8 @@ function CheckoutForm(props: Props) {
         <section className={styles.box}>
           <fieldset className={styles.day} data-field="date" aria-describedby={dayText}>
             <legend>Dia de entrega</legend>
-            {current.menuClosed ? <MenuClosed endsOn={shop.menu?.endsOn} actions={<Button size="sm" onClick={removeWeekly}>Remover itens do menu</Button>} /> : <>
-            {current.weekly && shop.menu && <Text size="sm">Tens itens do menu da semana, que só se entregam até <b>{formatDate(shop.menu.endsOn)}</b>. Para outro dia, tira-os da encomenda.</Text>}
+            {current.menuClosed ? <MenuClosed actions={<Button size="sm" onClick={removeWeekly}>Remover itens do menu</Button>} /> : <>
+            {current.weekly && <Text size="sm">Tens itens do menu da semana. <b>{menuDaysText(days, shop.menu)}</b>. Para outro dia, tira-os da encomenda.</Text>}
             <Calendar locale="pt-PT" weekStartsOn={1} min={toLocal(available[0].date)} max={toLocal(days[days.length - 1].date)} value={chosen ? toLocal(chosen) : null}
               isDateDisabled={(d) => !available.some((day) => day.date === toText(d))} onChange={(d) => { setDate(toText(d)); setDayGone(null); }} />
             </>}

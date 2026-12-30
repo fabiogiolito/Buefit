@@ -131,7 +131,7 @@ export function CartPanel({ current, shop, zones, texts, whatsapp, payments, unl
       <div className={styles.cartList}>
         {notice && <Banner color="warning" title={notice} actionsPosition="bottom" actions={<Button size="sm" onClick={() => onNotice(null)}>Está bem</Button>} />}
         <CartNotices current={current} />
-        {current.menuClosed && <MenuClosed endsOn={shop.menu?.endsOn} actions={<Button size="sm" onClick={() => { removeWeekly(); focusHeading(); }}>Remover itens do menu</Button>} />}
+        {current.menuClosed && <MenuClosed actions={<Button size="sm" onClick={() => { removeWeekly(); focusHeading(); }}>Remover itens do menu</Button>} />}
         {!saved.length && (
           <div className={styles.empty}>
             <Text tone="muted">{texts.emptyCart}</Text>

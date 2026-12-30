@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { Drawer, Icon, TabPanel, Tabs } from "uizg";
-import { MAX_LINES, mergeLines, openDays, resolveCart, resolveItem, type CartLine, type CartRef, type ShopData, type ShopZone } from "@/lib/cart";
+import { MAX_LINES, mergeLines, menuDaysText, openDays, resolveCart, resolveItem, type CartLine, type CartRef, type ShopData, type ShopZone } from "@/lib/cart";
 import type { DeliveryDay } from "@/lib/delivery";
 import type { Settings } from "@/db/settings";
 import { Builder } from "./builder";
@@ -104,7 +104,7 @@ export function Shop({ shop, zones, days, texts, whatsapp, payments }: Props) {
         <div className={styles.filter}><DietFilter diets={shop.diets} active={active} /></div>
         <Tabs id={TABS_ID} aria-label="O que queres encomendar" className={styles.tabs} items={tabs} value={tab} onChange={openTab} />
         <TabPanel tabsId={TABS_ID} value="week" hidden={tab !== "week"}>
-          <WeekPanel shop={shop} active={active} add={add} lead={texts.weekLead} emptyText={texts.menuEmpty} closed={!openDays(days, true, shop.menu).length} onBuild={hasBuild ? () => openTab("build") : null} />
+          <WeekPanel shop={shop} active={active} add={add} lead={texts.weekLead} emptyText={texts.menuEmpty} closed={!openDays(days, true, shop.menu).length} deliveries={menuDaysText(days, shop.menu)} onBuild={hasBuild ? () => openTab("build") : null} />
         </TabPanel>
         {hasPoke && <TabPanel tabsId={TABS_ID} value="poke" hidden={tab !== "poke"}><PokePanel shop={shop} active={active} add={add} /></TabPanel>}
         {extras.length > 0 && (

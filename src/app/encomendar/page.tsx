@@ -15,7 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-/* Faz-se em cada visita: o menu depende do dia, e os dias de entrega dos pedidos já feitos. */
+/* Faz-se em cada visita: o menu depende da hora, e os dias de entrega dos pedidos já feitos. */
 async function Loaded() {
   const [catalog, menu, settings, zones, payments, days] = await Promise.all([getCatalog(), getActiveMenu(), getSettings(), getZones(), getPaymentMethods(), getDeliveryDays()]);
   return (

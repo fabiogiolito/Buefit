@@ -8,8 +8,9 @@ import { deliveryDays } from "@/lib/delivery";
 /* Dias de entrega desde hoje até ao horizonte. Sem cache: a capacidade muda a cada pedido.
    Ao criar um pedido, chamar lockDeliveryDate(tx, data) e só depois getDeliveryDays(tx), na mesma transação. */
 export async function getDeliveryDays(source: Db | Tx = db) {
+  // clock_timestamp() e não now(): numa transação, now() é a hora em que ela começou, antes de esperar pelo bloqueio.
   // A hora vem da base de dados: o Next não deixa ler o relógio antes de haver uma leitura dinâmica.
-  const [row] = await source.select({ rules: deliveryRules, now: sql<string>`now()` }).from(deliveryRules);
+  const [row] = await source.select({ rules: deliveryRules, now: sql<string>`clock_timestamp()` }).from(deliveryRules);
   if (!row) return [];
   const now = new Date(row.now);
   const today = lisbonNow(now).date;

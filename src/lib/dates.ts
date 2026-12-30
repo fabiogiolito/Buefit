@@ -16,6 +16,25 @@ export function lisbonNow(now = new Date()): { date: string; time: string } {
   return { date, time };
 }
 
+/* O contrário: o instante de uma data e hora de parede em Lisboa. Quando a hora recua, a que se repete é a
+   primeira das duas; quando avança, a que não existe passa para a seguinte (01:30 → 02:30). */
+export function lisbonInstant(date: string, time: string): Date {
+  const asUtc = Date.parse(`${date}T${time}:00Z`);
+  const summer = new Date(asUtc - 36e5);
+  const wall = lisbonNow(summer);
+  return wall.date === date && wall.time === time ? summer : new Date(asUtc);
+}
+
+/* 'AAAA-MM-DDTHH:MM' em Lisboa, o formato de <input type="datetime-local">. */
+export function toLisbonInput(instant: Date): string {
+  const { date, time } = lisbonNow(instant);
+  return `${date}T${time}`;
+}
+export function fromLisbonInput(value: string): Date | null {
+  const [, date, time] = value.match(/^(20\d{2}-\d{2}-\d{2})T((?:[01]\d|2[0-3]):[0-5]\d)$/) ?? [];
+  return date && isDate(date) ? lisbonInstant(date, time) : null;
+}
+
 export function addDays(date: string, days: number): string {
   const d = utc(date);
   d.setUTCDate(d.getUTCDate() + days);
@@ -55,6 +74,9 @@ export function formatDateTime(instant: Date): string {
   return new Intl.DateTimeFormat("pt-PT", { timeZone: TIME_ZONE, dateStyle: "short", timeStyle: "short" }).format(instant);
 }
 
+/* 'quinta-feira, 31 de dezembro, às 18:00' */
+export const formatMoment = (instant: Date) => `${formatDate(lisbonNow(instant).date)}, às ${lisbonNow(instant).time}`;
+
 /* '17:05' em Lisboa */
 export const formatTime = (instant: Date) => lisbonNow(instant).time;
 
@@ -72,4 +94,23 @@ export function formatRange(from: string, to: string, year = false): string {
   const end = `${Number(to.slice(8))}${month(to)}${y2}`;
   if (from === to) return end;
   return `${Number(from.slice(8))}${from.slice(0, 7) === to.slice(0, 7) ? "" : `${month(from)}${y1 === y2 ? "" : y1}`} a ${end}`;
+}
+
+/* Vários dias, por ordem: 'de segunda, 4 a sexta, 8 de janeiro' · 'de segunda, 4 a terça, 5 e de quinta, 7 a sexta, 8 de janeiro'
+   · 'na segunda, 4; na quarta, 6 e na sexta, 8 de janeiro'. Os dias que faltam pelo meio nunca ficam dentro de um intervalo. */
+export function datesText(dates: string[]): string {
+  const runs: string[][] = [];
+  for (const date of dates) {
+    const run = runs.at(-1);
+    if (run && addDays(run.at(-1)!, 1) === date) run[1] = date;
+    else runs.push([date]);
+  }
+  const named = runs.flat();
+  // O mês só se diz na última data de cada mês.
+  const name = (date: string) => {
+    const text = formatDate(date).replace("-feira", "");
+    return named[named.indexOf(date) + 1]?.slice(0, 7) === date.slice(0, 7) ? text.split(" de ")[0] : text;
+  };
+  const parts = runs.map(([from, to]) => (to ? `de ${name(from)} a ${name(to)}` : `${weekday(from) > 5 ? "no" : "na"} ${name(from)}`));
+  return [parts.slice(0, -1).join("; "), ...parts.slice(-1)].filter(Boolean).join(" e ");
 }
