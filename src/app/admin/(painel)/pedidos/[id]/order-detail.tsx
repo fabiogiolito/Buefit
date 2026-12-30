@@ -1,0 +1,63 @@
+"use client";
+
+import { useCallback, useState } from "react";
+import { Card, CopyButton, Text } from "uizg";
+import type { OrderView } from "@/db/orders";
+import { formatDateTime } from "@/lib/dates";
+import { orderNumber } from "@/lib/format";
+import { statusLabels } from "@/lib/orders";
+import { PaymentBadge, StatusBadge, WhatsAppButton } from "../badges";
+import type { FormOptions } from "../options";
+import { OrderForm } from "../order-form";
+import styles from "../pedidos.module.css";
+import { StatusActions } from "../status-actions";
+import { PaymentCard } from "./payment-card";
+
+type Props = { order: OrderView; options: FormOptions; methods: { id: number; name: string; active: boolean }[]; publicUrl: string };
+
+/* `order` chega fresco a cada mudança. O formulário trabalha sobre `base`, o pedido como estava quando
+   foi aberto ou gravado, e só passa para o novo se não tiver nada por gravar (ver OrderForm). */
+export function OrderDetail({ order, options, methods, publicUrl }: Props) {
+  const [base, setBase] = useState(order);
+  const [version, setVersion] = useState(order.version);
+  /* Mudar o estado ou o pagamento aqui não é um conflito com o formulário aberto, se ninguém mexeu no meio. */
+  const onVersion = useCallback((previous: string, next: string) => setVersion((v) => (v === previous ? next : v)), []);
+  const onSaved = useCallback((saved: OrderView) => { setBase(saved); setVersion(saved.version); }, []);
+
+  return (
+    <div className={styles.page}>
+      <div className={styles.head}>
+        <Text size="title" as="h1">Pedido {orderNumber(order.id)}</Text>
+        <StatusBadge status={order.status} />
+        <PaymentBadge status={order.paymentStatus} />
+      </div>
+      <div className={styles.headActions}>
+        <StatusActions id={order.id} status={order.status} onVersion={onVersion} className={styles.headStatus} />
+        <WhatsAppButton phone={order.phone}>Abrir WhatsApp</WhatsAppButton>
+        <CopyButton value={publicUrl} copiedLabel="Link copiado">Copiar link</CopyButton>
+      </div>
+      <div className={styles.columns}>
+        <div className={styles.side}>
+          <PaymentCard order={order} methods={methods} onVersion={onVersion} />
+        </div>
+        <div className={styles.form}>
+          <OrderForm key={base.version} order={base} fresh={order} version={version} options={options} onSaved={onSaved} />
+          <Card title="Histórico">
+            <ol className={styles.history}>
+              {order.history.map((h) => (
+                <li key={h.id}>
+                  <Text weight="medium">{h.from ? `${statusLabels[h.from]} → ${statusLabels[h.to]}` : `Pedido ${statusLabels[h.to].toLowerCase()}`}</Text>
+                  <Text size="sm" tone="muted">{formatDateTime(h.at)} · {h.by ?? "Loja"}</Text>
+                </li>
+              ))}
+            </ol>
+          </Card>
+        </div>
+      </div>
+      <div className={styles.bar} role="group" aria-label="Estado do pedido">
+        <StatusBadge status={order.status} />
+        <StatusActions id={order.id} status={order.status} onVersion={onVersion} className={styles.status} />
+      </div>
+    </div>
+  );
+}

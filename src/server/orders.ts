@@ -130,7 +130,7 @@ export async function getPublicOrder(token: string) {
   const [order] = await db.select({
     id: orders.id, status: orders.status, firstName: sql<string>`split_part(trim(coalesce(${orders.customerName}, '')), ' ', 1)`,
     zoneName: orders.zoneName, deliveryDate: orders.deliveryDate, packs: orders.packs,
-    subtotalCents: orders.subtotalCents, discountCents: orders.discountCents, deliveryFeeCents: orders.deliveryFeeCents, totalCents: orders.totalCents,
+    subtotalCents: orders.subtotalCents, discountCents: orders.discountCents, manualDiscountCents: orders.manualDiscountCents, deliveryFeeCents: orders.deliveryFeeCents, totalCents: orders.totalCents,
   }).from(orders).where(eq(orders.token, token));
   if (!order) return null;
   const items = await db.select({
