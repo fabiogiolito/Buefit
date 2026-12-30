@@ -12,6 +12,7 @@
     "start": "next start",
     "lint": "eslint && next typegen && tsc --noEmit",
     "test": "node --env-file-if-exists=.env.local --import ./scripts/test-hooks.ts --test \"src/**/*.test.ts\"",
+    "test:e2e": "node --env-file-if-exists=.env.local scripts/e2e.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.ts",
     "db:seed": "node --env-file-if-exists=.env.local scripts/seed.ts",

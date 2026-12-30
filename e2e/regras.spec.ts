@@ -1,0 +1,178 @@
+import { globSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+import { customerCodeHash, randomCustomerCode } from "../src/db/codes.ts";
+import { formatDate, isoWeek } from "../src/lib/dates.ts";
+import { addDessert, cents, confirmOrder, euro, fillCheckout, login, newIp, newPhone, openDays, orderByToken, placeOrder, query, totals, zoneField } from "./helpers.ts";
+
+test("6. um dia cheio fecha na loja", async ({ page, browser }) => {
+  const first = await placeOrder(page, "Capacidade Um");
+  const day = first.deliveryDate;
+  const [{ booked }] = await query<{ booked: number }>("select count(*)::int as booked from orders where delivery_date = $1 and status <> 'arquivado'", [day]);
+
+  const team = await browser.newPage();
+  await login(team);
+  const { year, week } = isoWeek(day);
+  await team.goto(`/admin/agenda?semana=${year}-${String(week).padStart(2, "0")}`);
+  await team.getByRole("button", { name: `Opções de ${formatDate(day)}` }).click();
+  await team.getByText("Mudar a capacidade").filter({ visible: true }).click();
+  await team.getByLabel("Encomendas nesse dia").fill(String(booked + 1));
+  await team.getByRole("button", { name: "Guardar" }).click();
+  await expect(team.getByText(`${booked + 1} encomendas`).first()).toBeVisible();
+  await team.close();
+
+  // Um segundo cliente com a página aberta antes de o dia encher: o servidor recusa.
+  const late = await (await browser.newContext()).newPage();
+  await newIp(late);
+  await addDessert(late);
+  await late.goto("/encomendar/finalizar");
+  await fillCheckout(late, { name: "Chegou Tarde", phone: newPhone() });
+
+  expect((await placeOrder(page, "Capacidade Dois")).deliveryDate).toBe(day);
+
+  await late.getByRole("button", { name: "Confirmar pedido" }).click();
+  await expect(late.getByText("Esse dia acabou de ficar cheio. Escolhe outro.").first()).toBeVisible();
+  await expect(late.locator(`[data-date="${day.replace(/-0/g, "-")}"]`)).toBeDisabled();
+  await openDays(late).first().click();
+  expect((await confirmOrder(late)).deliveryDate > day).toBe(true);
+  await late.context().close();
+  expect(await query("select 1 from orders where delivery_date = $1 and status <> 'arquivado'", [day])).toHaveLength(booked + 1);
+});
+
+test("7. sem sessão, o admin não devolve dados", async ({ page, playwright }) => {
+  const phone = newPhone();
+  const order = await placeOrder(page, "Segredo Bem Guardado", phone);
+  const [{ customer, week }] = await query<{ customer: number; week: string }>("select customer_id as customer, (select year || '-' || lpad(week::text, 2, '0') from weekly_menus limit 1) as week from orders where id = $1", [order.id]);
+  const paths = globSync("src/app/admin/**/{page.tsx,route.ts}").map((file) => file.replace("src/app", "").replace(/\/(page\.tsx|route\.ts)$/, "").replace("/(painel)", "")
+    .replace("/agenda/[dia]", `/agenda/${order.deliveryDate}`).replace("/pedidos/[id]", `/pedidos/${order.id}`).replace("/clientes/[id]", `/clientes/${customer}`).replace("[semana]", week));
+  expect(paths.length).toBeGreaterThan(20);
+  const urls = paths.flatMap((path) => (path.endsWith("[tipo]") ? ["pedidos", "itens", "totais", "creditos"].map((kind) => `${path.replace("[tipo]", kind)}?de=${order.deliveryDate}&ate=${order.deliveryDate}`) : [path]));
+  expect(urls.join()).not.toContain("[");
+
+  const visitor = await playwright.request.newContext({ baseURL: process.env.E2E_URL });
+  for (const url of urls) {
+    const response = await visitor.get(url, { maxRedirects: 0 });
+    const body = await response.text();
+    for (const secret of ["Segredo Bem Guardado", phone, order.reference, "Rua das Flores"]) expect(body, url).not.toContain(secret);
+    if (url.includes("/exportar/")) expect(response.status(), url).toBeGreaterThanOrEqual(300);
+    // Com a página enviada aos poucos, o redirecionamento pode vir dentro dela.
+    if (!url.endsWith("/entrar")) expect(response.status() >= 300 || body.includes("/admin/entrar"), url).toBe(true);
+  }
+  await visitor.dispose();
+  await page.goto(`/admin/pedidos/${order.id}`);
+  await expect(page).toHaveURL(/\/admin\/entrar/);
+});
+
+test("8. o desconto do cliente entra ao usar o código, já a finalizar", async ({ page }) => {
+  const code = randomCustomerCode();
+  const phone = newPhone();
+  await query("insert into customers (phone, name, access_code_hash, access_code_at, discount_percent) values ($1, 'Rita Desconto', $2, now(), 10)", [`+351${phone}`, customerCodeHash(code)]);
+  await newIp(page);
+  await addDessert(page);
+  await page.goto("/encomendar/finalizar");
+  await fillCheckout(page, { name: "Rita Desconto", phone });
+  const before = cents(await totals(page).locator("div").last().innerText());
+  const [{ fee }] = await query<{ fee: number }>("select fee_cents as fee from zones where name = $1", [(await zoneField(page).locator("option:checked").innerText()).split(" — ")[0]]);
+
+  await page.getByRole("button", { name: "Tens um código de cliente?" }).click();
+  await page.getByLabel("Código de cliente").fill(code);
+  await page.getByRole("button", { name: "Usar código" }).click();
+  const after = fee + (before - fee) - Math.round((before - fee) * 0.1);
+  await expect(page.getByText("Tens 10% de desconto.").last()).toBeVisible();
+  await expect(page.getByText(`O total passou de ${euro(before)} para ${euro(after)}.`)).toBeVisible();
+  const order = await confirmOrder(page);
+  expect(order.totalCents).toBe(after);
+});
+
+test("9. três códigos errados bloqueiam, mas dá para encomendar sem entrar", async ({ page }) => {
+  await newIp(page);
+  await addDessert(page);
+  await page.goto("/encomendar/finalizar");
+  await page.getByRole("button", { name: "Tens um código de cliente?" }).click();
+  for (let i = 0; i < 3; i++) {
+    await page.getByLabel("Código de cliente").fill(randomCustomerCode());
+    await page.getByRole("button", { name: "Usar código" }).click();
+    await expect(page.getByText("Este código não está certo.")).toBeVisible();
+  }
+  await expect(page.getByText(/Podes tentar outra vez daqui a/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Usar código" })).toBeDisabled();
+  await fillCheckout(page, { name: "Sem Código", phone: newPhone() });
+  expect((await confirmOrder(page)).status).toBe("criado");
+});
+
+test("10. aprovar para outro dia, com a mensagem e a cozinha desse dia", async ({ page }) => {
+  const order = await placeOrder(page, "Muda de Dia");
+  await login(page);
+  await page.goto(`/admin/pedidos/${order.id}`);
+  await page.getByRole("main").getByRole("button", { name: /^Aprovar|^Mudar estado/ }).first().click();
+  await page.getByText("Mudar para aprovado").filter({ visible: true }).click();
+  const dialog = page.getByRole("dialog", { name: /Aprovar|aprovado/ });
+  const days = dialog.getByRole("radio");
+  await expect(days.first()).toBeVisible();
+  const chosen = await days.evaluateAll((all) => all.findIndex((radio) => (radio as HTMLInputElement).checked));
+  await dialog.locator("label").filter({ has: page.getByRole("radio") }).nth(chosen === 0 ? 1 : 0).click();
+  await dialog.getByRole("button", { name: "Aprovar", exact: true }).click();
+  await expect(dialog).toContainText("Pedido aprovado para");
+  const moved = await orderByToken(order.token);
+  expect(moved.deliveryDate).not.toBe(order.deliveryDate);
+  await expect(dialog).toContainText(`Pedido aprovado para ${formatDate(moved.deliveryDate)}`);
+  await expect(dialog).toContainText(`Entregamos ${formatDate(moved.deliveryDate)}`);
+  await page.goto(`/admin/cozinha?dia=${moved.deliveryDate}`);
+  await expect(page.locator(".cozinha-date")).toContainText(formatDate(moved.deliveryDate));
+  await expect(page.getByRole("heading", { name: "Sobremesas" })).toBeVisible();
+});
+
+test("11. o aviso de pedido confirmado sai uma vez, e anular a tempo não o envia", async ({ page }) => {
+  test.setTimeout(100_000);
+  const notices = (id: number) => query<{ status: string; attempts: number }>("select status, attempts from order_notices where order_id = $1", [id]);
+  const turn = async (on: boolean) => {
+    await page.goto("/admin/loja");
+    await page.getByRole("switch", { name: /^Pedido confirmado/ }).setChecked(on);
+    await page.getByRole("button", { name: "Gravar", exact: true }).click();
+    await expect.poll(async () => (await query("select 1 from settings where key = 'notices' and (value->>'confirmed')::boolean = $1", [on])).length).toBe(1);
+  };
+  await login(page);
+  await turn(true); // sem as chaves da Meta, o envio fica "simulado"
+  try {
+    const [kept, undone] = [await placeOrder(page, "Aviso Sim"), await placeOrder(page, "Aviso Não")];
+    for (const { id } of [kept, undone]) {
+      await page.goto(`/admin/pedidos/${id}`);
+      await page.getByRole("button", { name: /^Mudar estado de/ }).click();
+      await page.getByText("Mudar para aprovado").filter({ visible: true }).click();
+      const dialog = page.getByRole("dialog", { name: /Aprovar|aprovado/ });
+      await dialog.getByRole("button", { name: "Aprovar", exact: true }).click();
+      await expect(dialog).toContainText("Pedido aprovado para");
+      expect(await notices(id)).toEqual([{ status: "por_enviar", attempts: 0 }]);
+      if (id === undone.id) {
+        await dialog.getByRole("button", { name: "Anular" }).click();
+        await expect.poll(async () => (await orderByToken(undone.token)).status).toBe("criado");
+      } else await dialog.getByRole("button", { name: "Fechar" }).click();
+    }
+    await expect.poll(() => notices(kept.id), { timeout: 45_000, intervals: [2000] }).toEqual([{ status: "simulado", attempts: 1 }]);
+    await page.waitForTimeout(3000); // o do segundo pedido venceu logo a seguir
+    await page.goto("/admin/pedidos"); // abrir os pedidos envia o que ficou para trás
+    await page.waitForTimeout(1000);
+    expect(await notices(kept.id)).toEqual([{ status: "simulado", attempts: 1 }]);
+    expect((await notices(undone.id)).every(({ status, attempts }) => status === "por_enviar" && attempts === 0)).toBe(true);
+  } finally {
+    await turn(false);
+  }
+});
+
+test("12. um separador antigo é avisado de que há uma versão nova", async ({ page }) => {
+  await login(page);
+  await page.goto("/admin/pedidos");
+  const text = page.getByText("Há uma versão nova. Recarrega a página.");
+  const focus = () => expect(async () => { // repete até a página estar pronta para ouvir
+    const checked = page.waitForResponse("**/api/versao", { timeout: 1000 });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await checked;
+  }).toPass();
+  await focus();
+  await expect(text).toBeHidden();
+  await page.route("**/api/versao", (route) => route.fulfill({ body: "dpl_seguinte" }));
+  await focus();
+  await expect(text).toBeVisible();
+  await page.unroute("**/api/versao");
+  await page.getByRole("button", { name: "Recarregar" }).click();
+  await expect(text).toBeHidden();
+});
