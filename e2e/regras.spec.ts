@@ -126,7 +126,7 @@ test("11. o aviso de pedido confirmado sai uma vez, e anular a tempo não o envi
   const notices = (id: number) => query<{ status: string; attempts: number }>("select status, attempts from order_notices where order_id = $1", [id]);
   const turn = async (on: boolean) => {
     await page.goto("/admin/loja");
-    await page.getByRole("switch", { name: /^Pedido confirmado/ }).setChecked(on);
+    await page.locator("label").filter({ hasText: "Pedido confirmado" }).click();
     await page.getByRole("button", { name: "Gravar", exact: true }).click();
     await expect.poll(async () => (await query("select 1 from settings where key = 'notices' and (value->>'confirmed')::boolean = $1", [on])).length).toBe(1);
   };
