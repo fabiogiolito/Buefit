@@ -11,6 +11,7 @@ import type { FormOptions } from "../options";
 import { OrderForm } from "../order-form";
 import styles from "../pedidos.module.css";
 import { StatusActions } from "../status-actions";
+import { CreditsCard } from "./credits-card";
 import { PaymentCard } from "./payment-card";
 
 type Props = { order: OrderView; options: FormOptions; methods: { id: number; name: string; active: boolean }[]; publicUrl: string };
@@ -32,7 +33,7 @@ export function OrderDetail({ order, options, methods, publicUrl }: Props) {
         <PaymentBadge status={order.paymentStatus} />
       </div>
       <div className={styles.headActions}>
-        <StatusActions id={order.id} status={order.status} onVersion={onVersion} className={styles.headStatus} />
+        <StatusActions order={order} onVersion={onVersion} className={styles.headStatus} />
         {!order.erased && (
           <>
             <WhatsAppButton phone={order.phone}>Abrir WhatsApp</WhatsAppButton>
@@ -42,6 +43,7 @@ export function OrderDetail({ order, options, methods, publicUrl }: Props) {
       </div>
       <div className={styles.columns}>
         <div className={styles.side}>
+          <CreditsCard order={order} onVersion={onVersion} />
           <PaymentCard order={order} methods={methods} onVersion={onVersion} />
         </div>
         <div className={styles.form}>
@@ -60,7 +62,7 @@ export function OrderDetail({ order, options, methods, publicUrl }: Props) {
       </div>
       <div className={styles.bar} role="group" aria-label="Estado do pedido">
         <StatusBadge status={order.status} />
-        <StatusActions id={order.id} status={order.status} onVersion={onVersion} className={styles.status} />
+        <StatusActions order={order} onVersion={onVersion} className={styles.status} />
       </div>
     </div>
   );

@@ -2,10 +2,12 @@
    Recebe sempre a ligação ou a transação; a sessão verifica-se em quem chama. */
 import { and, asc, eq, gte, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
 import { awaitsDelivery, daysLosingDelivery, type DeliveryPlan } from "../lib/delivery.ts";
+import type { CreditChange } from "../lib/credits.ts";
 import type { OrderStatus, PaymentStatus } from "../lib/orders.ts";
 import { inRoute, isMeal, routeGroups, routeStatuses } from "../lib/route.ts";
 import { lisbonNow } from "../lib/dates.ts";
 import type { Db, Tx } from "./index.ts";
+import { waitingBalance } from "./credits.ts";
 import { changeStatus, restoreOrder, savePayment } from "./orders.ts";
 import * as t from "./schema.ts";
 
@@ -56,7 +58,8 @@ export async function dayOrders(db: Source, date: string) {
   const rows = await db.select({
     id: orders.id, token: orders.token, status: orders.status, name: customerName, phone: orders.customerPhone,
     zoneId: orders.zoneId, zoneName: orders.zoneName, address: orders.address, notes: orders.notes, internalNotes: orders.internalNotes, routePosition: orders.routePosition,
-    totalCents: orders.totalCents, paymentStatus: orders.paymentStatus, paymentMethodId: orders.paymentMethodId, methodName: t.paymentMethods.name, paidAt: orders.paidAt,
+    totalCents: orders.totalCents, useCredits: orders.useCredits, creditCents: orders.creditCents, receivedCents: orders.receivedCents, balanceCents: waitingBalance,
+    paymentStatus: orders.paymentStatus, paymentMethodId: orders.paymentMethodId, methodName: t.paymentMethods.name, paidAt: orders.paidAt,
     reminderSentAt: orders.reminderSentAt, reminderBy: users.name,
   }).from(orders).leftJoin(customers, eq(customers.id, orders.customerId))
     .leftJoin(t.paymentMethods, eq(t.paymentMethods.id, orders.paymentMethodId)).leftJoin(users, eq(users.id, orders.reminderUserId))
@@ -86,7 +89,8 @@ export async function saveRoute(db: Source, date: string, ids: number[]) {
   });
 }
 
-export type DeliveryChange = { ok: true } | { ok: false; current: OrderStatus | null };
+/* `credits` só vem quando houve créditos descontados ou devolvidos. */
+export type DeliveryChange = { ok: true; credits?: CreditChange } | { ok: false; current: OrderStatus | null };
 
 /* Repetir não faz nada: o histórico só ganha uma linha quando o estado muda mesmo. */
 export async function setDelivered(db: Source, id: number, delivered: boolean, userId: number): Promise<DeliveryChange> {
@@ -97,10 +101,12 @@ export async function setDelivered(db: Source, id: number, delivered: boolean, u
   const result = delivered ? await changeStatus(db, id, status, "entregue", userId) : await restoreOrder(db, id, userId, "entregue");
   // Dois toques ao mesmo tempo: o segundo encontra o trabalho feito.
   if (!result.ok && result.current && inRoute(result.current) && (result.current === "entregue") === delivered) return { ok: true };
-  return result.ok ? { ok: true } : result;
+  if (!result.ok) return result;
+  const { credits } = result;
+  return { ok: true, ...(credits.beforeCents !== credits.afterCents && { credits }) };
 }
 
-export type PreviousPayment = { status: PaymentStatus; hadMethod: boolean };
+export type PreviousPayment = { status: PaymentStatus; hadMethod: boolean; receivedCents: number };
 
 /* Marca como pago hoje. `previous` serve para desfazer; vem a null se outra pessoa já o tinha cobrado. */
 export async function markPaid(db: Source, id: number, methodId: number | null): Promise<{ ok: true; previous: PreviousPayment | null } | { ok: false; reason: "estado" | "metodo" }> {
@@ -113,7 +119,7 @@ export async function markPaid(db: Source, id: number, methodId: number | null):
       if (!method) return { ok: false, reason: "metodo" };
     }
     await savePayment(tx, id, { status: "pago", ...(!row.paymentMethodId && { methodId }) });
-    return { ok: true, previous: { status: row.paymentStatus, hadMethod: row.paymentMethodId !== null } };
+    return { ok: true, previous: { status: row.paymentStatus, hadMethod: row.paymentMethodId !== null, receivedCents: row.receivedCents } };
   });
 }
 

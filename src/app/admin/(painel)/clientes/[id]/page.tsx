@@ -3,15 +3,19 @@ import Link from "next/link";
 import { asc, eq, or } from "drizzle-orm";
 import { Badge, Button, Card, Text } from "uizg";
 import { db } from "@/db";
+import { listMovements } from "@/db/credits";
 import { zones } from "@/db/schema";
-import { formatDate } from "@/lib/dates";
+import { moneyDetail } from "@/lib/credits";
+import { formatDate, lisbonNow } from "@/lib/dates";
 import { formatEuro, orderNumber } from "@/lib/format";
 import { itemTitle } from "@/lib/orders";
 import { formatPhone } from "@/lib/phone";
 import { requireUser } from "@/server/auth";
+import { getPaymentMethods } from "@/server/settings";
 import { PaymentBadge, StatusBadge, WhatsAppButton } from "../../pedidos/badges";
 import css from "../clientes.module.css";
 import { frequency, inactiveLabel, waitingLabel } from "../query";
+import { Credits } from "./credits";
 import { CustomerForm } from "./customer-form";
 import { EraseCustomer } from "./erase";
 import { loadCustomer } from "./load";
@@ -23,6 +27,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const customer = await loadCustomer((await params).id);
   const zoneRows = await db.select({ id: zones.id, name: zones.name }).from(zones)
     .where(or(eq(zones.active, true), customer.zoneId ? eq(zones.id, customer.zoneId) : undefined)).orderBy(asc(zones.position), asc(zones.id));
+  const [movements, methods] = await Promise.all([listMovements(db, customer.id), getPaymentMethods()]);
   const { history } = customer;
   const day = (date: string | null) => (date ? formatDate(date, "numeric") : "—");
 
@@ -39,7 +44,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <Card>
         <dl className={css.summary}>
           <div><dt>Encomendas</dt><dd>{customer.orders}{customer.waiting > 0 && <span>{waitingLabel(customer.waiting)}</span>}</dd></div>
-          <div><dt>Valor acumulado</dt><dd>{formatEuro(customer.totalCents)}<span>{formatEuro(customer.paidCents)} cobrados</span><span>{formatEuro(customer.dueCents)} a cobrar</span></dd></div>
+          <div><dt>Valor acumulado</dt><dd>{formatEuro(customer.totalCents)}<span>{formatEuro(customer.paidCents)} cobrados</span>{customer.prepaidCents > 0 && <span>{formatEuro(customer.prepaidCents)} em créditos pagos antes</span>}<span>{formatEuro(customer.dueCents)} a cobrar</span>{customer.tradeCents > 0 && <span>Fora da soma: {formatEuro(customer.tradeCents)} em créditos de troca</span>}</dd></div>
           <div><dt>Frequência</dt><dd>{frequency(customer.everyDays)}</dd></div>
           <div><dt>Primeira compra</dt><dd>{day(customer.firstDate)}</dd></div>
           <div><dt>Última compra</dt><dd>{day(customer.lastDate)}</dd></div>
@@ -61,16 +66,18 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                     <Text as="span" numeric weight="medium" className={css.total}>{formatEuro(order.totalCents)}</Text>
                   </div>
                   <Text size="sm">{order.items.map((i) => `${i.quantity}× ${itemTitle(i)}${i.sizeName ? ` ${i.sizeName}` : ""}`).join(" · ")}</Text>
-                  <div className={css.row}><StatusBadge status={order.status} /><PaymentBadge status={order.paymentStatus} /></div>
+                  <div className={css.row}><StatusBadge status={order.status} /><PaymentBadge status={order.paymentStatus} />{moneyDetail(order) && <Text as="span" size="sm" tone="muted">{moneyDetail(order)}</Text>}</div>
                 </li>
               ))}
             </ol>
           </Card>
         </div>
         <div>
+          <Credits id={customer.id} tradeCents={customer.tradeBalanceCents} prepaidCents={customer.balanceCents - customer.tradeBalanceCents} movements={movements}
+            methods={methods.map(({ id, name }) => ({ id, name }))} today={lisbonNow().date} />
           <CustomerForm id={customer.id} version={customer.version} zones={zoneRows} oldPhones={customer.oldPhones.map(formatPhone)}
             saved={{ name: customer.name ?? "", phone: formatPhone(customer.phone), address: customer.address, zoneId: customer.zoneId ? String(customer.zoneId) : "", notes: customer.notes }} />
-          <EraseCustomer id={customer.id} name={customer.name || "este cliente"}
+          <EraseCustomer id={customer.id} balanceCents={customer.balanceCents} name={customer.name || "este cliente"}
             undelivered={history.filter((o) => o.status !== "arquivado" && o.status !== "entregue").map((o) => o.id)}
             unpaid={history.filter((o) => o.status === "entregue" && o.paymentStatus !== "pago").map((o) => o.id)} />
         </div>

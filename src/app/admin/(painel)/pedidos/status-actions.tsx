@@ -5,7 +5,9 @@ import { Button, Dropdown, ListDivider, ListItem, toast, type ToastOptions } fro
 import type { StatusResult } from "@/db/orders";
 import { orderNumber } from "@/lib/format";
 import { nextStep, orderStatuses, statusLabels, type OrderStatus } from "@/lib/orders";
+import { creditMessage, isConfirmed } from "@/lib/credits";
 import { restore, setStatus } from "./actions";
+import { confirmCredits, type CreditOrder } from "./confirm-credits";
 import { attempt } from "../attempt";
 
 /* Só a última mudança se anula pela notificação: várias empilhadas tapavam a lista no telemóvel. */
@@ -16,16 +18,16 @@ const announce = (options: ToastOptions) => {
 };
 
 type Props = {
-  id: number;
-  status: OrderStatus;
+  order: CreditOrder;
   /* Avisa o formulário aberto da nova versão do pedido. */
   onVersion?: (previous: string, version: string) => void;
   className?: string;
 };
 
 /* O passo seguinte num toque, e um menu para ir para qualquer outro estado ou arquivar. */
-export function StatusActions({ id, status, onVersion, className }: Props) {
+export function StatusActions({ order, onVersion, className }: Props) {
   const [pending, startTransition] = useTransition();
+  const { id, status } = order;
   const next = nextStep[status];
 
   const run = (action: () => Promise<StatusResult>) => startTransition(async () => {
@@ -43,14 +45,16 @@ export function StatusActions({ id, status, onVersion, className }: Props) {
     onVersion?.(result.previousVersion, result.version);
     announce({
       title: `${orderNumber(id)}: ${statusLabels[to]}`,
-      description: to === "aprovado" && result.paymentStatus === "por_combinar" ? "Falta registar o método de pagamento." : undefined,
+      description: [creditMessage(result.credits), to === "aprovado" && result.paymentStatus === "por_combinar" && "Falta registar o método de pagamento."].filter(Boolean).join(" ") || undefined,
       color: "success",
       duration: 8000,
       actions: (dismiss) => <Button size="sm" onClick={() => { dismiss(); run(() => setStatus(id, to, from)); }}>Anular</Button>,
     });
   });
   // Um segundo toque enquanto o primeiro não acabou não faz nada.
-  const change = (to: OrderStatus) => pending || run(() => setStatus(id, status, to));
+  const change = async (to: OrderStatus) => {
+    if (!pending && (!isConfirmed(to) || await confirmCredits(order))) run(() => setStatus(id, status, to));
+  };
 
   if (status === "arquivado") {
     return (

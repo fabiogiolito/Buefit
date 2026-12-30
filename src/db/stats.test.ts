@@ -33,6 +33,7 @@ const today = "2026-10-20";
 type Item = { kind: "semanal" | "propria" | "poke" | "simples"; name: string; size?: string; quantity: number; unit: number; parts?: { ingredient?: number; poke?: number; role: string; name: string }[] };
 
 async function fixture(tx: Tx) {
+  await tx.delete(t.creditMovements);
   await tx.delete(t.orders);
   await tx.delete(t.customers);
   const categories = await tx.select().from(t.categories);
@@ -51,7 +52,7 @@ async function fixture(tx: Tx) {
     const subtotalCents = items.reduce((sum, i) => sum + i.unit * i.quantity, 0);
     const [order] = await tx.insert(t.orders).values({
       token: crypto.randomUUID(), idempotencyKey: crypto.randomUUID(), status, customerId: customer.id, customerName: customer.name, customerPhone: customer.phone, zoneId, zoneName, address: "Rua Reservada 1", notes: "Nota da cliente", internalNotes: "Nota da equipa",
-      deliveryDate, paymentMethodId, paymentStatus, paidAt: paymentStatus === "pago" ? new Date() : null, subtotalCents, discountCents: discount, deliveryFeeCents: fee, totalCents: subtotalCents - discount + fee,
+      deliveryDate, paymentMethodId, paymentStatus, paidAt: paymentStatus === "pago" ? new Date() : null, subtotalCents, discountCents: discount, deliveryFeeCents: fee, totalCents: subtotalCents - discount + fee, receivedCents: paymentStatus === "pago" ? subtotalCents - discount + fee : 0,
     }).returning();
     for (const { kind, name, size, quantity, unit, parts } of items) {
       const category = categories.find((c) => c.kind === kind && (kind !== "simples" || c.name === "Sopas"))!;
@@ -76,7 +77,7 @@ async function fixture(tx: Tx) {
 }
 
 const list = (tx: Tx, patch: Partial<Parameters<typeof listCustomers>[1]> = {}, day = today, inactiveDays = 45) =>
-  listCustomers(tx, { search: "", sort: "ultima", ascending: false, inactive: false, page: 1, ...patch }, day, inactiveDays);
+  listCustomers(tx, { search: "", sort: "ultima", ascending: false, only: null, page: 1, ...patch }, day, inactiveDays);
 
 test("totais, período anterior e nunca recebidos", options, inTransaction(async (tx) => {
   await fixture(tx);
@@ -96,7 +97,7 @@ test("dias, semanas, métodos e zonas", options, inTransaction(async (tx) => {
   assert.deepEqual(new Set(days.map((d) => d.start)).size, 31);
   const day = days.find((d) => d.start === "2026-10-16")!;
   assert.deepEqual([day.orders, day.meals, day.totalCents], [2, 2, 4630]);
-  assert.deepEqual(days[0], { start: "2026-10-01", orders: 0, meals: 0, subtotalCents: 0, discountCents: 0, feeCents: 0, paidCents: 0, dueCents: 0, totalCents: 0 });
+  assert.deepEqual(days[0], { start: "2026-10-01", orders: 0, meals: 0, subtotalCents: 0, discountCents: 0, feeCents: 0, paidCents: 0, prepaidCents: 0, dueCents: 0, tradeCents: 0, totalCents: 0 });
 
   const weeks = await stats.totalsByTime(tx, october, "semana");
   assert.deepEqual(weeks.map((w) => [w.start, w.totalCents]), [["2026-09-28", 7800], ["2026-10-05", 0], ["2026-10-12", 4630], ["2026-10-19", 0], ["2026-10-26", 0]]);
@@ -152,8 +153,8 @@ test("exportações: a coluna total soma a receita do ecrã", options, inTransac
   const totals = await table("totais");
   const view = (name: string) => totals.filter((row) => row[0] === `"${name}"`);
   for (const name of ["Período", "Dia", "Mês", "Método", "Zona"]) assert.equal(view(name).reduce((sum, row) => sum + cents(row[9]), 0), 12430, name);
-  assert.deepEqual(view("Nunca recebidos")[0].slice(2), ["1", "1", "7,60", "0,00", "4,00", "", "", ""]);
-  for (const kind of ["pedidos", "itens", "totais"] as const) assert.doesNotMatch(await exportKinds[kind](tx, october), /Nota da equipa|Nota interna/);
+  assert.deepEqual(view("Nunca recebidos")[0].slice(2), ["1", "1", "7,60", "0,00", "4,00", "", "", "", "", ""]);
+  for (const kind of ["pedidos", "itens", "totais", "creditos"] as const) assert.doesNotMatch(await exportKinds[kind](tx, october), /Nota da equipa|Nota interna/);
 }));
 
 test("clientes: valores, ordenação, pesquisa e quem deixou de comprar", options, inTransaction(async (tx) => {
@@ -167,7 +168,7 @@ test("clientes: valores, ordenação, pesquisa e quem deixou de comprar", option
   assert.deepEqual(pick(find(ana.id)), [2, 10480, 14, "2026-10-16", 0]);
   assert.deepEqual(pick(find(bruno.id)), [2, 3260, 16, "2026-10-16", 1]);
   assert.deepEqual(pick(find(only.id)), [0, 0, null, null, 1]);
-  assert.deepEqual(counts, { all: 3, inactive: 0 });
+  assert.deepEqual(counts, { all: 3, inactive: 0, credits: 0 });
 
   const ids = async (patch: object, day?: string) => (await list(tx, patch, day)).customers.map((c) => c.id);
   assert.deepEqual(await ids({ sort: "valor" }), [ana.id, bruno.id, only.id]);
@@ -176,9 +177,9 @@ test("clientes: valores, ordenação, pesquisa e quem deixou de comprar", option
   for (const search of ["avila BRUNO", "900 000 902", "+351 900000902", "00351900000902"]) assert.deepEqual(await ids({ search }), [bruno.id], search);
   assert.deepEqual(await ids({ search: "%" }), []);
 
-  assert.deepEqual(await ids({ inactive: true }, "2026-11-30"), []); // 45 dias certos ainda não contam
-  const late = await list(tx, { inactive: true }, "2026-12-01");
-  assert.deepEqual([late.counts, late.customers[0].daysSince], [{ all: 3, inactive: 2 }, 46]);
+  assert.deepEqual(await ids({ only: "inativos" }, "2026-11-30"), []); // 45 dias certos ainda não contam
+  const late = await list(tx, { only: "inativos" }, "2026-12-01");
+  assert.deepEqual([late.counts, late.customers[0].daysSince], [{ all: 3, inactive: 2, credits: 0 }, 46]);
   assert.equal((await list(tx, {}, "2026-10-01")).customers.find((c) => c.id === ana.id)!.daysSince, -15);
 
   const profile = await getCustomer(tx, ana.id, today, 45);
@@ -267,6 +268,6 @@ test("exportar sem sessão é recusado antes de ler seja o que for", async () =>
       ? { url: "data:text/javascript,export const cookies = async () => ({ get() {} }); export const headers = async () => new Headers();", shortCircuit: true } : next(specifier, context)),
   });
   const { GET } = await import("@/app/admin/exportar/[tipo]/route.ts" as string);
-  for (const tipo of ["pedidos", "itens", "totais", "outro"])
+  for (const tipo of ["pedidos", "itens", "totais", "creditos", "outro"])
     await assert.rejects(GET(new Request("http://localhost/admin/exportar/x"), { params: Promise.resolve({ tipo }) }), (e: { digest?: string }) => /^NEXT_REDIRECT;.*\/admin\/entrar/.test(e.digest ?? ""));
 });

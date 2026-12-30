@@ -2,8 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { Banner, Button, Card, Field, Input, Select, Text, Textarea, toast } from "uizg";
+import { Banner, Button, Card, Checkbox, Field, Input, Select, Text, Textarea, toast } from "uizg";
 import type { DraftErrors, KnownCustomer, OrderDraft, OrderView, ViewLine } from "@/db/orders";
+import { creditMessage, isConfirmed, settle } from "@/lib/credits";
 import { euroInput, formatEuro, orderNumber } from "@/lib/format";
 import { itemTitle, type OrderAmounts } from "@/lib/orders";
 import { formatPhone } from "@/lib/phone";
@@ -23,6 +24,7 @@ const fieldsOf = (order: OrderView | null): Fields => ({
   deliveryDate: order?.deliveryDate ?? "", name: order?.name ?? "", phone: order ? formatPhone(order.phone) : "", zoneId: order ? String(order.zoneId) : "",
   address: order?.address ?? "", notes: order?.notes ?? "", internalNotes: order?.internalNotes ?? "",
   fee: order ? euroInput(order.amounts.feeCents) : "0,00", discount: order?.amounts.manualDiscountCents ? euroInput(order.amounts.manualDiscountCents) : "",
+  useCredits: false,
 });
 /* Só o que o servidor pode receber: ids, referências e quantidades, nunca preços. */
 const draftOf = (fields: Fields, lines: ViewLine[]): OrderDraft =>
@@ -98,7 +100,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
     const zone = options.zones.find((z) => String(z.id) === zoneId);
     set({ zoneId, ...(zone && { fee: euroInput(zone.feeCents) }) });
   };
-  const text = (name: keyof Fields) => ({ value: fields[name], onChange: (e: { target: { value: string } }) => set({ [name]: e.target.value }) });
+  const text = (name: Exclude<keyof Fields, "useCredits">) => ({ value: fields[name], onChange: (e: { target: { value: string } }) => set({ [name]: e.target.value }) });
 
   /* Importar outra vez substitui o que veio do código anterior e mantém o que se acrescentou à mão. */
   const importLegacy = (read: LegacyRead) => {
@@ -127,12 +129,20 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
     if (!result) return;
     if (result.ok) {
       onSaved(result.order);
-      toast({ title: `${orderNumber(order.id)} gravado`, color: "success" });
+      toast({ title: `${orderNumber(order.id)} gravado`, description: result.credits && creditMessage(result.credits), color: "success" });
     } else if (result.reason === "invalid") showErrors(result.errors);
     else setConflict(true);
   });
 
-  const paidDifference = fresh?.paymentStatus === "pago" && order && amounts.totalCents !== order.amounts.totalCents;
+  /* Gravar um pedido só mantém ou devolve créditos. Num pedido novo mostra-se o que se vai descontar ao aprovar. */
+  const { totalCents } = amounts;
+  const balanceCents = order ? 0 : customer?.balanceCents ?? 0;
+  const { creditCents, receivedCents } = fresh ?? { creditCents: 0, receivedCents: 0 };
+  const money = settle({ totalCents, creditCents, receivedCents }, {
+    active: fresh ? fresh.erased || (fresh.useCredits && isConfirmed(fresh.status)) : fields.useCredits, draw: !fresh, balanceCents,
+  });
+  const extraCents = receivedCents + money.creditCents - totalCents;
+  const totalChanged = order && totalCents !== order.amounts.totalCents;
   const current = options.zones.find((z) => String(z.id) === fields.zoneId);
   return (
     <form ref={form} className={styles.form} noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
@@ -165,7 +175,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
         <div className={styles.stack}>
           {order?.erased ? <Banner title="Cliente apagado" description="O nome, o telemóvel, a morada e as notas deste pedido foram apagados." /> : (
             <div className={styles.pair}>
-              <Field label="Telemóvel" hint={errors.phone} error={!!errors.phone}><Input type="tel" autoComplete="off" {...text("phone")} /></Field>
+              <Field label="Telemóvel" hint={errors.phone} error={!!errors.phone}><Input type="tel" autoComplete="off" {...text("phone")} onChange={(e) => set({ phone: e.target.value, useCredits: false })} /></Field>
               <Field label="Nome" hint={errors.name} error={!!errors.name}><Input autoComplete="off" maxLength={120} {...text("name")} /></Field>
             </div>
           )}
@@ -182,6 +192,9 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
                 }}>Usar dados anteriores</Button>
               )}
             />
+          )}
+          {balanceCents > 0 && (
+            <Checkbox checked={fields.useCredits} onChange={(e) => set({ useCredits: e.target.checked })} label="Usar créditos do cliente" description={`Saldo: ${formatEuro(balanceCents)}. Descontam-se ao aprovar.`} />
           )}
           <Field label="Dia de entrega" hint={errors.deliveryDate} error={!!errors.deliveryDate}><Input type="date" {...text("deliveryDate")} /></Field>
           {dayWarning && <Banner color="warning" title={dayWarning} description="Podes gravar na mesma." />}
@@ -216,12 +229,17 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
             <dd>{formatEuro(-amounts.packDiscountCents)}</dd>
             <dt>Desconto manual</dt><dd>{formatEuro(-amounts.manualDiscountCents)}</dd>
             <dt>Taxa de entrega</dt><dd>{formatEuro(amounts.feeCents)}</dd>
-            <dt className={styles.grand}>Total</dt><dd className={styles.grand}>{formatEuro(amounts.totalCents)}</dd>
+            <dt className={styles.grand}>Total</dt><dd className={styles.grand}>{formatEuro(totalCents)}</dd>
+            {money.creditCents > 0 && <><dt>{order ? "Créditos" : "Créditos, ao aprovar"}</dt><dd>{formatEuro(-money.creditCents)}</dd></>}
+            {receivedCents > 0 && <><dt>Já recebido</dt><dd>{formatEuro(-receivedCents)}</dd></>}
+            {(money.creditCents > 0 || receivedCents > 0) && <><dt>Falta cobrar</dt><dd>{formatEuro(money.dueCents)}</dd></>}
           </dl>
           <span className="visually-hidden" role="status">Total {formatEuro(amounts.totalCents)}</span>
-          {paidDifference && (
-            <Banner color="warning" title={`Pago; o total passou de ${formatEuro(order.amounts.totalCents)} para ${formatEuro(amounts.totalCents)}`} description="A cobrança não muda sozinha. Acerta a diferença com o cliente." />
+          {totalChanged && money.creditCents < creditCents && <Banner title={`Ao gravar, ${formatEuro(creditCents - money.creditCents)} de créditos voltam ao saldo do cliente`} />}
+          {totalChanged && fresh?.paymentStatus === "pago" && money.dueCents > 0 && (
+            <Banner color="warning" title={`Ao gravar, o pedido deixa de estar pago: faltam ${formatEuro(money.dueCents)}`} description={`Passa a “${fresh.paymentMethodId || receivedCents ? "A cobrar" : "Por combinar"}”.`} />
           )}
+          {receivedCents > 0 && extraCents > 0 && <Banner color="warning" title={`Recebido a mais: ${formatEuro(extraCents)}`} description="O pedido continua pago. Acerta a diferença com o cliente." />}
         </div>
       </Card>
 

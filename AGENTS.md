@@ -44,7 +44,7 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 | `src/app/dev/tema` | Componentes com o tema, só em desenvolvimento |
 | `src/app/admin/exportar/[tipo]/` | Os CSV das estatísticas. Fora de `(painel)`: só o `requireUser()` protege a rota |
 | `src/lib/` | Lógica pura, usada no browser, no servidor e nos testes: preços, datas, entregas, formatos, telemóvel |
-| `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`), `catalog.ts` (`readCatalog()`, `readActiveMenu()`, `readSettings()`, sem cache), `orders.ts` (os pedidos no admin e a cozinha), `agenda.ts` (semana, rota, entregar, cobrar, lembretes), `revenue.ts` (a regra da receita), `stats.ts`, `export.ts`, `customers.ts` (encontrar, juntar e apagar clientes), `team.ts`, `shopping.ts` (lista de compras), `legacy-import.ts` (pedidos antigos por link ou código BF-). Recebem `db`/`tx` e não verificam a sessão: isso é de quem chama |
+| `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`), `catalog.ts` (`readCatalog()`, `readActiveMenu()`, `readSettings()`, sem cache), `orders.ts` (os pedidos no admin e a cozinha), `agenda.ts` (semana, rota, entregar, cobrar, lembretes), `revenue.ts` (a regra da receita), `stats.ts`, `export.ts`, `customers.ts` (encontrar, juntar e apagar clientes), `credits.ts` (créditos dos clientes: saldo, atribuir, descontar), `team.ts`, `shopping.ts` (lista de compras), `legacy-import.ts` (pedidos antigos por link ou código BF-). Recebem `db`/`tx` e não verificam a sessão: isso é de quem chama |
 | `src/server/` | Só servidor: `auth`, `admin` (resultados e leitura de campos das actions de conteúdo), `cache`, `catalog`, `settings`, `delivery`, `orders` (os pedidos da loja: `createOrder()`, `getPublicOrder()`) |
 | `scripts/` | Migrar, importar, criar utilizador, dados de exemplo. `test-hooks.ts` deixa os testes importar `@/` e `src/server` |
 | `javascript/`, `styles/` | Site antigo, só referência. Apagar o que se substituir, menos `javascript/funcoes.js`, que os testes de preços e de pedidos antigos usam até ao lançamento |
@@ -63,18 +63,19 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 - `orders.id` é o número do pedido (`orderNumber(42)` dá `#0042`). O link público usa sempre `orders.token` (`randomBytes(16).toString("base64url")`), nunca o id, e não mostra notas internas.
 - `orders.discountCents` é o desconto todo; `manualDiscountCents` é a parte dada à mão, já incluída nele. `packs` só explica o resto.
 - Receita: a regra só existe em `src/db/revenue.ts`. Qualquer soma nova parte de `revenueOrders()`, em SQL. A data é a de entrega.
+- Créditos: o saldo de um cliente é a soma de `credit_movements`, no total e em cada origem (`troca` ou `pago_antes`), e nunca é negativo. Só `settleOrder()` e `addMovement()` gravam movimentos. `orders.creditCents` é sempre −(soma dos movimentos do pedido), gravado na mesma transação; `tradeCreditCents` é a parte de trocas.
+- Falta cobrar = total − créditos − recebido (`dueCents()`, em `src/lib/credits.ts`), nunca o total. `pago` exige créditos + `receivedCents` ≥ total. Quem muda o estado, o total ou os créditos de um pedido passa por `settleOrder()`.
+- Ordem dos bloqueios: `lockCustomers(tx, "partilhado")`, linha do pedido, linha do cliente.
+- Os créditos de troca são um desconto e não contam na receita; os pagos antes contam na entrega, e o dinheiro deles vê-se à parte em `creditLoads()`.
+- A loja e a página pública nunca mostram nem deixam adivinhar o saldo: só `anyCredits()`, que não olha ao telemóvel.
 - Ligar um telemóvel a um cliente é sempre com `findOrCreateCustomer()`, que segue `customers.mergedIntoId` (registos juntos). Listas de clientes excluem quem o tem preenchido.
 - `orders.customerId` a null é um cliente apagado (RGPD): o pedido fica sem nome, telemóvel, morada nem notas, e mostra-se "Cliente apagado". Uma coluna ou tabela nova com dados de clientes tem de ser limpa em `eraseCustomer()`.
 - `order_items` e `order_item_components` copiam textos e preços do momento; os ids são só para estatísticas.
 - Mudar o estado de um pedido grava também uma linha em `order_status_history`, na mesma transação. `paymentStatus = 'pago'` exige `paidAt`.
 - Criar um pedido: numa transação, `lockDeliveryDate(tx, data)`, depois `getDeliveryDays(tx)`, recalcular os preços com `src/lib/pricing.ts` e gravar.
-<<<<<<< HEAD
-- `src/lib/cart.ts` transforma referências e catálogo em linhas com preço, igual no browser e no servidor. `readCatalog(tx)`, `readActiveMenu(tx, hoje)`, `readSettings(tx)` e `readZones(tx)` leem sem cache, dentro da transação.
-=======
 - `src/lib/delivery.ts` é o único sítio que decide se um dia tem entregas. Quem muda regras ou dias especiais passa por `changeAvailability()` (agenda), que chama `lockAvailability(tx)` e devolve os pedidos que ficariam num dia fechado.
 - `routePosition` e o lembrete são do dia: mudar a data de um pedido limpa-os. Gravam-se sem mexer em `updatedAt`, para não dar conflito a quem tem o pedido aberto.
-- `src/lib/cart.ts` transforma referências e catálogo em linhas com preço, igual no browser e no servidor. `readCatalog(tx)`, `readActiveMenu(tx)`, `readSettings(tx)` e `readZones(tx)` leem sem cache, dentro da transação.
->>>>>>> admin
+- `src/lib/cart.ts` transforma referências e catálogo em linhas com preço, igual no browser e no servidor. `readCatalog(tx)`, `readActiveMenu(tx, hoje)`, `readSettings(tx)` e `readZones(tx)` leem sem cache, dentro da transação.
 - Os testes de `src/server/orders.test.ts` criam e limpam `<base de dados>_test`, e só correm com o Postgres local.
 - `legacyCode` e `weekly_menus.legacyKey` guardam os códigos do site antigo, para ler links `pedido.html?c=…`. A chave antiga repete-se entre semanas.
 

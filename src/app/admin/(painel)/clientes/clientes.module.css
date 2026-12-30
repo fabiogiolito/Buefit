@@ -28,6 +28,10 @@
   .cards, .mobileSort { display: none; }
 }
 
+/* Créditos */
+.sources { display: grid; gap: var(--space-3); border: 0; margin: 0; padding: 0; min-width: 0; }
+.sources legend { padding: 0; margin-bottom: var(--space-2); font-weight: var(--font-weight-medium); }
+
 /* Perfil */
 .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--space-4); margin: 0; }
 .summary dt { font-size: var(--font-size-sm); color: var(--color-text-muted); }

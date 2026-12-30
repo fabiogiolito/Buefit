@@ -8,8 +8,9 @@ import { formatDate, lisbonNow } from "@/lib/dates";
 import { formatEuro } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { requireUser } from "@/server/auth";
-import { readSettingsForEdit } from "@/server/settings";
+import { getPaymentMethods, readSettingsForEdit } from "@/server/settings";
 import css from "./clientes.module.css";
+import { GrantCredits } from "./credit-drawer";
 import { CustomerFilters, InactiveDays } from "./customer-filters";
 import { customersHref, frequency, inactiveLabel, ordersLabel, waitingLabel } from "./query";
 
@@ -23,21 +24,24 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   await requireUser();
   const filters = parseCustomerFilters(await searchParams);
   const today = lisbonNow().date;
-  const [{ customers: { inactiveDays } }, { versions }] = await Promise.all([readSettings(db), readSettingsForEdit()]);
+  const [{ customers: { inactiveDays } }, { versions }, methods] = await Promise.all([readSettings(db), readSettingsForEdit(), getPaymentMethods()]);
   const { counts, customers } = await listCustomers(db, filters, today, inactiveDays);
-  const total = filters.inactive ? counts.inactive : counts.all;
+  const total = filters.only === "inativos" ? counts.inactive : filters.only === "creditos" ? counts.credits : counts.all;
   const pages = Math.ceil(total / CUSTOMERS_PAGE);
 
   return (
     <div className={css.page}>
-      <Text size="title" as="h1">Clientes</Text>
+      <div className={css.row}>
+        <Text size="title" as="h1">Clientes</Text>
+        <GrantCredits methods={methods.map(({ id, name }) => ({ id, name }))} today={today} />
+      </div>
       <CustomerFilters filters={filters} counts={counts} />
       <InactiveDays key={versions.customers} days={inactiveDays} version={versions.customers} />
       <Text size="sm" tone="muted" role="status">{total === 1 ? "1 cliente" : `${total} clientes`}{filters.search && ` para “${filters.search}”`}. Só contam os pedidos recebidos e não arquivados.</Text>
 
       {customers.length === 0 ? (
-        <EmptyState title={filters.search || filters.inactive || filters.page > 1 ? "Nenhum cliente corresponde" : "Ainda sem clientes"}
-          actions={(filters.search || filters.inactive || filters.page > 1) && <Button href="/admin/clientes">Ver todos</Button>} />
+        <EmptyState title={filters.search || filters.only || filters.page > 1 ? "Nenhum cliente corresponde" : "Ainda sem clientes"}
+          actions={(filters.search || filters.only || filters.page > 1) && <Button href="/admin/clientes">Ver todos</Button>} />
       ) : (
         <>
           <div className={css.frame}>
@@ -55,6 +59,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
                       </th>
                     );
                   })}
+                  <th scope="col" className={css.number}>Créditos</th>
                 </tr>
               </thead>
               <tbody>
@@ -65,6 +70,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
                     <td className={css.number}>{c.orders}{c.orders === 0 && c.waiting > 0 && <Text size="sm" tone="muted">{waitingLabel(c.waiting)}</Text>}</td>
                     <td className={css.number}>{formatEuro(c.totalCents)}</td>
                     <td className={css.number}>{frequency(c.everyDays)}</td>
+                    <td className={css.number}>{c.balanceCents ? formatEuro(c.balanceCents) : "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -76,6 +82,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
                     <strong>{c.name || "Sem nome"}</strong><span>{formatEuro(c.totalCents)}</span>
                     <Text as="span" size="sm" tone="muted">{c.lastDate ? `Última compra: ${formatDate(c.lastDate, "numeric")}` : "Sem compras"}</Text>
                     <Text as="span" size="sm" tone="muted">{ordersLabel(c.orders)}</Text>
+                    {c.balanceCents > 0 && <Text as="span" size="sm" className={css.wide}>{formatEuro(c.balanceCents)} em créditos</Text>}
                     {c.inactive && <span className={css.wide}><Badge color="warning" variant="flat" icon="clock">{inactiveLabel(c.daysSince!)}</Badge></span>}
                     {c.orders === 0 && c.waiting > 0 && <Text as="span" size="sm" className={css.wide}>{waitingLabel(c.waiting)}</Text>}
                   </Link>

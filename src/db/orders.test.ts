@@ -137,7 +137,7 @@ test("cobrar: pede o método se faltar e repetir não muda nada", options, inTra
   const [method] = await tx.select().from(t.paymentMethods).limit(1);
   assert.deepEqual(await markPaid(tx, id, null), { ok: false, reason: "metodo" });
   assert.deepEqual(await markPaid(tx, id, 2 ** 30), { ok: false, reason: "metodo" });
-  assert.deepEqual(await markPaid(tx, id, method.id), { ok: true, previous: { status: "por_combinar", hadMethod: false } });
+  assert.deepEqual(await markPaid(tx, id, method.id), { ok: true, previous: { status: "por_combinar", hadMethod: false, receivedCents: 0 } });
   assert.deepEqual(await markPaid(tx, id, null), { ok: true, previous: null });
   assert.deepEqual([(await read()).paymentStatus, (await read()).paymentMethodId, (await read()).paidOn], ["pago", method.id, lisbonNow().date]);
 }));

@@ -1,9 +1,10 @@
 /* npm run db:exemplo
    Cria clientes e pedidos fictícios à volta do dia de hoje, só numa base de dados local e depois de db:setup.
    Repetir apaga e recria apenas os que usam o prefixo de telemóvel reservado (+351 900 000 0xx). */
-import { randomBytes } from "node:crypto";
-import { asc, eq, inArray, like, or } from "drizzle-orm";
+import { randomBytes, randomUUID } from "node:crypto";
+import { and, asc, eq, gte, inArray, like, or } from "drizzle-orm";
 import { readCatalog, readSettings } from "../src/db/catalog.ts";
+import { addMovement, setUseCredits, type NewMovement } from "../src/db/credits.ts";
 import { db } from "../src/db/index.ts";
 import { isLocalDatabase } from "../src/db/local.ts";
 import { insertLine } from "../src/db/orders.ts";
@@ -126,7 +127,9 @@ const plans = Array.from({ length: ORDERS }, (_, i) => {
 
 await db.transaction(async (tx) => {
   const old = (await tx.select({ id: t.customers.id }).from(t.customers).where(like(t.customers.phone, `${PREFIX}__`))).map((c) => c.id);
-  await tx.delete(t.orders).where(or(like(t.orders.customerPhone, `${PREFIX}__`), old.length ? inArray(t.orders.customerId, old) : undefined));
+  const mine = or(like(t.orders.customerPhone, `${PREFIX}__`), old.length ? inArray(t.orders.customerId, old) : undefined);
+  await tx.delete(t.creditMovements).where(or(inArray(t.creditMovements.orderId, tx.select({ id: t.orders.id }).from(t.orders).where(mine)), old.length ? inArray(t.creditMovements.customerId, old) : undefined));
+  await tx.delete(t.orders).where(mine);
   if (old.length) await tx.delete(t.customers).where(inArray(t.customers.id, old));
 
   const ids = new Map<string, number>();
@@ -156,12 +159,30 @@ await db.transaction(async (tx) => {
       deliveryDate: date, paymentMethodId: paymentStatus === "por_combinar" ? null : pick(methods).id, paymentStatus,
       paidAt: paymentStatus === "pago" ? when(steps.indexOf("aprovado")) : null,
       subtotalCents: amounts.subtotalCents, discountCents: amounts.packDiscountCents + amounts.manualDiscountCents, manualDiscountCents: amounts.manualDiscountCents,
-      deliveryFeeCents: amounts.feeCents, totalCents: amounts.totalCents, packs: amounts.packs,
+      deliveryFeeCents: amounts.feeCents, totalCents: amounts.totalCents, receivedCents: paymentStatus === "pago" ? amounts.totalCents : 0, packs: amounts.packs,
       createdAt: created, updatedAt: when(steps.length - 1),
     }).returning({ id: t.orders.id });
     for (const [i, line] of lines.entries()) await insertLine(tx, order.id, line, i);
     await tx.insert(t.orderStatusHistory).values(steps.map((toStatus, i) =>
       ({ orderId: order.id, fromStatus: steps[i - 1] ?? null, toStatus, userId: toStatus === "criado" ? null : (user?.id ?? null), createdAt: when(i) })));
+  }
+
+  /* Créditos: um pedido por aprovar que os quer usar, um coberto em parte e um por inteiro, de três clientes. */
+  const userId = user?.id ?? null;
+  const paid = { methodId: methods[0].id, receivedOn: today };
+  const cases: { status: OrderStatus; credits: Pick<NewMovement, "source" | "amountCents" | "paid" | "note"> }[] = [
+    { status: "recebido", credits: { source: "troca", amountCents: 1500, paid: null, note: "Sessão de fotografia" } },
+    { status: "aprovado", credits: { source: "troca", amountCents: 500, paid: null, note: null } },
+    { status: "aprovado", credits: { source: "pago_antes", amountCents: 50000, paid, note: "Mensalidade" } },
+  ];
+  const used: number[] = [];
+  for (const { status, credits } of cases) {
+    const open = await tx.select().from(t.orders).where(and(eq(t.orders.status, status), eq(t.orders.paymentStatus, status === "recebido" ? "por_combinar" : "a_cobrar"), gte(t.orders.deliveryDate, today), inArray(t.orders.customerId, [...ids.values()]))).orderBy(asc(t.orders.id));
+    const order = open.find((o) => !used.includes(o.customerId!));
+    if (!order) continue;
+    used.push(order.customerId!);
+    await addMovement(tx, { ...credits, customerId: order.customerId!, kind: "atribuicao", key: randomUUID(), userId });
+    await setUseCredits(tx, order.id, true, userId);
   }
 });
 

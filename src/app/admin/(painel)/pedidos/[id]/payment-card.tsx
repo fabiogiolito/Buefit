@@ -1,9 +1,10 @@
 "use client";
 
 import { useOptimistic, useTransition } from "react";
-import { Card, Field, Input, Segmented, Select, toast } from "uizg";
+import { Card, Field, Input, Segmented, Select, Text, toast } from "uizg";
 import type { OrderView, PaymentPatch } from "@/db/orders";
-import { orderNumber } from "@/lib/format";
+import { paidByCredits } from "@/lib/credits";
+import { formatEuro, orderNumber } from "@/lib/format";
 import type { PaymentStatus } from "@/lib/orders";
 import { setPayment } from "../actions";
 import { attempt } from "../../attempt";
@@ -24,9 +25,14 @@ export function PaymentCard({ order, methods, onVersion }: Props) {
     toast({ title: `Pagamento de ${orderNumber(order.id)} gravado`, color: "success" });
   });
 
+  if (paidByCredits(order)) return <Card title="Pagamento"><Text weight="medium">Pago com créditos</Text><Text size="sm" tone="muted">Não falta cobrar nada.</Text></Card>;
   return (
     <Card title="Pagamento">
       <div className={styles.stack}>
+        <dl className={styles.totals}>
+          <dt className={styles.grand}>Falta cobrar</dt><dd className={styles.grand}>{formatEuro(order.dueCents)}</dd>
+          {order.receivedCents > 0 && <><dt>Já recebido</dt><dd>{formatEuro(order.receivedCents)}</dd></>}
+        </dl>
         <Segmented
           aria-label="Cobrança" block
           items={[{ value: "por_combinar", label: "Por combinar" }, { value: "a_cobrar", label: "A cobrar", title: "A cobrar na entrega" }, { value: "pago", label: "Pago" }]}

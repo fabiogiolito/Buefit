@@ -19,7 +19,8 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
 
   const { db } = await import("@/db");
   const t = await import("@/db/schema");
-  const { getOrder, parseDraft, updateOrder } = await import("@/db/orders");
+  const { addMovement, balanceOf } = await import("@/db/credits");
+  const { changeStatus, getOrder, parseDraft, updateOrder } = await import("@/db/orders");
   const { createOrder, getPublicOrder } = await import("./orders");
   const { readActiveMenu, readCatalog } = await import("./catalog");
   const { getDeliveryDays } = await import("./delivery");
@@ -63,7 +64,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
       { ref: { kind: "simples", productId: dessert.items[0].id }, quantity: 1 },
     ];
     order = {
-      entries, name: "Maria Teste Apelido", address: "Rua Secreta 12", notes: "Campainha avariada", zoneId: zone.id,
+      entries, name: "Maria Teste Apelido", address: "Rua Secreta 12", notes: "Campainha avariada", zoneId: zone.id, useCredits: false,
       seenTotalCents: resolveCart(entries, shop).totals.totalCents + zone.feeCents,
     };
   });
@@ -99,6 +100,50 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     const after = (await getPublicOrder(result.token))!;
     assert.deepEqual([after.manualDiscountCents, after.discountCents, after.totalCents], [500, before.discountCents + 500, before.totalCents - 500]);
     assert.deepEqual(after.packs, before.packs);
+  });
+
+  test("créditos: a loja responde igual com e sem saldo, e a página pública não o revela", async () => {
+    const grant = (customerId: number, amountCents: number, key: string = randomUUID()) =>
+      db.transaction((tx) => addMovement(tx, { customerId, kind: "atribuicao", source: "troca", amountCents, paid: null, note: "Segredo da equipa", key, userId: null }));
+    const [rich] = await db.insert(t.customers).values({ phone: "+351915000001" }).returning();
+    assert.deepEqual(await grant(rich.id, 123456), { ok: true });
+    const results = [];
+    for (const phone of ["915000001", "915000002"]) results.push(await send({ phone, date: days[16], useCredits: true }));
+    assert.deepEqual(results.map((r) => Object.keys(r).sort()), [["id", "ok", "token"], ["id", "ok", "token"]]);
+    const [first, second] = await Promise.all(results.map((r) => getPublicOrder(r.ok ? r.token : "")));
+    const same = (o: typeof first) => ({ ...o, id: 0, items: o!.items.map(({ name, quantity }) => [name, quantity]) });
+    assert.deepEqual(same(first), same(second));
+    assert.deepEqual([first!.useCredits, first!.creditCents], [true, 0]);
+    assert.doesNotMatch(JSON.stringify(first), /123456|Segredo|balance/i);
+
+    // Uma página aberta antes desta versão não envia o campo.
+    const old = await createOrder({ ...order, useCredits: undefined, date: days[17], key: randomUUID(), phone: "915000003" }, "ip-antigo");
+    assert.ok(old.ok);
+    assert.equal((await getPublicOrder(old.token))!.useCredits, false);
+  });
+
+  test("corridas de créditos: dois pedidos aprovados, duas retiradas e a mesma chave ao mesmo tempo", async () => {
+    const [customer] = await db.insert(t.customers).values({ phone: "+351916000001" }).returning();
+    const move = (kind: "atribuicao" | "retirada", amountCents: number, key: string = randomUUID()) =>
+      db.transaction((tx) => addMovement(tx, { customerId: customer.id, kind, source: "troca", amountCents, paid: null, note: null, key, userId: null }));
+    const balance = async () => (await balanceOf(db, customer.id)).totalCents;
+    const key = randomUUID();
+    const granted = await Promise.all(Array.from({ length: 4 }, () => move("atribuicao", 1000, key)));
+    assert.ok(granted.every((r) => r.ok));
+    assert.equal(await balance(), 1000);
+
+    const placed = await Promise.all([18, 19].map((i) => send({ phone: "916000001", date: days[i], useCredits: true })));
+    const ids = placed.map((r) => (r.ok ? r.id : 0));
+    await Promise.all(ids.map((id) => changeStatus(db, id, "criado", "aprovado", null)));
+    const credits = (await Promise.all(ids.map((id) => getOrder(db, id)))).map((o) => o!.creditCents);
+    assert.deepEqual(credits.sort((a, b) => a - b), [0, 1000]);
+    assert.equal(await balance(), 0);
+
+    await Promise.all(ids.flatMap((id) => [changeStatus(db, id, "aprovado", "arquivado", null), changeStatus(db, id, "aprovado", "arquivado", null)]));
+    assert.equal(await balance(), 1000);
+    const withdrawn = await Promise.all([move("retirada", 700), move("retirada", 700)]);
+    assert.deepEqual(withdrawn.map((r) => r.ok).sort(), [false, true]);
+    assert.equal(await balance(), 300);
   });
 
   test("mudar preços, nomes e arquivar no admin não muda um pedido já feito", async () => {

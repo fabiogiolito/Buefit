@@ -1,10 +1,14 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
-import { db } from "@/db";
-import { eraseCustomer, mergeCustomers, updateCustomer } from "@/db/customers";
-import { zones } from "@/db/schema";
+import { db, type Tx } from "@/db";
+import { addMovement, type NewMovement } from "@/db/credits";
+import { eraseCustomer, findOrCreateCustomer, mergeCustomers, updateCustomer } from "@/db/customers";
+import { paymentMethods, zones } from "@/db/schema";
+import { creditSources, type CreditSource } from "@/lib/credits";
+import { isDate, lisbonNow } from "@/lib/dates";
+import { formatEuro, parseEuro } from "@/lib/format";
 import { normalizePhone } from "@/lib/phone";
 import { ActionError, attempt, conflict, readId, readInt, type Result } from "@/server/admin";
 import { requireUser } from "@/server/auth";
@@ -39,6 +43,71 @@ export async function saveCustomer(id: number, version: string, input: CustomerF
     }
     refresh();
     return { other: null };
+  });
+}
+
+/* ---------- Créditos ---------- */
+
+/* `key` nasce ao abrir a janela: enviar outra vez, por toque duplo ou falha de rede, não grava duas vezes. */
+export type CreditForm = { amount: string; source: CreditSource | ""; methodId: string; receivedOn: string; note: string; key: string };
+type Movement = Omit<NewMovement, "customerId" | "userId">;
+
+const fail = (field: string, message: string) => new ActionError(message, { [field]: message });
+
+async function readMovement(kind: NewMovement["kind"], input: CreditForm): Promise<Movement> {
+  const amountCents = parseEuro(String(input?.amount ?? ""));
+  if (!amountCents) throw fail("amount", "Escreve um valor acima de zero, por exemplo 10,00.");
+  const source = creditSources.find((s) => s === input.source);
+  if (!source) throw fail("source", "Escolhe a origem dos créditos.");
+  if (typeof input.key !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(input.key)) throw new ActionError("Recarrega a página e tenta outra vez.");
+  let paid: Movement["paid"] = null;
+  if (kind === "atribuicao" && source === "pago_antes") {
+    const methodId = readInt(Number(input.methodId), "methodId", "Escolhe o método de pagamento.", 1, 2 ** 31 - 1);
+    if (!(await db.$count(paymentMethods, and(eq(paymentMethods.id, methodId), eq(paymentMethods.active, true))))) throw fail("methodId", "Escolhe o método de pagamento.");
+    const { receivedOn } = input;
+    if (typeof receivedOn !== "string" || !isDate(receivedOn) || !receivedOn.startsWith("20")) throw fail("receivedOn", "Escolhe o dia em que o dinheiro entrou.");
+    if (receivedOn > lisbonNow().date) throw fail("receivedOn", "Este dia ainda não chegou. Atribui os créditos quando o dinheiro entrar.");
+    paid = { methodId, receivedOn };
+  }
+  return { kind, source, amountCents, paid, note: optional(input.note, "note", 200), key: input.key };
+}
+
+async function writeMovement(tx: Tx, movement: NewMovement) {
+  const result = await addMovement(tx, movement);
+  if (result.ok) return;
+  if (result.reason !== "balance") throw new ActionError(result.reason === "missing" ? GONE : "O primeiro envio já tinha ficado gravado, com outros valores. Fecha esta janela e confirma o histórico.");
+  const { tradeCents, prepaidCents, totalCents } = result.balance;
+  const both = tradeCents > 0 && prepaidCents > 0;
+  throw fail("amount", both ? `O saldo ${movement.source === "troca" ? "de troca" : "pago antes"} é de ${formatEuro(movement.source === "troca" ? tradeCents : prepaidCents)}.` : `O saldo é de ${formatEuro(totalCents)}.`);
+}
+
+export async function changeCredits(id: number, kind: NewMovement["kind"], input: CreditForm): Promise<Result> {
+  const user = await requireUser();
+  return attempt(async () => {
+    if (kind !== "atribuicao" && kind !== "retirada") throw new ActionError("Pedido inválido.");
+    const customerId = readId(id);
+    const movement = await readMovement(kind, input);
+    await db.transaction((tx) => writeMovement(tx, { ...movement, customerId, userId: user.id }));
+    refresh();
+    return undefined;
+  });
+}
+
+/* A um telemóvel, com ou sem ficha. Uma ficha que já existe não muda de nome. */
+export async function grantCredits(contact: { phone: string; name: string }, input: CreditForm): Promise<Result<{ id: number; name: string | null; phone: string }>> {
+  const user = await requireUser();
+  return attempt(async () => {
+    const phone = normalizePhone(String(contact?.phone ?? "").slice(0, 40));
+    if (!phone) throw fail("phone", "Número inválido. Fora de Portugal, começa pelo indicativo.");
+    const name = optional(contact.name, "name", 120);
+    const movement = await readMovement("atribuicao", input);
+    const customer = await db.transaction(async (tx) => {
+      const found = await findOrCreateCustomer(tx, phone, { name, zoneId: null, address: "" });
+      await writeMovement(tx, { ...movement, customerId: found.id, userId: user.id });
+      return found;
+    });
+    refresh();
+    return { id: customer.id, name: customer.name, phone: customer.phone };
   });
 }
 

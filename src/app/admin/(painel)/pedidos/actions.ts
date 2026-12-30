@@ -3,12 +3,14 @@
 import { and, asc, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { db } from "@/db";
+import { setUseCredits } from "@/db/credits";
 import { importLegacy } from "@/db/legacy-import";
 import {
   changeStatus, createOrder, getOrder, parseDraft, previewDraft, restoreOrder, savePayment, toId, updateOrder, viewLine,
   type DraftErrors, type OrderView, type PaymentPatch, type StatusResult,
 } from "@/db/orders";
 import { paymentMethods, weeklyMenuItems, weeklyMenus } from "@/db/schema";
+import type { CreditChange } from "@/lib/credits";
 import { isDate } from "@/lib/dates";
 import { dayWarning, orderStatuses, paymentStatuses, type MenuItem, type OrderStatus } from "@/lib/orders";
 import { menuDayWarning } from "@/lib/menu";
@@ -53,7 +55,20 @@ export async function setPayment(id: number, input: PaymentPatch) {
     }
     patch.methodId = input.methodId;
   }
+  if (input.receivedCents !== undefined) {
+    if (!Number.isInteger(input.receivedCents) || input.receivedCents < 0) return null;
+    patch.receivedCents = input.receivedCents;
+  }
   const result = await savePayment(db, id, patch);
+  refresh();
+  return result;
+}
+
+/* Ligar também serve "Usar mais créditos". */
+export async function setCredits(id: number, use: boolean) {
+  const user = await requireUser();
+  if (!toId(id)) return null;
+  const result = await db.transaction((tx) => setUseCredits(tx, id, use === true, user.id));
   refresh();
   return result;
 }
@@ -85,21 +100,21 @@ export async function readLegacy(input: string) {
 }
 export type LegacyRead = Awaited<ReturnType<typeof readLegacy>>;
 
-export type SaveResult = { ok: true; order: OrderView } | { ok: false; reason: "missing" | "conflict" } | { ok: false; reason: "invalid"; errors: DraftErrors };
+export type SaveResult = { ok: true; order: OrderView; credits?: CreditChange } | { ok: false; reason: "missing" | "conflict" } | { ok: false; reason: "invalid"; errors: DraftErrors };
 
 export async function save(id: number, version: string, input: unknown): Promise<SaveResult> {
-  await requireUser();
+  const user = await requireUser();
   if (!toId(id)) return { ok: false, reason: "missing" };
   const draft = parseDraft(input);
   const result = await db.transaction(async (tx) => {
     // Um pedido da loja para o mesmo dia espera por este, para contar bem a capacidade.
     await lockDeliveryDate(tx, draft.deliveryDate);
-    return updateOrder(tx, id, version, draft);
+    return updateOrder(tx, id, version, draft, user.id);
   });
   if (!result.ok) return result;
   refresh();
   const order = await getOrder(db, id);
-  return order ? { ok: true, order } : { ok: false, reason: "missing" };
+  return order ? { ok: true, order, credits: result.credits } : { ok: false, reason: "missing" };
 }
 
 export async function create(token: string, input: unknown): Promise<{ id: number } | { errors: DraftErrors }> {

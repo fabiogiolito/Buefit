@@ -5,6 +5,7 @@ import { refresh } from "next/cache";
 import { db, type Tx } from "@/db";
 import { clearReminder, markPaid, ordersLosingDelivery, readPlan, saveRoute, setDelivered, type AffectedDay, type PreviousPayment } from "@/db/agenda";
 import { deliveryExceptions, deliveryRules } from "@/db/schema";
+import type { CreditChange } from "@/lib/credits";
 import { addDays, isDate, lisbonNow } from "@/lib/dates";
 import type { DeliveryPlan, DeliveryRules } from "@/lib/delivery";
 import { statusLabels } from "@/lib/orders";
@@ -123,13 +124,13 @@ export async function saveOrder(date: string, ids: number[]): Promise<Result> {
   });
 }
 
-export async function changeDelivered(id: number, delivered: boolean): Promise<Result> {
+export async function changeDelivered(id: number, delivered: boolean): Promise<Result<CreditChange | undefined>> {
   const user = await requireUser();
   return attempt(async () => {
     const result = await setDelivered(db, readId(id), delivered === true, user.id);
     refresh();
     if (!result.ok) throw new ActionError(result.current ? `Este pedido está agora como “${statusLabels[result.current]}”. Nada foi mudado.` : "Este pedido já não existe.");
-    return undefined;
+    return result.credits;
   });
 }
 

@@ -3,11 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, confirm, Radio, toast } from "uizg";
+import { formatEuro } from "@/lib/format";
 import { run, toastError } from "../../../components/save";
 import { merge } from "../../actions";
 import css from "../../clientes.module.css";
 
-export type Side = { id: number; name: string; phones: string[]; address: string; zone: string; notes: string; orders: number };
+export type Side = { id: number; name: string; phones: string[]; address: string; zone: string; notes: string; orders: number; balanceCents: number };
 
 const ordersMoved = (n: number) => (n === 0 ? "Nenhum pedido muda" : n === 1 ? "1 pedido muda" : `${n} pedidos mudam`);
 
@@ -22,7 +23,7 @@ export function MergeForm({ sides, back }: { sides: [Side, Side]; back: string }
     if (busy) return;
     const ok = await confirm({
       title: `Juntar em ${keep.name || keep.phones[0]}?`,
-      description: `${ordersMoved(remove.orders)} para este registo. As notas dos dois ficam guardadas e o número ${remove.phones[0]} continua a ser reconhecido. Não se pode desfazer.`,
+      description: `${ordersMoved(remove.orders)} para este registo${remove.balanceCents ? ` e os créditos somam-se: ${formatEuro(keep.balanceCents + remove.balanceCents)}` : ""}. As notas dos dois ficam guardadas e o número ${remove.phones[0]} continua a ser reconhecido. Não se pode desfazer.`,
       confirmLabel: "Juntar", cancelLabel: "Cancelar", danger: true,
     });
     if (!ok) return;
@@ -51,6 +52,7 @@ export function MergeForm({ sides, back }: { sides: [Side, Side]; back: string }
                 <div><dt>Zona</dt><dd>{filled(side.zone, remove.zone)}</dd></div>
                 <div><dt>Notas internas</dt><dd>{side.notes || "—"}</dd></div>
                 <div><dt>Pedidos, incluindo arquivados</dt><dd>{side.orders}</dd></div>
+                <div><dt>Créditos</dt><dd>{formatEuro(side.balanceCents)}{kept && remove.balanceCents > 0 && ` + ${formatEuro(remove.balanceCents)} do outro registo = ${formatEuro(side.balanceCents + remove.balanceCents)}`}</dd></div>
               </dl>
             </div>
           );

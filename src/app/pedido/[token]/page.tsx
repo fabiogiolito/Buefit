@@ -5,6 +5,7 @@ import { Badge, Banner, Button, CopyButton, Text } from "uizg";
 import { ShopHeader } from "@/app/encomendar/header";
 import { LinePrice, Totals } from "@/app/encomendar/totals";
 import styles from "@/app/encomendar/encomendar.module.css";
+import { isConfirmed } from "@/lib/credits";
 import { formatDate } from "@/lib/dates";
 import { fillTemplate, formatEuro, orderNumber, whatsappUrl } from "@/lib/format";
 import { siteUrl } from "@/lib/site-url";
@@ -25,7 +26,7 @@ const STATUS: Record<Exclude<PublicOrder["status"], "arquivado">, string> = {
 function orderMessage(order: PublicOrder, template: string, token: string) {
   const day = formatDate(order.deliveryDate);
   return fillTemplate(template, {
-    numero: orderNumber(order.id), nome: order.firstName, dia: day, data: day, zona: order.zoneName, total: formatEuro(order.totalCents),
+    numero: orderNumber(order.id), nome: order.firstName, dia: day, data: day, zona: order.zoneName, total: formatEuro(order.totalCents - order.creditCents),
     link: `${siteUrl}/pedido/${token}`,
     itens: order.items.map((i) => `- ${i.quantity}x ${i.name}${i.sizeName ? ` (${i.sizeName})` : ""}${i.description ? `: ${i.description}` : ""}`).join("\n"),
   });
@@ -81,6 +82,7 @@ async function Order({ params, searchParams }: PageProps<"/pedido/[token]">) {
           ))}
         </ul>
         <Totals {...order} feeCents={order.deliveryFeeCents} zoneName={order.zoneName} />
+        {order.useCredits && !isConfirmed(order.status) && <Text>Pediste para usar os teus créditos. Confirmamos por WhatsApp.</Text>}
       </section>
       <Text tone="muted">Para alterar ou cancelar, fala connosco.</Text>
       {contact}
