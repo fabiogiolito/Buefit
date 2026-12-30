@@ -10,7 +10,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint && tsc --noEmit",
+    "lint": "eslint && next typegen && tsc --noEmit",
     "test": "node --env-file-if-exists=.env.local --import ./scripts/test-hooks.ts --test \"src/**/*.test.ts\"",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.ts",
@@ -20,6 +20,7 @@
     "user:create": "node --env-file-if-exists=.env.local scripts/create-user.ts"
   },
   "dependencies": {
+    "@vercel/analytics": "^2.0.1",
     "@vercel/blob": "^3.0.1",
     "drizzle-orm": "^0.45.4",
     "next": "^16.5.3",
@@ -30,6 +31,7 @@
     "uizg": "github:fabiogiolito/uizg-nextjs#379b28fc275dda1c4f56e269f27d21ec5f13c3aa"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",

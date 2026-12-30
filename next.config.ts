@@ -1,6 +1,19 @@
 import type { NextConfig } from "next";
 
+/* Sem script-src: obrigava a fazer todas as páginas em cada visita e partia a proposta.html, que tem scripts na página. */
+const security = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'" },
+];
+
 const config: NextConfig = {
+  headers: async () => [
+    { source: "/:path*", headers: security },
+    // O link do pedido é privado: nem o endereço passa para outros sites, nem entra num motor de busca.
+    { source: "/pedido/:token", headers: [{ key: "Referrer-Policy", value: "no-referrer" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+  ],
   cacheComponents: true, // 'use cache' + tags, ver AGENTS.md
   partialPrefetching: true,
   transpilePackages: ["uizg"],
