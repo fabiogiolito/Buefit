@@ -41,7 +41,15 @@ Loja em http://localhost:3000, admin em `/admin`, componentes com o tema em `/de
 
 Muda-se `schema.ts`, gera-se a migração, revê-se o SQL e aplica-se. Uma migração já entregue nunca se edita. As migrações correm à mão, antes do deploy: o build e o código novo contam com elas. Por isso têm de ser compatíveis com a versão que ainda está no ar.
 
+A exceção é a `0015_moradas_e_pagamento`: passa a morada e a zona de cada cliente para `customer_addresses` e apaga as colunas antigas, e acrescenta `Pagamento: {pagamento}` à mensagem do pedido. A versão anterior deixa de conseguir gravar pedidos depois dela: aplicar e fazer o deploy de seguida.
+
 A aplicação usa a ligação *pooled* da Neon; migrações, importação, `pg_dump` e `pg_restore` usam a direta (sem `-pooler` no endereço).
+
+## Finalizar a encomenda
+
+- Dias: `openDays()`, em `src/lib/delivery.ts`, na página e em `createOrder()`.
+- Moradas: `src/db/addresses.ts`. As actions do cliente estão em `finalizar/address-actions.ts`: são públicas, e o cliente vem sempre da sessão.
+- Pagamento: grava-se em `orders.paymentMethodId` e `orders.useCredits`, sem mexer no estado do pagamento. O método só pode faltar se os créditos cobrirem o total. Se mudar entretanto, o servidor responde `pagamento` com os métodos e o saldo atuais.
 
 ## Cache
 
@@ -52,6 +60,8 @@ O catálogo, os menus e as definições ficam em cache com uma tag por área. Qu
 `npm run test:e2e` apaga e recria `buefit_e2e`, importa o catálogo, cria um utilizador e um menu, faz o build e abre o site numa porta livre. Recusa-se a correr se a base não for desta máquina ou se o nome não acabar em `_e2e`. Usa o Chrome instalado e nunca envia nada pelo WhatsApp.
 
 - Só uma parte: `npm run test:e2e -- --project=390 -g "6\."`.
+- Com outra task a testar ao mesmo tempo: `E2E_DATABASE_URL=postgres://localhost:5432/buefit_minha_e2e npm run test:e2e`.
+- A loja só mostra uma semana de dias: cada ficheiro começa por `freeDays()`, para os pedidos dos outros não os encherem.
 - Quando falha, a gravação fica em `test-results/`: `npx playwright show-trace <ficheiro>`.
 - Usa a pasta `.next`: para ver o site com `npm start` a seguir, faz `npm run build` outra vez.
 

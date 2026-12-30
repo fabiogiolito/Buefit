@@ -237,7 +237,7 @@ function CheckoutForm(props: Props) {
         <div className={css.form}>
           <section className={styles.box} data-field="date">
             <fieldset className={css.group} aria-describedby={dayText}>
-              <legend>Dia de entrega</legend>
+              <legend className={css.title}>Dia de entrega</legend>
               {current.menuClosed ? <MenuClosed actions={<Button size="sm" onClick={removeWeekly}>Remover itens do menu</Button>} /> : (
                 <>
                   {current.weekly && <Text size="sm">Tens itens do menu da semana. <b>{menuDaysText(days, shop.menu)}</b>.</Text>}

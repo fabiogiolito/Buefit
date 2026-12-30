@@ -30,6 +30,12 @@ export const orderByToken = async (token: string) =>
 /* O WhatsApp verifica-se pelo endereço: a página não chega a abrir. */
 export const withoutWhatsApp = (page: Page) => page.context().route(/wa\.me|whatsapp\.com/, (route) => route.abort());
 
+/* A loja só mostra os dias de uma semana: os pedidos dos cenários anteriores não os podem deixar cheios. */
+export const freeDays = async () => {
+  await query("update orders set status = 'arquivado' where status <> 'arquivado'");
+  await query("delete from delivery_exceptions");
+};
+
 /* Os dias que se podem escolher ao finalizar. */
 export const openDays = (page: Page) => page.locator("label").filter({ has: page.locator("[data-date]"), visible: true });
 export const paymentOptions = (page: Page) => page.getByRole("group", { name: "Como queres pagar?" }).filter({ visible: true }).locator("label");

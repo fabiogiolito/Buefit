@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { addDays, formatDate, isoWeek } from "../src/lib/dates.ts";
-import { cents, confirmOrder, euro, fillCheckout, login, newIp, newPhone, orderByToken, query, totals, withoutWhatsApp, zoneField, type Order } from "./helpers.ts";
+import { cents, confirmOrder, euro, freeDays, fillCheckout, login, newIp, newPhone, orderByToken, query, totals, withoutWhatsApp, zoneField, type Order } from "./helpers.ts";
+
+test.beforeAll(freeDays);
 
 /* A mesma encomenda, do cliente à entrega. */
 test.describe.configure({ mode: "serial" });

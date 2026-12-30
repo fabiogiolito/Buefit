@@ -2,7 +2,9 @@ import { globSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { customerCodeHash, randomCustomerCode } from "../src/db/codes.ts";
 import { formatDate, isoWeek } from "../src/lib/dates.ts";
-import { addDessert, cents, confirmOrder, euro, fillCheckout, login, newIp, newPhone, openDays, orderByToken, placeOrder, query, totals, zoneField } from "./helpers.ts";
+import { addDessert, cents, confirmOrder, euro, freeDays, fillCheckout, login, newIp, newPhone, openDays, orderByToken, placeOrder, query, totals, zoneField } from "./helpers.ts";
+
+test.beforeAll(freeDays);
 
 test("6. um dia cheio fecha na loja", async ({ page, browser }) => {
   const first = await placeOrder(page, "Capacidade Um");

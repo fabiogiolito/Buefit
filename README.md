@@ -23,7 +23,7 @@ O pedido entra em **Pedidos** no momento em que o cliente o confirma, antes de a
 4. **Marcar entregue** no fim. Na Agenda, o botão é **Entregue**.
 
 - Enganaste-te? Carrega em **Anular** no aviso que aparece. Para ir para outro estado ou **Arquivar**, usa os três pontos ao lado do botão. Um pedido arquivado volta com **Repor**.
-- O pagamento regista-se no pedido: **Por combinar**, **A cobrar** ou **Pago**, e o método.
+- O pagamento regista-se no pedido: **Por combinar**, **A cobrar** ou **Pago**, e o método. O que o cliente escolheu ao encomendar já vem selecionado; a escolha dele não quer dizer que pagou.
 - "Número por confirmar" quer dizer que o cliente não entrou na loja. Confirma pelo WhatsApp que é mesmo ele.
 - Um pedido que fica em "Criado" foi feito no site mas a mensagem não chegou. Fala com o cliente.
 
@@ -62,6 +62,8 @@ Carrega em **Gravar**: o site muda logo. Os pedidos já feitos ficam com os pre�
 
 ## Dias de entrega
 
+Na loja, o cliente escolhe só entre os dias do menu que está no site. Quando já não sobra nenhum, vê os da primeira semana que tenha dias. No admin podes pôr um pedido em qualquer dia.
+
 - Só um dia: **Agenda**, três pontos do dia → **Fechar o dia** ou **Mudar a capacidade**. **Reabrir o dia** desfaz.
 - Férias e feriados: **Agenda** → **Dias de entrega** → **Dias especiais** → **Adicionar**.
 - Dias da semana, encomendas por dia, antecedência e hora limite: na mesma página, em **Regras gerais**.
@@ -72,6 +74,7 @@ Se houver pedidos num dia que vais fechar, aparece a lista antes de gravar. Os p
 
 A ficha cria-se com o primeiro pedido, ou em **Novo cliente**. Mostra o histórico, os pratos preferidos e as notas internas, que só a equipa vê.
 
+- **Moradas**: até 10 por cliente, uma delas a padrão, que vem escolhida ao encomendar. O cliente vê e muda as mesmas depois de entrar. Uma morada nova num pedido fica guardada. Mudá-las não altera os pedidos já feitos. Em **Novo pedido**, ao escrever o telemóvel, podes escolher uma delas.
 - **Desconto**: escreve a percentagem em **Preços** e grava. O cliente só vê o desconto depois de entrar na loja. Os pedidos já feitos não mudam.
 - **Link de entrada**: **Criar link de entrada** e envia-o pelo WhatsApp. O cliente entra em qualquer aparelho, vê os seus preços e créditos. Não volta a aparecer: se se perder, **Criar outro link**, e o anterior deixa de funcionar.
 - **Créditos**: **Adicionar créditos**, com a origem. *Troca* é uma oferta e conta como desconto. *Pago antes* é dinheiro que já entrou. Descontam-se ao aprovar um pedido em que o cliente os quis usar.

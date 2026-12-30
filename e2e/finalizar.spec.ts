@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { customerCodeHash, randomCustomerCode } from "../src/db/codes.ts";
-import { addDessert, cents, confirmOrder, euro, newIp, newPhone, openDays, paymentOptions, query, totals, withoutWhatsApp } from "./helpers.ts";
+import { addDessert, cents, confirmOrder, euro, freeDays, newIp, newPhone, openDays, paymentOptions, query, totals, withoutWhatsApp } from "./helpers.ts";
 
-test("13. encomendar com código, outra morada e um método", async ({ page }) => {
+test.beforeAll(freeDays);
+
+test("14. encomendar com código, outra morada e um método", async ({ page }) => {
   const code = randomCustomerCode();
   const phone = `+351${newPhone()}`;
   const [{ id }] = await query<{ id: number }>("insert into customers (phone, name, access_code_hash, access_code_at) values ($1, 'Joana Moradas', $2, now()) returning id", [phone, customerCodeHash(code)]);
