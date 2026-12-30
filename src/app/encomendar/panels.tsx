@@ -1,7 +1,8 @@
 "use client";
 
-import { Button, Text } from "uizg";
+import { Banner, Button, Text } from "uizg";
 import type { ShopData, CartRef } from "@/lib/cart";
+import { formatDate } from "@/lib/dates";
 import { formatEuro } from "@/lib/format";
 import { groupKey, unitPrice } from "@/lib/pricing";
 import { DietNote, fadedClass } from "./diet-filter";
@@ -22,8 +23,8 @@ export const sizesOf = (shop: ShopData, category: Category | undefined) => shop.
   return group ? [{ ...size, tiers: group.tiers, priceCents: unitPrice(group.tiers)! }] : [];
 });
 
-/* Uma categoria de itens simples: sobremesas, sopas, sumos… */
-export function SimpleSection({ category, shop, active, add }: PanelProps & { category: Category }) {
+/* Uma categoria de itens simples: sobremesas, sopas, sumos… closed: à vista, mas já não se pode pedir. */
+export function SimpleSection({ category, shop, active, add, closed }: PanelProps & { category: Category; closed?: boolean }) {
   const group = groupOf(shop, category.id);
   if (!group || !category.items.length) return null;
   const packs = group.tiers.filter((t) => t.quantity > 1);
@@ -42,7 +43,7 @@ export function SimpleSection({ category, shop, active, add }: PanelProps & { ca
                 {item.description && <p>{item.description}</p>}
               </div>
               <span>{price}</span>
-              <Button icon="plus" variant="fill" color="primary" aria-label={`Adicionar ${item.name}, ${price}`} onClick={(e) => {
+              <Button icon="plus" variant="fill" color="primary" disabled={closed} aria-label={`Adicionar ${item.name}, ${price}`} onClick={(e) => {
                 add(category.weekly ? { kind: "simples", itemId: item.id } : { kind: "simples", productId: item.id });
                 flyToCart(e.currentTarget.closest("li"));
               }} />
@@ -54,7 +55,8 @@ export function SimpleSection({ category, shop, active, add }: PanelProps & { ca
   );
 }
 
-export function WeekPanel({ shop, active, add, lead, onBuild }: PanelProps & { lead: string; onBuild: (() => void) | null }) {
+/* closed: já não há nenhum dia de entrega dentro do intervalo deste menu. */
+export function WeekPanel({ shop, active, add, lead, emptyText, closed, onBuild }: PanelProps & { lead: string; emptyText: string; closed: boolean; onBuild: (() => void) | null }) {
   const week = shop.categories.find((c) => c.kind === "semanal");
   const sizes = sizesOf(shop, week);
   return (
@@ -64,8 +66,10 @@ export function WeekPanel({ shop, active, add, lead, onBuild }: PanelProps & { l
           <h2 className="visually-hidden">{week.name}</h2>
           <div className={styles.weekHead}>
             <p className={styles.lead}>{lead}</p>
+            {shop.menu && !closed && <Text>Este menu entrega-se até <b>{formatDate(shop.menu.endsOn)}</b>.</Text>}
             <Text size="sm" tone="muted">{sizes.map((s, i) => <span key={s.id}>{i > 0 && " · "}<b>{s.code}</b> {weight(s)}: {formatEuro(s.priceCents)}</span>)}</Text>
           </div>
+          {closed && <MenuClosed endsOn={shop.menu?.endsOn} />}
           <ol className={styles.week}>
             {week.items.map((item, i) => (
               <li key={item.id} className={fadedClass(item.violates, active)}>
@@ -73,7 +77,7 @@ export function WeekPanel({ shop, active, add, lead, onBuild }: PanelProps & { l
                 <p>{item.name}{item.extraCents > 0 && <small> +{formatEuro(item.extraCents)}</small>}<DietNote violates={item.violates} active={active} diets={shop.diets} /></p>
                 <div className={styles.sizes}>
                   {sizes.map((s) => (
-                    <Button key={s.id} aria-label={`Adicionar marmita ${i + 1}, tamanho ${s.code}, ${formatEuro(s.priceCents + item.extraCents)}`} onClick={(e) => {
+                    <Button key={s.id} disabled={closed} aria-label={`Adicionar marmita ${i + 1}, tamanho ${s.code}, ${formatEuro(s.priceCents + item.extraCents)}`} onClick={(e) => {
                       add({ kind: "semanal", itemId: item.id, sizeId: s.id });
                       flyToCart(e.currentTarget.closest("li"));
                     }}>{s.code}</Button>
@@ -85,12 +89,20 @@ export function WeekPanel({ shop, active, add, lead, onBuild }: PanelProps & { l
         </section>
       ) : (
         <div className={styles.empty}>
-          <Text size="lg">O próximo menu da semana ainda não saiu.</Text>
+          {emptyText && <Text size="lg">{emptyText}</Text>}
           {onBuild && <Button variant="fill" color="primary" onClick={onBuild}>Monta a tua</Button>}
         </div>
       )}
-      {shop.categories.filter((c) => c.kind === "simples" && c.weekly).map((c) => <SimpleSection key={c.id} category={c} shop={shop} active={active} add={add} />)}
+      {shop.categories.filter((c) => c.kind === "simples" && c.weekly).map((c) => <SimpleSection key={c.id} category={c} shop={shop} active={active} add={add} closed={closed} />)}
     </>
+  );
+}
+
+/* O mesmo aviso no separador do menu, no carrinho e ao finalizar. */
+export function MenuClosed({ endsOn, actions }: { endsOn?: string; actions?: React.ReactNode }) {
+  return (
+    <Banner color="warning" title="Já não há dias de entrega para o menu da semana" actionsPosition="bottom" actions={actions}
+      description={`${endsOn ? `Este menu só se entrega até ${formatDate(endsOn)}, e já não há dias livres até lá. ` : ""}O resto da loja continua disponível.`} />
   );
 }
 

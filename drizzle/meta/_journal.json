@@ -43,6 +43,13 @@
       "when": 1798591680534,
       "tag": "0005_lembrete_utilizador",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798592053807,
+      "tag": "0006_validade_dos_menus",
+      "breakpoints": true
     }
   ]
 }

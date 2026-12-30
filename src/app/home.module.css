@@ -106,6 +106,7 @@
 .meals { counter-reset: prato; columns: 2; column-gap: clamp(32px, 6vw, 88px); width: 100%; }
 .meals li { counter-increment: prato; display: grid; grid-template-columns: 2.2em 1fr; align-items: baseline; break-inside: avoid; padding-bottom: var(--space-6); font-size: clamp(17px, 1.5vw, 19px); line-height: 1.4; }
 .meals li::before { content: counter(prato); font-family: var(--font-heading); font-size: 1.5em; font-weight: 700; line-height: 1; color: #c3cba6; }
+.menuLoading { min-height: 420px; }
 .extras { display: flex; flex-wrap: wrap; gap: var(--space-6) clamp(32px, 6vw, 88px); }
 .extras h3 { margin-bottom: var(--space-2); color: #c3cba6; }
 

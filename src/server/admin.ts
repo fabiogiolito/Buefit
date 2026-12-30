@@ -27,6 +27,7 @@ export async function attempt<T>(work: () => Promise<T>): Promise<Result<T>> {
     if (error instanceof ActionError) return { ok: false, error: error.message, fields: error.fields };
     const code = (error as { cause?: { code?: string } }).cause?.code;
     if (code === "23505") return { ok: false, error: "Já existe um com esse nome.", fields: { name: "Já existe um com esse nome." } };
+    if (code === "23P01") return { ok: false, error: "Já há outro menu publicado nesses dias." }; // weekly_menus_no_overlap
     throw error;
   }
 }

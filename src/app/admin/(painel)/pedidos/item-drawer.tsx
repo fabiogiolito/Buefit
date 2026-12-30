@@ -60,8 +60,8 @@ const withExtra = (o: Option) => (o.extraCents ? `${o.name} +${formatEuro(o.extr
 export function ItemDrawer({ open, onClose, options, onAdd }: { open: boolean; onClose: () => void; options: FormOptions; onAdd: (line: NewLine) => void }) {
   const { categories, ingredientCategories, poke } = options;
   const [categoryId, setCategoryId] = useState(categories[0]?.id ?? 0);
-  const [menuId, setMenuId] = useState(options.menus[0]?.id ?? 0);
-  const [weekItems, setWeekItems] = useState<MenuItem[]>(options.activeMenuItems);
+  const [menuId, setMenuId] = useState(options.firstMenu?.id ?? 0);
+  const [weekItems, setWeekItems] = useState<MenuItem[]>(options.firstMenu?.items ?? []);
   const [loading, startLoading] = useTransition();
   const [sizeId, setSizeId] = useState<number | null>(null);
   const [itemId, setItemId] = useState<number | null>(null);
@@ -157,7 +157,7 @@ export function ItemDrawer({ open, onClose, options, onAdd }: { open: boolean; o
         {(category.weekly || kind === "semanal") && (
           <Field label="Semana">
             <Select value={menuId} disabled={loading} onChange={(e) => changeWeek(Number(e.target.value))}
-              options={options.menus.map((m, i) => ({ value: String(m.id), label: `Semana ${m.week} de ${m.year}${i === 0 ? " (menu ativo)" : ""}` }))} />
+              options={options.menus.map((m) => ({ value: String(m.id), label: `Semana ${m.week} de ${m.year}${m.live ? " (no site)" : ""}` }))} />
           </Field>
         )}
         {sizes.length > 0 && <Chips legend="Tamanho" name="tamanho" options={sizes.map((s) => ({ id: s.id, label: s.weightGrams ? `${s.code} · ${s.weightGrams} g` : s.code }))} value={size?.id ?? null} onChange={setSizeId} />}

@@ -8,6 +8,7 @@ import {
   type OrderAmounts, type OrderLine, type OrderStatus, type PaymentStatus,
 } from "../lib/orders.ts";
 import { parseEuro } from "../lib/format.ts";
+import type { Period, Week } from "../lib/menu.ts";
 import { normalizePhone } from "../lib/phone.ts";
 import { readCatalog, readSettings } from "./catalog.ts";
 import { customerByPhone, findOrCreateCustomer, lockCustomers } from "./customers.ts";
@@ -149,7 +150,7 @@ export const viewLine = ({ id, ref, legacy, kind, name, description, categoryNam
   ({ id, ref, legacy, kind, name, description, categoryName, sizeName, unitPriceCents, quantity });
 
 export type KnownCustomer = { name: string | null; zoneId: number | null; address: string | null };
-export type Preview = { lines: ViewLine[]; amounts: OrderAmounts; errors: DraftErrors; customer: KnownCustomer | null; savedDate: string | null };
+export type Preview = { lines: ViewLine[]; amounts: OrderAmounts; errors: DraftErrors; customer: KnownCustomer | null; savedDate: string | null; menus: (Week & Period)[] };
 
 /* Totais e avisos ao mexer no formulário; não grava nada. */
 export async function previewDraft(db: Source, orderId: number | null, draft: OrderDraft): Promise<Preview> {
@@ -157,7 +158,12 @@ export async function previewDraft(db: Source, orderId: number | null, draft: Or
   const { errors, lines, amounts, phone } = await resolveDraft(db, draft, row ? await loadSaved(db, row) : null);
   // Só interessa quando o número é outro: a ficha a que o pedido vai ficar ligado.
   const customer = phone && phone !== row?.customerPhone ? await customerByPhone(db, phone) : undefined;
-  return { errors, lines: lines.map(viewLine), amounts,
+  const menuItemIds = lines.flatMap((l) => l.menuItemId ?? []);
+  const menus = menuItemIds.length
+    ? await db.selectDistinct({ year: t.weeklyMenus.year, week: t.weeklyMenus.week, startsOn: t.weeklyMenus.startsOn, endsOn: t.weeklyMenus.endsOn })
+      .from(t.weeklyMenuItems).innerJoin(t.weeklyMenus, eq(t.weeklyMenus.id, t.weeklyMenuItems.menuId)).where(inArray(t.weeklyMenuItems.id, menuItemIds))
+    : [];
+  return { errors, lines: lines.map(viewLine), menus, amounts,
     customer: customer ? { name: customer.name, zoneId: customer.lastZoneId, address: customer.lastAddress } : null,
     savedDate: row && row.status !== "arquivado" ? row.deliveryDate : null };
 }

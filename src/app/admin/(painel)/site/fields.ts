@@ -37,7 +37,7 @@ export const sections: FieldSection[] = [
   ] },
   { title: "Menu", fields: [
     h("menuTitle", "Título da secção", { hint: "Os pratos vêm do menu da semana.", max: 40 }), h("menuCta", "Botão", { max: 30 }),
-    h("menuEmptyText", "Texto quando não há menu", { max: 80, optional: true }),
+    h("menuEmptyText", "Texto quando não há menu", { hint: "Aparece também na página de encomenda.", max: 80, optional: true }),
     h("menuImageUrl", "Foto"), h("menuImageAlt", "Descrição da foto", { hint: PHOTO_ALT, max: 120 }),
   ] },
   { title: "Galeria e Instagram", fields: [
