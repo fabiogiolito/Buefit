@@ -34,14 +34,16 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 | Pasta | O que tem |
 |---|---|
 | `src/app/` | Páginas. `page.tsx` e `home-*` são a homepage |
+| `src/app/encomendar/`, `src/app/pedido/[token]/` | Loja, finalizar e página pública do pedido. O carrinho vive no `localStorage` (`store.ts`) |
+| `src/proxy.ts` | Dá o 404 a um token de pedido que não existe, antes de a página começar a ser enviada |
 | `src/app/pedido.html/` | Pedidos do site antigo. Não usa a base de dados e os textos ficam no código, de propósito |
 | `src/app/admin/(painel)/<secção>/` | Uma pasta por secção, com os seus componentes e `actions.ts`. A navegação está em `admin-shell.tsx` |
 | `src/app/dev/tema` | Componentes com o tema, só em desenvolvimento |
 | `src/lib/` | Lógica pura, usada no browser, no servidor e nos testes: preços, datas, entregas, formatos, telemóvel |
 | `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`) |
-| `src/server/` | Só servidor: `auth`, `cache`, `catalog`, `settings`, `delivery` |
-| `scripts/` | Migrar, importar, criar utilizador |
-| `encomendar.html`, `javascript/`, `styles/` | Site antigo, só referência. Apagar o que se substituir, menos `javascript/funcoes.js`, que os testes de preços e de pedidos antigos usam até ao lançamento |
+| `src/server/` | Só servidor: `auth`, `cache`, `catalog`, `settings`, `delivery`, `orders` (`createOrder()`, `getPublicOrder()`) |
+| `scripts/` | Migrar, importar, criar utilizador. `test-hooks.ts` deixa os testes importar `@/` e `src/server` |
+| `javascript/`, `styles/` | Site antigo, só referência. Apagar o que se substituir, menos `javascript/funcoes.js`, que os testes de preços e de pedidos antigos usam até ao lançamento |
 
 `src/lib`, `src/db` e `scripts/` também correm diretamente no Node: aí os imports são relativos e com `.ts`, sem `@/` nem `server-only`. No resto usa-se `@/`.
 
@@ -56,6 +58,8 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 - `order_items` e `order_item_components` copiam textos e preços do momento; os ids são só para estatísticas.
 - Mudar o estado de um pedido grava também uma linha em `order_status_history`, na mesma transação. `paymentStatus = 'pago'` exige `paidAt`.
 - Criar um pedido: numa transação, `lockDeliveryDate(tx, data)`, depois `getDeliveryDays(tx)`, recalcular os preços com `src/lib/pricing.ts` e gravar.
+- `src/lib/cart.ts` transforma referências e catálogo em linhas com preço, igual no browser e no servidor. `readCatalog(tx)`, `readActiveMenu(tx)`, `readSettings(tx)` e `readZones(tx)` leem sem cache, dentro da transação.
+- Os testes de `src/server/orders.test.ts` criam e limpam `<base de dados>_test`, e só correm com o Postgres local.
 - `legacyCode` e `weekly_menus.legacyKey` guardam os códigos do site antigo, para ler links `pedido.html?c=…`. A chave antiga repete-se entre semanas.
 
 ## Ler e publicar

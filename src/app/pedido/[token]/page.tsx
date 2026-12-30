@@ -1,0 +1,100 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { Badge, Banner, Button, CopyButton, Text } from "uizg";
+import { ShopHeader } from "@/app/encomendar/header";
+import { LinePrice, Totals } from "@/app/encomendar/totals";
+import styles from "@/app/encomendar/encomendar.module.css";
+import { formatDate } from "@/lib/dates";
+import { fillTemplate, formatEuro, orderNumber, whatsappUrl } from "@/lib/format";
+import { siteUrl } from "@/lib/site-url";
+import { getPublicOrder, type PublicOrder } from "@/server/orders";
+import { getSettings } from "@/server/settings";
+import { SendOrder } from "./send-order";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { seo } = await getSettings();
+  return { title: seo.orderTitle, robots: { index: false, follow: false }, referrer: "no-referrer" };
+}
+
+const STATUS: Record<Exclude<PublicOrder["status"], "arquivado">, string> = {
+  criado: "Registado", recebido: "Recebido", aprovado: "Aprovado", em_preparacao: "Em preparação", entregue: "Entregue",
+};
+
+/* Só o que esta página já mostra: quem tiver o link vê a mensagem. */
+function orderMessage(order: PublicOrder, template: string, token: string) {
+  const day = formatDate(order.deliveryDate);
+  return fillTemplate(template, {
+    numero: orderNumber(order.id), nome: order.firstName, dia: day, data: day, zona: order.zoneName, total: formatEuro(order.totalCents),
+    link: `${siteUrl}/pedido/${token}`,
+    itens: order.items.map((i) => `- ${i.quantity}x ${i.name}${i.sizeName ? ` (${i.sizeName})` : ""}${i.description ? `: ${i.description}` : ""}`).join("\n"),
+  });
+}
+
+async function Order({ params, searchParams }: PageProps<"/pedido/[token]">) {
+  const { token } = await params;
+  const isNew = (await searchParams).novo === "1";
+  const order = await getPublicOrder(token);
+  if (!order) notFound();
+  const { contacts, messages } = await getSettings();
+  const number = orderNumber(order.id);
+  const contact = contacts.whatsapp && (
+    <div className={styles.actions}>
+      <Button href={whatsappUrl(contacts.whatsapp)} {...{ target: "_blank", rel: "noreferrer" }}>Falar no WhatsApp</Button>
+      <CopyButton variant="ghost" value={contacts.whatsapp} copiedLabel="Número copiado" aria-label={`Copiar o número ${contacts.whatsapp}`}>{contacts.whatsapp}</CopyButton>
+    </div>
+  );
+
+  if (order.status === "arquivado") {
+    return (
+      <>
+        <h1>Pedido {number}</h1>
+        <Banner title="Este pedido já não está ativo" description="Se tiveres alguma dúvida, fala connosco." />
+        {contact}
+      </>
+    );
+  }
+  return (
+    <>
+      {isNew && order.status === "criado" ? <SendOrder number={number} token={token} message={orderMessage(order, messages.order, token)} whatsapp={contacts.whatsapp} /> : <h1>Pedido {number}</h1>}
+      <section className={styles.box}>
+        <dl className={styles.facts}>
+          <dt>Estado</dt><dd><Badge variant="flat" color="primary">{STATUS[order.status]}</Badge></dd>
+          {order.firstName && <><dt>Nome</dt><dd>{order.firstName}</dd></>}
+          <dt>Entrega</dt><dd>{formatDate(order.deliveryDate)}</dd>
+          <dt>Zona</dt><dd>{order.zoneName}</dd>
+        </dl>
+      </section>
+      <section className={styles.box}>
+        <h2>Itens</h2>
+        <ul className={styles.lines}>
+          {order.items.map((item) => (
+            <li key={item.id}>
+              <div className={styles.lineTop}>
+                <p>{item.quantity} × <span className={styles.tag}>{item.sizeName ?? item.categoryName}</span><b>{item.name}</b></p>
+                <LinePrice line={item} />
+              </div>
+              {item.components.length > 0
+                ? <p className={styles.lineText}>{item.components.map((c, i, all) => (c.role === all[i - 1]?.role ? `, ${c.name}` : `${i ? " · " : ""}${c.role}: ${c.name}`)).join("")}</p>
+                : item.description && <p className={styles.lineText}>{item.description}</p>}
+            </li>
+          ))}
+        </ul>
+        <Totals {...order} feeCents={order.deliveryFeeCents} zoneName={order.zoneName} />
+      </section>
+      <Text tone="muted">Para alterar ou cancelar, fala connosco.</Text>
+      {contact}
+    </>
+  );
+}
+
+export default function Page(props: PageProps<"/pedido/[token]">) {
+  return (
+    <>
+      <ShopHeader />
+      <main className={styles.order}>
+        <Suspense fallback={<div className={styles.skeleton} role="status" aria-label="A carregar" />}><Order {...props} /></Suspense>
+      </main>
+    </>
+  );
+}

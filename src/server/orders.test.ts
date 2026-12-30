@@ -1,0 +1,123 @@
+/* Contra uma base de dados à parte, criada se faltar: a do .env.local com o sufixo _test. Só no Postgres local. */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import test, { after, before, describe } from "node:test";
+import { eq, sql } from "drizzle-orm";
+import { resolveCart, shopData, type CartEntry } from "@/lib/cart";
+import type { OrderInput, OrderResult } from "./orders";
+
+const source = /@?(localhost|127\.0\.0\.1)[:/]/.test(process.env.DATABASE_URL ?? "") ? process.env.DATABASE_URL : undefined;
+
+describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_URL" }, async () => {
+  if (!source) return;
+  const url = new URL(source);
+  if (!url.pathname.endsWith("_test")) url.pathname += "_test";
+  process.env.DATABASE_URL = url.href;
+
+  const { db } = await import("@/db");
+  const t = await import("@/db/schema");
+  const { createOrder, getPublicOrder } = await import("./orders");
+  const { readActiveMenu, readCatalog } = await import("./catalog");
+  const { getDeliveryDays } = await import("./delivery");
+  const { readSettings, readZones } = await import("./settings");
+
+  let order: Omit<OrderInput, "key" | "phone" | "date">;
+  let days: string[];
+  let phones = 910000000;
+  let ips = 0;
+  const send = (changes: Partial<OrderInput> = {}, ip = `ip-${ips++}`) =>
+    createOrder({ ...order, date: days[0], key: randomUUID(), phone: String(phones++), ...changes }, ip);
+  const reasons = (results: OrderResult[]) => results.map((r) => (r.ok ? "ok" : r.reason)).sort();
+  const total = async () => db.$count(t.orders);
+
+  before(async () => {
+    for (const script of ["migrate", "seed"]) execFileSync(process.execPath, [`scripts/${script}.ts`], { env: process.env });
+    await db.execute(sql`truncate orders, customers, order_attempts restart identity cascade`);
+    await db.update(t.deliveryRules).set({ weekdays: [1, 2, 3, 4, 5, 6, 7], dailyCapacity: 3 });
+    days = (await getDeliveryDays()).filter((d) => d.available).map((d) => d.date);
+
+    const shop = shopData(await readCatalog(db), await readActiveMenu(db), (await readSettings(db)).poke);
+    const [zone] = await readZones(db);
+    const [size] = shop.sizes;
+    const [week, dessert] = [shop.categories.find((c) => c.kind === "semanal")!, shop.categories.find((c) => c.kind === "simples" && !c.weekly)!];
+    const [base, side, protein] = shop.ingredientCategories;
+    const entries: CartEntry[] = [
+      { ref: { kind: "semanal", itemId: week.items[0].id, sizeId: size.id }, quantity: 10 },
+      { ref: { kind: "propria", ingredientIds: [base.ingredients[0].id, side.ingredients[0].id, protein.ingredients[0].id], sizeId: size.id }, quantity: 1 },
+      { ref: { kind: "poke", typeId: shop.poke.types[0].id, baseId: shop.poke.bases[0].id, ingredientIds: shop.poke.ingredients.slice(0, 6).map((i) => i.id) }, quantity: 2 },
+      { ref: { kind: "simples", productId: dessert.items[0].id }, quantity: 1 },
+    ];
+    order = {
+      entries, name: "Maria Teste Apelido", address: "Rua Secreta 12", notes: "Campainha avariada", zoneId: zone.id,
+      seenTotalCents: resolveCart(entries, shop).totals.totalCents + zone.feeCents,
+    };
+  });
+  after(() => db.$client.end());
+
+  test("grava a cópia completa e a página pública não revela contactos", async () => {
+    const result = await send({ phone: "911 832 176" });
+    assert.ok(result.ok);
+    const shown = await getPublicOrder(result.token);
+    assert.equal(shown?.firstName, "Maria");
+    assert.equal(shown.totalCents, order.seenTotalCents);
+    assert.deepEqual(shown.items.map((i) => i.components.length), [0, 3, 8, 0]);
+    assert.ok(shown.discountCents > 0 && shown.packs.length === 1);
+    assert.doesNotMatch(JSON.stringify(shown), /911|Secreta|Campainha|Apelido/);
+    const history = await db.select().from(t.orderStatusHistory).where(eq(t.orderStatusHistory.orderId, result.id));
+    assert.deepEqual(history.map((h) => [h.fromStatus, h.toStatus]), [[null, "criado"]]);
+    assert.equal(await getPublicOrder("x"), null);
+  });
+
+  test("recusa totais falsos, itens desaparecidos e dados inválidos sem gravar nada", async () => {
+    const count = await total();
+    const fake = await send({ seenTotalCents: 1 });
+    assert.equal(!fake.ok && fake.reason, "catalogo");
+    const gone = await send({ entries: [{ ref: { kind: "simples", productId: 999999 }, quantity: 1 }] });
+    assert.equal(!gone.ok && gone.reason, "catalogo");
+    const zone = await send({ zoneId: 999999 });
+    assert.equal(!zone.ok && zone.reason, "catalogo");
+    const bad: Partial<OrderInput>[] = [{ key: "x" }, { name: " " }, { name: "a".repeat(81) }, { phone: "123" }, { address: "" }, { notes: "a".repeat(501) }, { date: "2026-02-30" }, { entries: [] }, { entries: Array(51).fill(order.entries[0]) }];
+    for (const changes of bad) assert.deepEqual(await send(changes), { ok: false, reason: "invalido" });
+    assert.deepEqual(await createOrder(null, "x"), { ok: false, reason: "invalido" });
+    assert.equal((await send({ date: "2020-01-01" })).ok, false);
+    assert.equal(await total(), count);
+  });
+
+  test("corrida: 10 pedidos para um dia com 3 vagas gravam 3; arquivar liberta uma", async () => {
+    const date = days[1];
+    const key = randomUUID();
+    const results = await Promise.all(Array.from({ length: 10 }, (_, i) => send({ date, ...(i === 0 && { key }) })));
+    assert.deepEqual(reasons(results), [...Array(7).fill("dia"), ...Array(3).fill("ok")]);
+
+    const saved = results.find((r) => r.ok)!;
+    const [row] = await db.select().from(t.orders).where(eq(t.orders.id, saved.ok ? saved.id : 0));
+    assert.deepEqual(await send({ date, key: row.idempotencyKey! }), saved); // dia cheio, mas a chave já está gravada
+    assert.equal((await send({ date })).ok, false);
+    await db.update(t.orders).set({ status: "arquivado" }).where(eq(t.orders.id, row.id));
+    assert.equal((await send({ date })).ok, true);
+  });
+
+  test("duplo toque: 5 envios com a mesma chave criam um só pedido", async () => {
+    const count = await total();
+    const same = { date: days[2], key: randomUUID(), phone: "913000001" };
+    const results = await Promise.all(Array.from({ length: 5 }, () => send(same)));
+    assert.ok(results[0].ok);
+    for (const result of results) assert.deepEqual(result, results[0]);
+    assert.equal(await total(), count + 1);
+  });
+
+  test("limites por telemóvel e IP; o mesmo número é um só cliente e as notas da equipa ficam", async () => {
+    const results: OrderResult[] = [];
+    for (let i = 0; i < 6; i++) {
+      results.push(await send({ date: days[3 + i], phone: i % 2 ? "00351 914-000-000" : "914000000", name: `Nome ${i}` }));
+      if (i === 0) await db.update(t.customers).set({ notes: "interna" }).where(eq(t.customers.phone, "+351914000000"));
+    }
+    assert.deepEqual(reasons(results), ["limite", "ok", "ok", "ok", "ok", "ok"]);
+    const customers = await db.select().from(t.customers).where(eq(t.customers.phone, "+351914000000"));
+    assert.deepEqual(customers.map((c) => [c.name, c.notes]), [["Nome 4", "interna"]]);
+
+    await db.insert(t.orderAttempts).values(Array.from({ length: 30 }, () => ({ ip: "cheio" })));
+    assert.deepEqual(reasons([await send({}, "cheio")]), ["limite"]);
+  });
+});

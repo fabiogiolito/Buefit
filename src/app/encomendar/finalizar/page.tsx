@@ -1,0 +1,32 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { shopData } from "@/lib/cart";
+import { getActiveMenu, getCatalog } from "@/server/catalog";
+import { getDeliveryDays } from "@/server/delivery";
+import { getSettings, getZones } from "@/server/settings";
+import { Checkout } from "./checkout";
+import styles from "../encomendar.module.css";
+
+export const metadata: Metadata = { title: "Finalizar encomenda · Bué FIT!", robots: { index: false } };
+
+async function Loaded() {
+  const [catalog, menu, settings, zones, days] = await Promise.all([getCatalog(), getActiveMenu(), getSettings(), getZones(), getDeliveryDays()]);
+  return (
+    <Checkout
+      shop={shopData(catalog, menu, settings.poke)}
+      zones={zones.map(({ id, name, feeCents }) => ({ id, name, feeCents }))}
+      days={days}
+      whatsapp={settings.contacts.whatsapp}
+      note={settings.shop.confirmNote}
+    />
+  );
+}
+
+export default function Page() {
+  return (
+    <main className={styles.checkout}>
+      <h1>Finalizar encomenda</h1>
+      <Suspense fallback={<div className={styles.skeleton} role="status" aria-label="A carregar" />}><Loaded /></Suspense>
+    </main>
+  );
+}
