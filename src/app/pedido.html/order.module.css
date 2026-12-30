@@ -1,11 +1,8 @@
 .page { max-width: 640px; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-12); }
 :where(.page) :where(p, h1, h2, dl, dd, ul) { margin: 0; }
 .header { margin-bottom: var(--space-6); }
-.header h1 { font-size: 32px; line-height: 1.1; }
+.header h1 { margin-top: var(--space-6); font-size: 32px; line-height: 1.1; }
 .header p { color: var(--color-text-muted); }
-.brand { display: inline-block; margin-bottom: var(--space-6); border-radius: var(--radius); }
-.brand img { display: block; margin-left: -6px; max-width: none; }
-.brand:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
 .count { font-size: 20px; }
 .items { list-style: none; padding: 0; }

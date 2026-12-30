@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Banner, Button, Choice, Segmented, Steps } from "uizg";
+import { Banner, Button, Choice, Segmented, Steps, Tooltip } from "uizg";
 import { dietConflicts, resolveItem, SLOTS, type CartRef, type ShopData, type ShopIngredient } from "@/lib/cart";
 import { off } from "@/lib/pricing";
-import { DietNote, dietNames, fadedClass } from "./diet-filter";
+import { DietFilter, DietNote, dietNames } from "./diet-filter";
 import { Marmita } from "./marmita";
 import { flyToCart, reducedMotion } from "./motion";
 import { sizesOf, weight, type Add } from "./panels";
@@ -15,6 +15,8 @@ const STEP_DELAY = 380; // a comida assenta antes de avançar
 const SUMMARY = SLOTS;
 const range = Array.from({ length: SLOTS }, (_, i) => i);
 const random = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)];
+/* ponytail: o género vem do fim do nome; se a equipa criar uma categoria que falhe, passa a campo no admin. */
+const chooseText = (name: string) => `Escolhe ${/(a|base)$/i.test(name) ? "a tua" : "o teu"} ${name.toLowerCase()}`;
 /* Etiqueta curta, para caber no compartimento: 'ACOMP.' */
 const short = (name: string) => (name.length > 9 ? `${name.slice(0, 5)}.` : name).toUpperCase();
 
@@ -28,7 +30,7 @@ export function Builder({ shop, active, add }: { shop: ShopData; active: string[
   const [sizeId, setSizeId] = useState(sizes[0].id);
   const name = useId();
   const wizard = useRef<HTMLDivElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const heading = useRef<HTMLParagraphElement>(null);
   const scene = useRef<HTMLDivElement>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const arrowKey = useRef(false);
@@ -42,6 +44,12 @@ export function Builder({ shop, active, add }: { shop: ShopData; active: string[
   const chosen = picked.map((id) => ownerOf(id)?.ingredients.find((i) => i.id === id) ?? null);
   const complete = chosen.every((i) => i !== null);
   const compatible = (list: ShopIngredient[]) => list.filter((i) => dietConflicts(i.violates, active)?.length === 0);
+  /* Ao calhas nunca sai o que está desativado na lista: sem nada compatível na categoria, procura nas outras. */
+  const randomFor = (slot: number) => {
+    const others = (list: ShopIngredient[]) => compatible(list).filter((i) => i.id !== picked[slot]);
+    const same = others(categoryOf(slot).ingredients);
+    return random(same.length ? same : others(categories.flatMap((c) => c.ingredients)));
+  };
 
   const goTo = (next: number) => {
     const focusInside = wizard.current?.contains(document.activeElement);
@@ -66,8 +74,7 @@ export function Builder({ shop, active, add }: { shop: ShopData; active: string[
   };
   const swap = (slot: number) => {
     stop();
-    const others = categoryOf(slot).ingredients.filter((i) => i.id !== picked[slot]);
-    const next = random(compatible(others).length ? compatible(others) : others);
+    const next = randomFor(slot);
     if (!next) return;
     fill(slot, next.id);
     if (step !== SUMMARY && chosen.every((i, s) => s === slot || i !== null)) later(() => goTo(SUMMARY), STEP_DELAY);
@@ -75,8 +82,7 @@ export function Builder({ shop, active, add }: { shop: ShopData; active: string[
   const surprise = () => {
     stop();
     range.forEach((slot) => {
-      const all = categoryOf(slot).ingredients;
-      const next = random(compatible(all).length ? compatible(all) : all);
+      const next = randomFor(slot);
       later(() => {
         if (next) fill(slot, next.id);
         if (slot < SLOTS - 1) setStep(slot + 1);
@@ -107,7 +113,7 @@ export function Builder({ shop, active, add }: { shop: ShopData; active: string[
 
   const extra = (cents: number) => <Price plus cents={cents} mine={off(cents, shop.discountPercent)} />;
   const category = step < SUMMARY ? categoryOf(step) : null;
-  const title = !category ? "Resumo" : category.id === initialCategories[step] ? `Passo ${step + 1} de ${SLOTS}: ${category.name}` : `Compartimento ${step + 1}: ${category.name}`;
+  const now = !category ? "Resumo · escolhe o tamanho" : category.id === initialCategories[step] ? chooseText(category.name) : `Compartimento ${step + 1}: ${category.name}`;
   const groups = category ? [...category.groups, { id: null, name: "Outros" }].map((g) => ({ ...g, items: category.ingredients.filter((i) => i.groupId === g.id) })).filter((g) => g.items.length) : [];
 
   return (
@@ -124,12 +130,15 @@ export function Builder({ shop, active, add }: { shop: ShopData; active: string[
       <div className={styles.wizard} ref={wizard}>
         <div className={styles.wizardHead}>
           {step > 0 && <Button icon="arrowLeft" variant="ghost" aria-label="Voltar ao passo anterior" onClick={back} />}
-          <h2 ref={heading} tabIndex={-1}>{title}</h2>
+          <div>
+            <h2>Montar marmita</h2>
+            <p ref={heading} tabIndex={-1}>{category && <span className="visually-hidden">Passo {step + 1} de {SLOTS}: </span>}{now}</p>
+          </div>
           <span aria-hidden><Steps total={SLOTS + 1} current={step + 1} /></span>
         </div>
         <div className={styles.wizardTools}>
-          <Button size="sm" icon="dices" onClick={surprise}>Surpreende-me</Button>
-          {(step > 0 || chosen.some(Boolean)) && <Button size="sm" variant="ghost" icon="x" onClick={reset}>Limpar</Button>}
+          <DietFilter diets={shop.diets} active={active} />
+          <Tooltip content="Surpreende-me: escolhe tudo por ti"><Button size="sm" icon="dices" onClick={surprise}><span className={styles.surprise}>Surpreende-me</span></Button></Tooltip>
         </div>
 
         <div key={category ? step : "resumo"} className={styles.pane} data-scroll>
@@ -148,8 +157,7 @@ export function Builder({ shop, active, add }: { shop: ShopData; active: string[
                   <fieldset key={group.id ?? "outros"} className={styles.group}>
                     <legend className={groups.length === 1 && group.id === null ? "visually-hidden" : undefined}>{group.name}</legend>
                     {group.items.map((i) => (
-                      <Choice key={i.id} type="radio" variant="plain" name={`${name}-${step}`} checked={picked[step] === i.id} onChange={() => {}} onClick={() => pick(i.id, !arrowKey.current)}
-                        className={fadedClass(i.violates, active)}
+                      <Choice key={i.id} type="radio" variant="plain" hideControl disabled={!!dietConflicts(i.violates, active)?.length} name={`${name}-${step}`} checked={picked[step] === i.id} onChange={() => {}} onClick={() => pick(i.id, !arrowKey.current)}
                         title={<>{i.code && <span className={styles.code}>{i.code}</span>}{i.name}<DietNote violates={i.violates} active={active} diets={shop.diets} /></>}
                         trailing={i.extraCents > 0 && extra(i.extraCents)} />
                     ))}
@@ -182,6 +190,7 @@ export function Builder({ shop, active, add }: { shop: ShopData; active: string[
           {step === SUMMARY ? <Button variant="fill" color="primary" size="lg" block disabled={!item} onClick={addToCart}>Adicionar à encomenda</Button>
             : chosen[step] ? <Button variant="fill" color="primary" size="lg" block onClick={() => { stop(); goTo(step + 1); }}>Continuar</Button>
               : <p>Uma escolha por compartimento. Podes trocar a categoria em cada passo.</p>}
+          {(step > 0 || chosen.some(Boolean)) && <Button variant="ghost" onClick={reset}>Limpar</Button>}
         </div>
       </div>
       <div className={styles.buildBar} aria-hidden>{step === SUMMARY ? "Marmita completa. Escolhe o tamanho." : `Passo ${step + 1} de ${SLOTS} · ${category!.name}`}</div>

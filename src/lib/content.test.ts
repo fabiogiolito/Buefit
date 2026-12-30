@@ -6,7 +6,7 @@ import { lisbonNow } from "./dates.ts";
 import { parseEuro } from "./format.ts";
 import { cleanDishes, dishKey, menuDayWarning, menuLabel, parseWeekKey, proposeWeek, weekChoices, weekKey, weekLabel, weekPeriod } from "./menu.ts";
 import { confirmationMessage, templateError } from "./messages.ts";
-import { defaultSettings } from "../db/settings.ts";
+import { defaultSettings, HERO_MEDIA, withDefaults } from "../db/settings.ts";
 import { flattenTexts, replaceTexts } from "./texts.ts";
 import { tierInfo } from "./tiers.ts";
 
@@ -119,4 +119,13 @@ test("textos do site", () => {
   const site = { title: "A", steps: [{ title: "B", n: 1 }], on: true };
   assert.deepEqual(flattenTexts(site), { title: "A", "steps.0.title": "B" });
   assert.deepEqual(replaceTexts(site, { "steps.0.title": "C", "steps.0.n": "x", novo: "y" }), { title: "A", steps: [{ title: "C", n: 1 }], on: true });
+});
+
+test("definições: uma lista antiga de fotos do topo ganha lugares vazios e não perde nada", () => {
+  const saved = { heroTitle: "Olá", heroMedia: ["/images/a.jpg", "/images/b.jpg"] };
+  const home = withDefaults("homepage", saved) as typeof defaultSettings.homepage;
+  assert.equal(home.heroTitle, "Olá");
+  assert.equal(home.heroCta, defaultSettings.homepage.heroCta);
+  assert.deepEqual(home.heroMedia, ["/images/a.jpg", "/images/b.jpg", ...Array(HERO_MEDIA - 2).fill("")]);
+  assert.deepEqual(withDefaults("homepage", undefined), defaultSettings.homepage);
 });

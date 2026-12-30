@@ -6,7 +6,7 @@ import { activeMenu } from "../lib/menu.ts";
 import type { PriceGroup } from "../lib/pricing.ts";
 import type { Db, Tx } from "./index.ts";
 import * as t from "./schema.ts";
-import { defaultSettings, type Settings } from "./settings.ts";
+import { defaultSettings, withDefaults, type Settings } from "./settings.ts";
 
 export async function readCatalog(db: Db | Tx) {
   // Uma de cada vez: dentro de uma transação há uma só ligação.
@@ -78,5 +78,5 @@ export type ActiveMenu = NonNullable<Awaited<ReturnType<typeof readActiveMenu>>>
 
 export async function readSettings(db: Db | Tx): Promise<Settings> {
   const saved = Object.fromEntries((await db.select().from(t.settings)).map((row) => [row.key, row.value]));
-  return Object.fromEntries(Object.entries(defaultSettings).map(([key, initial]) => [key, { ...initial, ...saved[key] }])) as Settings;
+  return Object.fromEntries(Object.keys(defaultSettings).map((key) => [key, withDefaults(key, saved[key])])) as Settings;
 }

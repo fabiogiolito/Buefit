@@ -3,13 +3,12 @@
 import { Banner, Button, Text } from "uizg";
 import type { ShopData, CartRef } from "@/lib/cart";
 import { groupKey, off, offParts, packOff, unitPrice } from "@/lib/pricing";
-import { DietNote, fadedClass } from "./diet-filter";
 import { flyToCart } from "./motion";
 import { Price, priceText } from "./price";
 import styles from "./encomendar.module.css";
 
-export type Add = (ref: CartRef) => void;
-type PanelProps = { shop: ShopData; active: string[]; add: Add };
+export type Add = (...refs: CartRef[]) => void;
+type PanelProps = { shop: ShopData; add: Add };
 export type Category = ShopData["categories"][number];
 
 export const groupOf = (shop: ShopData, categoryId: number, sizeId: number | null = null) =>
@@ -23,7 +22,7 @@ export const sizesOf = (shop: ShopData, category: Category | undefined) => shop.
 });
 
 /* Uma categoria de itens simples: sobremesas, sopas, sumos… closed: à vista, mas já não se pode pedir. */
-export function SimpleSection({ category, shop, active, add, closed }: PanelProps & { category: Category; closed?: boolean }) {
+export function SimpleSection({ category, shop, add, closed }: PanelProps & { category: Category; closed?: boolean }) {
   const group = groupOf(shop, category.id);
   if (!group || !category.items.length) return null;
   const packs = group.tiers.filter((t) => t.quantity > 1);
@@ -37,9 +36,9 @@ export function SimpleSection({ category, shop, active, add, closed }: PanelProp
           const parts = [unitPrice(group.tiers)!, item.extraCents];
           const [cents, mine] = [parts[0] + parts[1], offParts(parts, shop.discountPercent)];
           return (
-            <li key={item.id} className={fadedClass(item.violates, active)}>
+            <li key={item.id}>
               <div>
-                <b>{item.name}</b><DietNote violates={item.violates} active={active} diets={shop.diets} />
+                <b>{item.name}</b>
                 {item.description && <p>{item.description}</p>}
               </div>
               <span><Price cents={cents} mine={mine} /></span>
@@ -56,7 +55,7 @@ export function SimpleSection({ category, shop, active, add, closed }: PanelProp
 }
 
 /* closed: já não há nenhum dia de entrega para este menu. */
-export function WeekPanel({ shop, active, add, lead, emptyText, closed, deliveries, onBuild }: PanelProps & { lead: string; emptyText: string; closed: boolean; deliveries: string | null; onBuild: (() => void) | null }) {
+export function WeekPanel({ shop, add, lead, emptyText, closed, deliveries, onBuild }: PanelProps & { lead: string; emptyText: string; closed: boolean; deliveries: string | null; onBuild: (() => void) | null }) {
   const week = shop.categories.find((c) => c.kind === "semanal");
   const sizes = sizesOf(shop, week);
   return (
@@ -71,10 +70,23 @@ export function WeekPanel({ shop, active, add, lead, emptyText, closed, deliveri
           </div>
           {closed && <MenuClosed />}
           <ol className={styles.week}>
+            {week.items.length > 1 && (
+              <li className={styles.all}>
+                <p>Adicionar todos <small>(um prato de cada)</small></p>
+                <div className={styles.sizes}>
+                  {sizes.map((s) => (
+                    <Button key={s.id} disabled={closed} aria-label={`Adicionar todos os pratos, um de cada, tamanho ${s.code}`} onClick={(e) => {
+                      add(...week.items.map((item): CartRef => ({ kind: "semanal", itemId: item.id, sizeId: s.id })));
+                      flyToCart(e.currentTarget.closest("li"));
+                    }}>{s.code}</Button>
+                  ))}
+                </div>
+              </li>
+            )}
             {week.items.map((item, i) => (
-              <li key={item.id} className={fadedClass(item.violates, active)}>
+              <li key={item.id}>
                 <span className={styles.number} aria-hidden>{String(i + 1).padStart(2, "0")}</span>
-                <p>{item.name}{item.extraCents > 0 && <small> <Price plus cents={item.extraCents} mine={off(item.extraCents, shop.discountPercent)} /></small>}<DietNote violates={item.violates} active={active} diets={shop.diets} /></p>
+                <p>{item.name}{item.extraCents > 0 && <small> <Price plus cents={item.extraCents} mine={off(item.extraCents, shop.discountPercent)} /></small>}</p>
                 <div className={styles.sizes}>
                   {sizes.map((s) => (
                     <Button key={s.id} disabled={closed} aria-label={`Adicionar marmita ${i + 1}, tamanho ${s.code}, ${priceText(s.priceCents + item.extraCents, offParts([s.priceCents, item.extraCents], shop.discountPercent))}`} onClick={(e) => {
@@ -93,7 +105,7 @@ export function WeekPanel({ shop, active, add, lead, emptyText, closed, deliveri
           {onBuild && <Button variant="fill" color="primary" onClick={onBuild}>Monta a tua</Button>}
         </div>
       )}
-      {shop.categories.filter((c) => c.kind === "simples" && c.weekly).map((c) => <SimpleSection key={c.id} category={c} shop={shop} active={active} add={add} closed={closed} />)}
+      {shop.categories.filter((c) => c.kind === "simples" && c.weekly).map((c) => <SimpleSection key={c.id} category={c} shop={shop} add={add} closed={closed} />)}
     </>
   );
 }

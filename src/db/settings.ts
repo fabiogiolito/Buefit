@@ -47,12 +47,16 @@ export const defaultSettings = {
     heroLead: "Marmitas e poke bowls por encomenda, entregues em tua casa.",
     heroCta: "Encomendar agora",
     heroMenuCta: "Ver menu da semana",
-    heroMedia: ["/images/galeria/04.jpg", "/images/galeria/13.mp4", "/images/galeria/02.jpg"], // aparecem as três primeiras
+    heroMedia: [ // três por coluna; as que estiverem vazias trocam-se por fotos da galeria
+      "/images/galeria/04.jpg", "/images/galeria/13.mp4", "/images/galeria/02.jpg",
+      "/images/galeria/05.mp4", "/images/galeria/10.jpg", "/images/galeria/06.jpg",
+      "/images/galeria/01.jpg", "/images/galeria/11.jpg", "/images/galeria/12.jpg",
+    ],
     productsTitle: "Escolhe o que te apetece",
     products: [ // sempre por esta ordem: menu da semana, poke bowls, monta a tua
-      { title: "Menu da semana", text: "Pratos novos todas as semanas, prontos a aquecer.", cta: "Ver menu", imageUrl: "/images/galeria/12.jpg", imageAlt: "Marmita de arroz com brócolos e frango com molho cremoso" },
-      { title: "Poke bowls", text: "Escolhe a proteína, a base e os ingredientes.", cta: "Montar poke", imageUrl: "/images/galeria/06.jpg", imageAlt: "Três poke bowls de salmão e frango com manga, abacate e edamame" },
-      { title: "Monta a tua", text: "Três compartimentos, com o que tu quiseres em cada um.", cta: "Montar marmita", imageUrl: "/images/galeria/10.jpg", imageAlt: "Marmita com puré, cenoura e carne picada, ao lado do mesmo prato servido" },
+      { title: "Menu da semana", cta: "Ver menu", imageUrl: "/images/galeria/12.jpg", imageAlt: "Marmita de arroz com brócolos e frango com molho cremoso" },
+      { title: "Poke bowls", cta: "Montar poke", imageUrl: "/images/galeria/06.jpg", imageAlt: "Três poke bowls de salmão e frango com manga, abacate e edamame" },
+      { title: "Monta a tua", cta: "Montar marmita", imageUrl: "/images/galeria/10.jpg", imageAlt: "Marmita com puré, cenoura e carne picada, ao lado do mesmo prato servido" },
     ],
     steps: [
       { title: "Escolhe", text: "Monta a tua encomenda no site." },
@@ -61,7 +65,7 @@ export const defaultSettings = {
     ],
     pricesTitle: "Preços e pacotes",
     pricesLead: "Encomenda para a semana, para a família ou para a equipa e paga menos por cada uma.",
-    pricesNote: "Preços por marmita do menu da semana. Cada pacote conta marmitas do mesmo tamanho.",
+    packsNote: "Preços do menu da semana.",
     pricesCta: "Encomendar",
     pricesPacksCta: "Ver todos os pacotes",
     storyTitle: "Take me away to better days.",
@@ -101,3 +105,12 @@ export const defaultSettings = {
 };
 
 export type Settings = typeof defaultSettings;
+
+export const HERO_MEDIA = defaultSettings.homepage.heroMedia.length;
+
+/* O que está gravado, com os valores iniciais do que lhe faltar. As listas gravadas com menos fotos no topo ganham lugares vazios, para se poderem preencher no admin. */
+export function withDefaults(key: string, saved: object | undefined): object {
+  const merged = { ...(defaultSettings as Record<string, object>)[key], ...saved } as { heroMedia?: string[] };
+  if (key === "homepage" && merged.heroMedia) merged.heroMedia = Array.from({ length: Math.max(HERO_MEDIA, merged.heroMedia.length) }, (_, i) => merged.heroMedia![i] ?? "");
+  return merged;
+}
