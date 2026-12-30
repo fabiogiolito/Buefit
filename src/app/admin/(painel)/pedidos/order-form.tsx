@@ -1,0 +1,221 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { Banner, Button, Card, Field, Input, Select, Text, Textarea, toast } from "uizg";
+import type { DraftErrors, KnownCustomer, OrderDraft, OrderView, ViewLine } from "@/db/orders";
+import { euroInput, formatEuro, orderNumber } from "@/lib/format";
+import { itemTitle, type OrderAmounts } from "@/lib/orders";
+import { formatPhone } from "@/lib/phone";
+import { create, preview, save } from "./actions";
+import { attempt } from "./attempt";
+import { ItemDrawer, Quantity } from "./item-drawer";
+import type { FormOptions } from "./options";
+import styles from "./pedidos.module.css";
+import { useUnsavedGuard } from "./unsaved-guard";
+
+type Fields = Omit<OrderDraft, "items" | "zoneId"> & { zoneId: string };
+const noAmounts: OrderAmounts = { subtotalCents: 0, packDiscountCents: 0, manualDiscountCents: 0, feeCents: 0, totalCents: 0, packs: [] };
+
+const fieldsOf = (order: OrderView | null): Fields => ({
+  deliveryDate: order?.deliveryDate ?? "", name: order?.name ?? "", phone: order ? formatPhone(order.phone) : "", zoneId: order ? String(order.zoneId) : "",
+  address: order?.address ?? "", notes: order?.notes ?? "", internalNotes: order?.internalNotes ?? "",
+  fee: order ? euroInput(order.amounts.feeCents) : "0,00", discount: order?.amounts.manualDiscountCents ? euroInput(order.amounts.manualDiscountCents) : "",
+});
+/* Só o que o servidor pode receber: ids, referências e quantidades, nunca preços. */
+const draftOf = (fields: Fields, lines: ViewLine[]): OrderDraft =>
+  ({ ...fields, zoneId: Number(fields.zoneId) || null, items: lines.map(({ id, ref, quantity }) => ({ id, ref, quantity })) });
+
+type Props = { options: FormOptions } & (
+  | { order: OrderView; version: string; onSaved: (order: OrderView) => void; token?: undefined }
+  | { order: null; token: string; version?: undefined; onSaved?: undefined }
+);
+
+/* O mesmo formulário edita um pedido (order) e cria um à mão (token). */
+export function OrderForm({ options, order, version, onSaved, token }: Props) {
+  const router = useRouter();
+  const form = useRef<HTMLFormElement>(null);
+  const [fields, setFields] = useState(() => fieldsOf(order));
+  const [lines, setLines] = useState<ViewLine[]>(order?.lines ?? []);
+  const [amounts, setAmounts] = useState(order?.amounts ?? noAmounts);
+  const [errors, setErrors] = useState<DraftErrors>({});
+  const [dayWarning, setDayWarning] = useState<string | null>(null);
+  const [customer, setCustomer] = useState<KnownCustomer | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [saving, startSaving] = useTransition();
+  const [created, setCreated] = useState(false);
+
+  const draft = JSON.stringify(draftOf(fields, lines));
+  const saved = JSON.stringify(draftOf(fieldsOf(order), order?.lines ?? []));
+  const dirty = draft !== saved && !created;
+
+  const load = useCallback(() => {
+    setFields(fieldsOf(order));
+    setLines(order?.lines ?? []);
+    setAmounts(order?.amounts ?? noAmounts);
+    setErrors({});
+    setDayWarning(null);
+    setCustomer(null);
+    setConflict(false);
+  }, [order]);
+  useUnsavedGuard(dirty, load);
+
+  /* Pré-visualização do servidor, um instante depois da última alteração. Só conta a resposta ao que está no ecrã. */
+  const latest = useRef(draft);
+  const [checked, setChecked] = useState(saved);
+  useEffect(() => {
+    latest.current = draft;
+    if (draft === checked) return;
+    const timer = setTimeout(async () => {
+      const result = await preview(order?.id ?? null, JSON.parse(draft)).catch(() => null); // sem rede, tenta na próxima alteração
+      if (!result || latest.current !== draft) return;
+      setChecked(draft);
+      setAmounts(result.amounts);
+      setDayWarning(result.dayWarning);
+      setCustomer(result.customer);
+      if (!result.errors.items) setLines(result.lines); // já com os iguais somados
+      const { fee, discount, items } = result.errors;
+      // Os campos por preencher só se assinalam ao gravar; aqui apagam-se os que já ficaram bem.
+      setErrors((before) => ({
+        ...Object.fromEntries(Object.entries(before).filter(([field]) => field in result.errors)),
+        ...(fee && { fee }), ...(discount && { discount }), ...(items && latest.current.includes('"quantity"') && { items }),
+      }));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [draft, checked, order?.id]);
+
+  const set = (patch: Partial<Fields>) => setFields((f) => ({ ...f, ...patch }));
+  const setZone = (zoneId: string) => {
+    const zone = options.zones.find((z) => String(z.id) === zoneId);
+    set({ zoneId, ...(zone && { fee: euroInput(zone.feeCents) }) });
+  };
+  const text = (name: keyof Fields) => ({ value: fields[name], onChange: (e: { target: { value: string } }) => set({ [name]: e.target.value }) });
+
+  const showErrors = (found: DraftErrors) => {
+    setErrors(found);
+    // Depois de o React assinalar os campos, o foco vai para o primeiro.
+    requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[aria-invalid=true], [data-invalid=true]")?.focus());
+  };
+  const submit = () => startSaving(async () => {
+    if (saving) return;
+    const input = draftOf(fields, lines);
+    if (!order) {
+      const result = await attempt(() => create(token, input));
+      if (!result) return;
+      if ("errors" in result) return showErrors(result.errors);
+      setCreated(true);
+      toast({ title: `Pedido ${orderNumber(result.id)} criado`, color: "success" });
+      router.replace(`/admin/pedidos/${result.id}`);
+      return;
+    }
+    const result = await attempt(() => save(order.id, version, input));
+    if (!result) return;
+    if (result.ok) {
+      onSaved(result.order);
+      toast({ title: `${orderNumber(order.id)} gravado`, color: "success" });
+    } else if (result.reason === "invalid") showErrors(result.errors);
+    else setConflict(true);
+  });
+
+  const paidDifference = order?.paymentStatus === "pago" && amounts.totalCents !== order.amounts.totalCents;
+  const current = options.zones.find((z) => String(z.id) === fields.zoneId);
+  return (
+    <form ref={form} className={styles.form} noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      <Card title="Itens" trailing={<Button icon="plus" data-invalid={!!errors.items} aria-describedby={errors.items ? "erro-itens" : undefined} onClick={() => setDrawer(true)}>Adicionar item</Button>}>
+        {errors.items && <p id="erro-itens" className={styles.error}>{errors.items}</p>}
+        {!lines.length && <Text tone="muted">Ainda sem itens.</Text>}
+        <ul className={styles.lines}>
+          {lines.map((line, i) => {
+            const title = `${itemTitle(line)}${line.sizeName ? ` ${line.sizeName}` : ""}`;
+            const change = (quantity: number) => setLines(lines.map((l, j) => (j === i ? { ...l, quantity } : l)));
+            return (
+              <li key={line.id ?? `novo-${i}`} className={styles.line}>
+                <div>
+                  <Text weight="medium">{itemTitle(line)}{line.sizeName && ` · ${line.sizeName}`}</Text>
+                  <Text size="sm" tone="muted">{line.kind === "poke" ? line.description : line.categoryName} · {formatEuro(line.unitPriceCents)} cada</Text>
+                </div>
+                <Text numeric weight="medium" style={{ textAlign: "end" }}>{formatEuro(line.unitPriceCents * line.quantity)}</Text>
+                <div className={styles.lineControls}>
+                  <Quantity value={line.quantity} onChange={change} label={title} />
+                  <Button variant="ghost" icon="trash" aria-label={`Remover ${title}`} onClick={() => setLines(lines.filter((_, j) => j !== i))} />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
+
+      <Card title="Cliente e entrega">
+        <div className={styles.stack}>
+          <div className={styles.pair}>
+            <Field label="Telemóvel" hint={errors.phone} error={!!errors.phone}><Input type="tel" autoComplete="off" {...text("phone")} /></Field>
+            <Field label="Nome" hint={errors.name} error={!!errors.name}><Input autoComplete="off" maxLength={120} {...text("name")} /></Field>
+          </div>
+          {customer && (
+            <Banner
+              color="primary"
+              title={`Este número já é de ${customer.name ?? "um cliente sem nome"}`}
+              description={`O pedido fica ligado a essa ficha e o nome guardado não muda.${!order && customer.address ? ` Última morada: ${customer.address}.` : ""}`}
+              actionsPosition="bottom"
+              actions={!order && (
+                <Button onClick={() => {
+                  const zone = options.zones.find((z) => z.id === customer.zoneId);
+                  set({ name: customer.name ?? fields.name, address: customer.address ?? fields.address, ...(zone && { zoneId: String(zone.id), fee: euroInput(zone.feeCents) }) });
+                }}>Usar dados anteriores</Button>
+              )}
+            />
+          )}
+          <Field label="Dia de entrega" hint={errors.deliveryDate} error={!!errors.deliveryDate}><Input type="date" {...text("deliveryDate")} /></Field>
+          {dayWarning && <Banner color="warning" title={dayWarning} description="Podes gravar na mesma." />}
+          <div className={styles.pair}>
+            <Field label="Zona" hint={errors.zoneId} error={!!errors.zoneId}>
+              <Select value={fields.zoneId} placeholder="Escolher zona" onChange={(e) => setZone(e.target.value)} options={options.zones.map((z) => ({ value: String(z.id), label: z.name }))} />
+            </Field>
+            <Field label="Taxa de entrega (€)" hint={errors.fee ?? (current && `Taxa da zona: ${formatEuro(current.feeCents)}`)} error={!!errors.fee}>
+              <Input inputMode="decimal" autoComplete="off" {...text("fee")} />
+            </Field>
+          </div>
+          <Field label="Morada" hint={fields.address.trim() ? undefined : "Sem morada. Podes gravar e completar depois."}>
+            <Input autoComplete="off" maxLength={500} {...text("address")} />
+          </Field>
+          <Field label="Notas do cliente"><Textarea maxLength={2000} {...text("notes")} /></Field>
+          <Field label="Notas internas" hint="Só a equipa vê."><Textarea maxLength={2000} {...text("internalNotes")} /></Field>
+        </div>
+      </Card>
+
+      <Card title="Total">
+        <div className={styles.stack}>
+          <Field label="Desconto manual (€)" hint={errors.discount} error={!!errors.discount}>
+            <Input inputMode="decimal" autoComplete="off" placeholder="0,00" {...text("discount")} />
+          </Field>
+          <dl className={styles.totals} aria-busy={draft !== checked}>
+            <dt>Subtotal</dt><dd>{formatEuro(amounts.subtotalCents)}</dd>
+            <dt>Desconto de pacotes{amounts.packs.length > 0 && <Text size="sm" tone="muted">{amounts.packs.map((p) => `${p.label}: ${p.packs.join(" + ")}`).join(" · ")}</Text>}</dt>
+            <dd>{formatEuro(-amounts.packDiscountCents)}</dd>
+            <dt>Desconto manual</dt><dd>{formatEuro(-amounts.manualDiscountCents)}</dd>
+            <dt>Taxa de entrega</dt><dd>{formatEuro(amounts.feeCents)}</dd>
+            <dt className={styles.grand}>Total</dt><dd className={styles.grand}>{formatEuro(amounts.totalCents)}</dd>
+          </dl>
+          <span className="visually-hidden" role="status">Total {formatEuro(amounts.totalCents)}</span>
+          {paidDifference && (
+            <Banner color="warning" title={`Pago; o total passou de ${formatEuro(order.amounts.totalCents)} para ${formatEuro(amounts.totalCents)}`} description="A cobrança não muda sozinha. Acerta a diferença com o cliente." />
+          )}
+        </div>
+      </Card>
+
+      {conflict && (
+        <Banner
+          color="danger" title="Este pedido mudou entretanto" description="Outra pessoa alterou-o, por isso não foi gravado. O que escreveste continua no ecrã; ao recarregar perde-se."
+          actionsPosition="bottom" actions={<Button icon="refresh" onClick={() => location.reload()}>Recarregar</Button>}
+        />
+      )}
+      <div className={styles.formFooter}>
+        <Button type="submit" variant="fill" color="primary" size="lg" aria-disabled={saving}>{saving ? "A gravar…" : order ? "Gravar alterações" : "Criar pedido"}</Button>
+        {order && dirty && <Button variant="ghost" size="lg" onClick={load}>Desfazer alterações</Button>}
+        {order && dirty && <Text size="sm" tone="muted">Alterações por gravar</Text>}
+      </div>
+      <ItemDrawer open={drawer} onClose={() => setDrawer(false)} options={options} onAdd={(line) => setLines((all) => [...all, { ...line, id: null }])} />
+    </form>
+  );
+}

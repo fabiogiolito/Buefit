@@ -9,6 +9,9 @@ export function parseEuro(text: string): number | null {
   return match ? Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0")) : null;
 }
 
+/* 760 → '7,60', para pré-preencher um campo que se lê com parseEuro() */
+export const euroInput = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
+
 /* 42 → '#0042' */
 export const orderNumber = (id: number) => `#${String(id).padStart(4, "0")}`;
 

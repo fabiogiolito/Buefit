@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { and, eq, gt, lt, ne, sql } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
@@ -66,6 +66,12 @@ export async function signIn(emailInput: string, password: string): Promise<Logi
   await db.delete(loginAttempts).where(and(eq(loginAttempts.email, email), eq(loginAttempts.ip, ip)));
   (await cookies()).set(COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", expires: expiresAt });
   return "ok";
+}
+
+/* Ao mudar a própria palavra-passe: termina as outras sessões e mantém a atual. */
+export async function endOtherSessions(userId: number) {
+  const token = (await cookies()).get(COOKIE)?.value ?? "";
+  await db.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.tokenHash, sha256(token))));
 }
 
 export async function signOut() {

@@ -1,0 +1,71 @@
+"use client";
+
+import { useTransition } from "react";
+import { Button, Dropdown, ListDivider, ListItem, toast } from "uizg";
+import type { StatusResult } from "@/db/orders";
+import { orderNumber } from "@/lib/format";
+import { nextStep, orderStatuses, statusLabels, type OrderStatus } from "@/lib/orders";
+import { restore, setStatus } from "./actions";
+import { attempt } from "./attempt";
+
+type Props = {
+  id: number;
+  status: OrderStatus;
+  /* Avisa o formulário aberto da nova versão do pedido. */
+  onVersion?: (previous: string, version: string) => void;
+  className?: string;
+};
+
+/* O passo seguinte num toque, e um menu para ir para qualquer outro estado ou arquivar. */
+export function StatusActions({ id, status, onVersion, className }: Props) {
+  const [pending, startTransition] = useTransition();
+  const next = nextStep[status];
+
+  const run = (action: () => Promise<StatusResult>) => startTransition(async () => {
+    const result = await attempt(action);
+    if (!result) return;
+    if (!result.ok) {
+      toast({
+        title: `${orderNumber(id)} já tinha sido alterado`,
+        description: result.current ? `Está agora como “${statusLabels[result.current]}”. Nada foi mudado.` : "O pedido não foi encontrado.",
+        color: "warning",
+      });
+      return;
+    }
+    const { from, to } = result;
+    onVersion?.(result.previousVersion, result.version);
+    toast({
+      title: `${orderNumber(id)}: ${statusLabels[to]}`,
+      description: to === "aprovado" && result.paymentStatus === "por_combinar" ? "Falta registar o método de pagamento." : undefined,
+      color: "success",
+      duration: 8000,
+      actions: (dismiss) => <Button size="sm" onClick={() => { dismiss(); run(() => setStatus(id, to, from)); }}>Anular</Button>,
+    });
+  });
+  // Um segundo toque enquanto o primeiro não acabou não faz nada.
+  const change = (to: OrderStatus) => pending || run(() => setStatus(id, status, to));
+
+  if (status === "arquivado") {
+    return (
+      <div className={className}>
+        <Button icon="archiveRestore" aria-disabled={pending} onClick={() => pending || run(() => restore(id))}>Repor<span className="visually-hidden"> {orderNumber(id)}</span></Button>
+      </div>
+    );
+  }
+  return (
+    <div className={className}>
+      {next && (
+        <Button variant="fill" color="primary" aria-disabled={pending} onClick={() => change(next.to)}>
+          {next.label}<span className="visually-hidden"> {orderNumber(id)}</span>
+        </Button>
+      )}
+      <Dropdown icon="more" hideChevron align="right" menuSize="md" triggerLabel={`Mudar estado de ${orderNumber(id)}`}>
+        {orderStatuses.filter((s) => s !== status && s !== "arquivado").map((s) => (
+          <ListItem key={s} label={`Mudar para ${statusLabels[s].toLowerCase()}`} onClick={() => change(s)} />
+        ))}
+        <ListDivider />
+        <ListItem icon="archive" label="Arquivar" onClick={() => change("arquivado")} />
+      </Dropdown>
+    </div>
+  );
+}

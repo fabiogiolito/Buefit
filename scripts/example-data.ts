@@ -1,0 +1,168 @@
+/* npm run db:exemplo
+   Cria clientes e pedidos fictícios à volta do dia de hoje, só numa base de dados local e depois de db:setup.
+   Repetir apaga e recria apenas os que usam o prefixo de telemóvel reservado (+351 900 000 0xx). */
+import { randomBytes } from "node:crypto";
+import { asc, eq, inArray, like, or } from "drizzle-orm";
+import { loadCatalog, loadPokeRules } from "../src/db/catalog.ts";
+import { db } from "../src/db/index.ts";
+import { isLocalDatabase } from "../src/db/local.ts";
+import { insertLine } from "../src/db/orders.ts";
+import * as t from "../src/db/schema.ts";
+import { addDays, isoWeek, lisbonNow, weekday } from "../src/lib/dates.ts";
+import { buildItem, mergeLines, orderAmounts, type ItemRef, type OrderLine, type OrderStatus, type PaymentStatus } from "../src/lib/orders.ts";
+
+if (process.env.NODE_ENV === "production" || !isLocalDatabase()) {
+  console.error("Os dados de exemplo só se criam numa base de dados local.");
+  process.exit(1);
+}
+
+const PREFIX = "+3519000000";
+const ORDERS = 150;
+
+let seed = 2026; // sequência fixa: correr outra vez no mesmo dia dá os mesmos pedidos
+const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+const chance = (percent: number) => random(100) < percent;
+const pick = <T>(list: readonly T[]): T => list[random(list.length)];
+const sample = <T>(list: readonly T[], n: number) => {
+  const rest = [...list];
+  return Array.from({ length: Math.min(n, rest.length) }, () => rest.splice(random(rest.length), 1)[0]);
+};
+
+const names = [
+  "Ana Conceição", "Bruno Távora", "Carla Simões", "Diogo Falcão", "Eva Brandão", "Filipe Araújo", "Graça Pinhão", "Hugo Sequeira", "Inês Galvão",
+  "João Patrício", "Kátia Leitão", "Luís Mourão", "Marta Assunção", "Nuno Baião", "Olívia Sá", "Pedro Quintão", "Rita Falé", "Sérgio Lança",
+  "Teresa Órfão", "Vasco Romão", "Xavier Pavão", "Zélia Cotrim", "Beatriz Mourato", "Tomás Gusmão", "Leonor Vilaça",
+];
+const streets = ["Rua das Amoreiras", "Avenida do Exemplo", "Travessa do Forno", "Largo da Fonte", "Rua do Moinho", "Praceta das Oliveiras"];
+const notes = [
+  "Alergia a amendoim e frutos secos.", "Sem coentros, por favor.", "Intolerante à lactose.", "Alergia a marisco!", "Tocar à campainha do 2.º esquerdo.",
+  "Entregar depois das 18h.", "Pouco sal.",
+];
+
+const catalog = await loadCatalog(db);
+const pokeRules = await loadPokeRules(db);
+const zones = await db.select().from(t.zones).where(eq(t.zones.active, true)).orderBy(asc(t.zones.position));
+const methods = await db.select().from(t.paymentMethods).where(eq(t.paymentMethods.active, true)).orderBy(asc(t.paymentMethods.position));
+const [rules] = await db.select().from(t.deliveryRules);
+const menus = await db.select().from(t.weeklyMenus).where(eq(t.weeklyMenus.status, "publicado")).orderBy(asc(t.weeklyMenus.year), asc(t.weeklyMenus.week));
+const menuItems = await db.select().from(t.weeklyMenuItems).where(eq(t.weeklyMenuItems.active, true)).orderBy(asc(t.weeklyMenuItems.id));
+const [user] = await db.select({ id: t.users.id }).from(t.users).where(eq(t.users.active, true)).orderBy(asc(t.users.id)).limit(1);
+if (!zones.length || !methods.length || !rules || !menus.length || !catalog.priceGroups.length) {
+  console.error("Falta o catálogo: corre primeiro npm run db:setup.");
+  process.exit(1);
+}
+
+const now = new Date();
+const today = lisbonNow(now).date;
+const at = (date: string, minutes = random(12 * 60)) => new Date(Date.parse(`${date}T08:00:00Z`) + minutes * 6e4);
+
+/* Menu da semana do pedido; antes do primeiro menu importado usa-se esse. */
+function menuFor(date: string) {
+  const { year, week } = isoWeek(date);
+  const menu = menus.findLast((m) => m.year < year || (m.year === year && m.week <= week)) ?? menus[0];
+  return menuItems.filter((i) => i.menuId === menu.id);
+}
+
+const byKind = (kind: string) => catalog.categories.filter((c) => c.kind === kind).map((c) => c.id);
+const sizesOf = (kind: string) => catalog.priceGroups.filter((g) => g.kind === kind && g.sizeId).map((g) => g.sizeId!);
+function randomRef(kind: ItemRef["kind"], date: string): ItemRef | null {
+  if (kind === "semanal") {
+    const dishes = menuFor(date).filter((i) => byKind("semanal").includes(i.categoryId));
+    return dishes.length ? { kind, menuItemId: pick(dishes).id, sizeId: pick(sizesOf(kind)) } : null;
+  }
+  if (kind === "propria") // às vezes dupla proteína
+    return { kind, sizeId: pick(sizesOf(kind)), ingredientIds: catalog.ingredientCategories.map((c, i, all) => pick((i === 1 && chance(15) ? all.at(-1)! : c).ingredients).id) };
+  if (kind === "poke")
+    return { kind, typeId: pick(catalog.poke.types).id, baseId: pick(catalog.poke.bases).id, ingredientIds: sample(catalog.poke.ingredients, 3 + random(5)).map((o) => o.id) };
+  const category = pick(catalog.categories.filter((c) => c.kind === "simples"));
+  if (!category.weekly) return category.products.length ? { kind, productId: pick(category.products).id } : null;
+  const items = menuFor(date).filter((i) => i.categoryId === category.id);
+  return items.length ? { kind, menuItemId: pick(items).id } : null;
+}
+
+function randomLines(date: string): OrderLine[] {
+  const lines: OrderLine[] = [];
+  while (!lines.length || chance(62)) {
+    const kind = pick(["semanal", "semanal", "semanal", "propria", "propria", "poke", "simples", "simples"] as const);
+    const ref = randomRef(kind, date);
+    const item = ref && buildItem(ref, catalog, menuItems, pokeRules);
+    if (item) lines.push({ ...item, id: null, quantity: kind === "semanal" || kind === "propria" ? pick([1, 2, 2, 3, 5, 5, 10]) : 1 + random(3) });
+  }
+  return mergeLines(lines);
+}
+
+/* Os primeiros 8 clientes compram muito e os 7 últimos deixaram de comprar há mais de dois meses. */
+const customers = names.map((name, i) => ({
+  name, phone: `${PREFIX}${String(i + 1).padStart(2, "0")}`, zone: zones[i % zones.length], address: `${pick(streets)} ${1 + random(120)}`,
+  weight: i < 8 ? 5 : 1, until: i >= names.length - 7 ? -65 : 14,
+}));
+
+const flow: OrderStatus[] = ["criado", "recebido", "aprovado", "em_preparacao", "entregue"];
+
+/* Casos que têm de existir sempre; o resto sorteia-se. `day` é a distância a hoje. */
+const special: { day: number; status: OrderStatus; note?: string; discount?: number }[] = [
+  { day: 2, status: "criado" }, { day: 5, status: "criado" }, { day: -9, status: "criado" },
+  { day: -3, status: "aprovado" }, { day: -6, status: "em_preparacao" },
+  { day: 0, status: "em_preparacao", note: notes[0] }, { day: 1, status: "aprovado", note: notes[3], discount: 500 }, { day: 1, status: "recebido" },
+  { day: -20, status: "entregue", discount: 250 }, { day: 3, status: "arquivado" },
+];
+
+const plans = Array.from({ length: ORDERS }, (_, i) => {
+  const forced = special[i];
+  // Mais pedidos perto de hoje do que há seis meses, como numa loja a crescer.
+  const offset = forced?.day ?? (chance(25) ? random(15) : -Math.min(random(181), chance(50) ? random(181) : 180));
+  let date = addDays(today, offset);
+  while (!forced && !rules.weekdays.includes(weekday(date))) date = addDays(date, date > addDays(today, -170) ? -1 : 1);
+  const created = at(addDays(date, -1 - random(6)));
+  const pool = customers.filter((c) => date <= addDays(today, c.until)).flatMap((c) => Array<typeof c>(c.weight).fill(c));
+  const status = forced?.status
+    ?? (chance(6) ? "arquivado" : date < today ? "entregue" : date === today ? pick(["aprovado", "em_preparacao", "entregue"] as const) : pick(["criado", "recebido", "recebido", "aprovado", "aprovado"] as const));
+  return {
+    forced, date, status, customer: pick(pool),
+    created: created < now ? created : new Date(now.getTime() - (1 + random(60 * 40)) * 6e4),
+  };
+}).sort((a, b) => a.created.getTime() - b.created.getTime());
+
+await db.transaction(async (tx) => {
+  const old = (await tx.select({ id: t.customers.id }).from(t.customers).where(like(t.customers.phone, `${PREFIX}__`))).map((c) => c.id);
+  await tx.delete(t.orders).where(or(like(t.orders.customerPhone, `${PREFIX}__`), old.length ? inArray(t.orders.customerId, old) : undefined));
+  if (old.length) await tx.delete(t.customers).where(inArray(t.customers.id, old));
+
+  const ids = new Map<string, number>();
+  for (const c of customers) {
+    const first = plans.find((p) => p.customer === c)?.created ?? now;
+    const [row] = await tx.insert(t.customers).values({ phone: c.phone, name: c.name, lastZoneId: c.zone.id, lastAddress: c.address, createdAt: first, updatedAt: first }).returning();
+    ids.set(c.phone, row.id);
+  }
+
+  for (const { forced, date, status, customer, created } of plans) {
+    const lines = randomLines(date);
+    const discount = forced?.discount ?? (chance(5) ? pick([100, 200, 500]) : 0);
+    const amounts = orderAmounts({ lines, groups: catalog.priceGroups, feeCents: customer.zone.feeCents, manualDiscountCents: discount });
+
+    /* Os passos até ao estado atual, por ordem, entre a criação e a entrega (ou agora). Alguns foram criados à mão. */
+    const byHand = status !== "criado" && chance(15);
+    const reached = status === "arquivado" ? 1 + random(3) : flow.indexOf(status) + 1;
+    const steps: OrderStatus[] = [...flow.slice(byHand ? 1 : 0, Math.max(reached, byHand ? 2 : 1)), ...(status === "arquivado" ? ["arquivado" as const] : [])];
+    const end = Math.max(created.getTime() + 6e4, Math.min(at(date, 11 * 60).getTime(), now.getTime()));
+    const when = (i: number) => new Date(created.getTime() + ((end - created.getTime()) * i) / Math.max(1, steps.length - 1));
+
+    const confirmed = steps.includes("aprovado");
+    const paymentStatus: PaymentStatus = !confirmed ? "por_combinar" : status === "entregue" ? (chance(93) ? "pago" : "a_cobrar") : pick(["pago", "a_cobrar", "a_cobrar", "por_combinar"] as const);
+    const [order] = await tx.insert(t.orders).values({
+      token: randomBytes(16).toString("base64url"), status, customerId: ids.get(customer.phone)!, customerName: customer.name, customerPhone: customer.phone,
+      zoneId: customer.zone.id, zoneName: customer.zone.name, address: customer.address, notes: forced?.note ?? (chance(15) ? pick(notes) : null),
+      deliveryDate: date, paymentMethodId: paymentStatus === "por_combinar" ? null : pick(methods).id, paymentStatus,
+      paidAt: paymentStatus === "pago" ? when(steps.indexOf("aprovado")) : null,
+      subtotalCents: amounts.subtotalCents, discountCents: amounts.packDiscountCents + amounts.manualDiscountCents, manualDiscountCents: amounts.manualDiscountCents,
+      deliveryFeeCents: amounts.feeCents, totalCents: amounts.totalCents, packs: amounts.packs,
+      createdAt: created, updatedAt: when(steps.length - 1),
+    }).returning({ id: t.orders.id });
+    for (const [i, line] of lines.entries()) await insertLine(tx, order.id, line, i);
+    await tx.insert(t.orderStatusHistory).values(steps.map((toStatus, i) =>
+      ({ orderId: order.id, fromStatus: steps[i - 1] ?? null, toStatus, userId: toStatus === "criado" ? null : (user?.id ?? null), createdAt: when(i) })));
+  }
+});
+
+console.log(`Dados de exemplo: ${customers.length} clientes e ${plans.length} pedidos.${user ? "" : " Sem utilizadores, o histórico fica sem autor: cria um com npm run user:create e repete."}`);
+await db.$client.end();

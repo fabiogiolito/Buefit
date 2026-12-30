@@ -250,7 +250,8 @@ export const orders = pgTable("orders", {
   paymentStatus: paymentStatus().notNull().default("por_combinar"),
   paidAt: at(),
   subtotalCents: integer().notNull(),
-  discountCents: integer().notNull(),
+  discountCents: integer().notNull(), // desconto total: pacotes + manual
+  manualDiscountCents: integer().notNull().default(0), // parte de discountCents que a equipa deu à mão
   deliveryFeeCents: integer().notNull(),
   totalCents: integer().notNull(),
   packs: jsonb().$type<AppliedPack[]>().notNull().default([]), // pacotes aplicados, para mostrar
@@ -263,6 +264,7 @@ export const orders = pgTable("orders", {
   index().on(t.createdAt),
   check("orders_total", sql`${t.totalCents} = ${t.subtotalCents} - ${t.discountCents} + ${t.deliveryFeeCents}`),
   check("orders_amounts", sql`${t.subtotalCents} >= 0 and ${t.discountCents} between 0 and ${t.subtotalCents} and ${t.deliveryFeeCents} >= 0`),
+  check("orders_manual_discount", sql`${t.manualDiscountCents} between 0 and ${t.discountCents}`),
   check("orders_paid_at", sql`(${t.paymentStatus} = 'pago') = (${t.paidAt} is not null)`),
 ]);
 
