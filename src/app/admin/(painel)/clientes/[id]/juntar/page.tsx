@@ -1,0 +1,59 @@
+import type { Metadata } from "next";
+import Form from "next/form";
+import { Button, EmptyState, Input, Text } from "uizg";
+import { asc } from "drizzle-orm";
+import { db } from "@/db";
+import { listCustomers, parseCustomerFilters, type CustomerView } from "@/db/customers";
+import { zones } from "@/db/schema";
+import { lisbonNow } from "@/lib/dates";
+import { formatEuro } from "@/lib/format";
+import { formatPhone } from "@/lib/phone";
+import { requireUser } from "@/server/auth";
+import css from "../../clientes.module.css";
+import { ordersLabel } from "../../query";
+import { loadCustomer } from "../load";
+import { MergeForm, type Side } from "./merge-form";
+
+export const metadata: Metadata = { title: "Juntar clientes" };
+
+export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireUser();
+  const customer = await loadCustomer((await params).id);
+  const query = await searchParams;
+  const base = `/admin/clientes/${customer.id}`;
+  const other = query.com ? await loadCustomer(String(query.com)) : null;
+
+  if (other && other.id !== customer.id) {
+    const zoneRows = await db.select({ id: zones.id, name: zones.name }).from(zones).orderBy(asc(zones.id));
+    const side = (c: CustomerView): Side => ({
+      id: c.id, name: c.name ?? "", phones: [c.phone, ...c.oldPhones].map(formatPhone), address: c.address, zone: zoneRows.find((z) => z.id === c.zoneId)?.name ?? "", notes: c.notes, orders: c.history.length,
+    });
+    return (
+      <div className={css.page}>
+        <Text size="title" as="h1">Juntar clientes</Text>
+        <MergeForm sides={[side(customer), side(other)]} back={base} />
+      </div>
+    );
+  }
+
+  const { search } = parseCustomerFilters(query);
+  const found = search ? (await listCustomers(db, { search, sort: "ultima", ascending: false, inactive: false, page: 1 }, lisbonNow().date, 0)).customers.filter((c) => c.id !== customer.id) : [];
+  return (
+    <div className={css.page}>
+      <Text size="title" as="h1">Juntar {customer.name || "cliente sem nome"} com outro cliente</Text>
+      <Form action={`${base}/juntar`} role="search" className={css.row}>
+        <Input name="q" type="search" icon="search" autoComplete="off" aria-label="Procurar o outro cliente" placeholder="Nome ou telemóvel" defaultValue={search} />
+        <Button type="submit">Procurar</Button>
+        <Button variant="ghost" href={base}>Cancelar</Button>
+      </Form>
+      <div role="status">{search && (found.length ? <Text size="sm" tone="muted">Escolhe o outro registo.</Text> : <EmptyState title="Nenhum outro cliente corresponde" />)}</div>
+      <ul className={css.results}>
+        {found.map((c) => (
+          <li key={c.id}>
+            <Button block href={`${base}/juntar?com=${c.id}`}>{c.name || "Sem nome"} · {formatPhone(c.phone)} · {ordersLabel(c.orders)}, {formatEuro(c.totalCents)}</Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

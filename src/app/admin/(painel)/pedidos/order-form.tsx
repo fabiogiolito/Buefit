@@ -163,10 +163,12 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
 
       <Card title="Cliente e entrega">
         <div className={styles.stack}>
-          <div className={styles.pair}>
-            <Field label="Telemóvel" hint={errors.phone} error={!!errors.phone}><Input type="tel" autoComplete="off" {...text("phone")} /></Field>
-            <Field label="Nome" hint={errors.name} error={!!errors.name}><Input autoComplete="off" maxLength={120} {...text("name")} /></Field>
-          </div>
+          {order?.erased ? <Banner title="Cliente apagado" description="O nome, o telemóvel, a morada e as notas deste pedido foram apagados." /> : (
+            <div className={styles.pair}>
+              <Field label="Telemóvel" hint={errors.phone} error={!!errors.phone}><Input type="tel" autoComplete="off" {...text("phone")} /></Field>
+              <Field label="Nome" hint={errors.name} error={!!errors.name}><Input autoComplete="off" maxLength={120} {...text("name")} /></Field>
+            </div>
+          )}
           {customer && (
             <Banner
               color="primary"
@@ -191,11 +193,15 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
               <Input inputMode="decimal" autoComplete="off" {...text("fee")} />
             </Field>
           </div>
-          <Field label="Morada" hint={fields.address.trim() ? undefined : "Sem morada. Podes gravar e completar depois."}>
-            <Input autoComplete="off" maxLength={500} {...text("address")} />
-          </Field>
-          <Field label="Notas do cliente"><Textarea maxLength={2000} {...text("notes")} /></Field>
-          <Field label="Notas internas" hint="Só a equipa vê."><Textarea maxLength={2000} {...text("internalNotes")} /></Field>
+          {!order?.erased && (
+            <>
+              <Field label="Morada" hint={fields.address.trim() ? undefined : "Sem morada. Podes gravar e completar depois."}>
+                <Input autoComplete="off" maxLength={500} {...text("address")} />
+              </Field>
+              <Field label="Notas do cliente"><Textarea maxLength={2000} {...text("notes")} /></Field>
+              <Field label="Notas internas" hint="Só a equipa vê."><Textarea maxLength={2000} {...text("internalNotes")} /></Field>
+            </>
+          )}
         </div>
       </Card>
 

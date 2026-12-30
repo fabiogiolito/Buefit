@@ -1,0 +1,58 @@
+.page { container: clientes / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); max-width: 1100px; margin-inline: auto; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--inline-gap); }
+.row h1 { margin-inline-end: auto; overflow-wrap: anywhere; }
+.filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.days { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.days input { width: 5rem; }
+.error { color: var(--color-danger); font-size: var(--font-size-sm); margin: 0; }
+.pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); }
+
+/* Lista: cartões no telemóvel, tabela no computador. Só uma das duas existe de cada vez para o leitor de ecrã. */
+.table { display: none; width: 100%; border-collapse: collapse; background: var(--color-raised); }
+.table th, .table td { padding: var(--space-3); text-align: start; font-weight: 400; border-top: var(--border-width) solid var(--color-border); }
+.table thead th { border-top: 0; font-size: var(--font-size-sm); color: var(--color-text-muted); white-space: nowrap; }
+.table thead a { display: inline-block; padding-block: var(--space-2); }
+.table thead a:hover, .table tbody a:hover { text-decoration: underline; }
+.table thead [aria-sort] a { color: var(--color-text); font-weight: var(--font-weight-bold); }
+.table tbody a, .card strong { font-weight: var(--font-weight-bold); overflow-wrap: anywhere; }
+.table .number { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); padding: var(--space-3) var(--space-4); background: var(--color-raised); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-lg); font-variant-numeric: tabular-nums; }
+.card > :nth-child(even) { text-align: end; }
+.card .wide { grid-column: 1 / -1; text-align: start; }
+@container clientes (min-width: 760px) {
+  .filters { grid-template-columns: auto minmax(0, 1fr); align-items: end; }
+  .frame { border: var(--border-width) solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; }
+  .table { display: table; }
+  .cards, .mobileSort { display: none; }
+}
+
+/* Perfil */
+.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--space-4); margin: 0; }
+.summary dt { font-size: var(--font-size-sm); color: var(--color-text-muted); }
+.summary dd { margin: 0; font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; }
+.summary dd span { display: block; font-weight: 400; font-size: var(--font-size-sm); }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.columns > * { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.top { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); }
+.top li { display: flex; justify-content: space-between; gap: var(--space-3); overflow-wrap: anywhere; }
+.top li > :last-child { white-space: nowrap; }
+.history { margin: 0; padding: 0; list-style: none; }
+.history li { display: grid; gap: var(--space-2); padding-block: var(--space-3); border-top: var(--border-width) solid var(--color-border); }
+.history li:first-child { border-top: 0; padding-top: 0; }
+.history a { font-weight: var(--font-weight-bold); text-decoration: underline; text-underline-offset: 2px; }
+.history li[data-archived="true"] .total { text-decoration: line-through; color: var(--color-text-muted); }
+.total { margin-inline-start: auto; }
+.notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+@container clientes (min-width: 860px) { .columns { grid-template-columns: minmax(0, 1fr) 360px; } }
+
+/* Juntar */
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--space-4); border: 0; margin: 0; padding: 0; min-width: 0; }
+.pair legend { margin-bottom: var(--space-3); font-weight: var(--font-weight-medium); }
+.choice { display: grid; gap: var(--space-3); align-content: start; padding: var(--space-4); background: var(--color-raised); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-lg); }
+.choice[data-kept="true"] { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }
+.choice dl { display: grid; gap: var(--space-2); margin: 0; }
+.choice dt { font-size: var(--font-size-sm); color: var(--color-text-muted); }
+.choice dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.results { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }

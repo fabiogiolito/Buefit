@@ -3,7 +3,7 @@
    o que já foi usado num pedido. Itens usados arquivam-se com `active = false`. */
 import { sql } from "drizzle-orm";
 import {
-  boolean, check, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, time, timestamp, uniqueIndex, uuid,
+  type AnyPgColumn, boolean, check, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, time, timestamp, uniqueIndex, uuid,
 } from "drizzle-orm/pg-core";
 
 const id = () => integer().primaryKey().generatedAlwaysAsIdentity();
@@ -240,9 +240,11 @@ export const customers = pgTable("customers", {
   notes: text(), // internas da equipa, nunca mostrar na loja
   lastZoneId: integer().references(() => zones.id),
   lastAddress: text(),
+  /* Registo junto a outro: fica só para reconhecer o telemóvel antigo. Aponta sempre para o registo final, nunca há cadeias. */
+  mergedIntoId: integer().references((): AnyPgColumn => customers.id),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [check("customers_phone_e164", sql`${t.phone} ~ '^\\+[1-9][0-9]{7,14}$'`)]);
+}, (t) => [index().on(t.mergedIntoId), check("customers_phone_e164", sql`${t.phone} ~ '^\\+[1-9][0-9]{7,14}$'`)]);
 
 export const paymentMethods = pgTable("payment_methods", {
   id: id(),
@@ -262,9 +264,9 @@ export const orders = pgTable("orders", {
   token: text().notNull().unique(), // aleatório, para o link público (nunca usar o id)
   idempotencyKey: uuid().unique(), // criada no browser: repetir o mesmo envio devolve o mesmo pedido
   status: orderStatus().notNull().default("criado"),
-  customerId: integer().notNull().references(() => customers.id),
+  customerId: integer().references(() => customers.id), // null = cliente apagado (RGPD), e o pedido fica sem dados pessoais
   customerName: text(), // como foi indicado neste pedido
-  customerPhone: text().notNull(),
+  customerPhone: text(),
   zoneId: integer().notNull().references(() => zones.id),
   zoneName: text().notNull(),
   address: text().notNull(),

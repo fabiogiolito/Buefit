@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { and, asc, count, eq, gt, lt, sql } from "drizzle-orm";
 import { db, type Db, type Tx } from "@/db";
+import { findOrCreateCustomer } from "@/db/customers";
 import { customers, orderAttempts, orderItemComponents, orderItems, orders, orderStatusHistory } from "@/db/schema";
 import { isWeekly, MAX_LINES, openDays, parseEntry, resolveCart, shopData, type CartEntry, type ShopData, type ShopZone } from "@/lib/cart";
 import { isDate, lisbonNow } from "@/lib/dates";
@@ -100,9 +101,8 @@ async function insertOrder(tx: Tx, order: OrderInput): Promise<OrderResult> {
   const days = await getDeliveryDays(tx);
   if (!openDays(days, order.entries.some((e) => isWeekly(e.ref)), shop.menu).some((d) => d.date === order.date)) return { ok: false, reason: "dia", days, shop };
 
-  const contact = { name: order.name, lastZoneId: zone.id, lastAddress: order.address, updatedAt: new Date() };
-  const [customer] = await tx.insert(customers).values({ phone: order.phone, ...contact })
-    .onConflictDoUpdate({ target: customers.phone, set: contact }).returning({ id: customers.id });
+  const customer = await findOrCreateCustomer(tx, order.phone, { name: order.name, zoneId: zone.id, address: order.address });
+  await tx.update(customers).set({ name: order.name, lastZoneId: zone.id, lastAddress: order.address }).where(eq(customers.id, customer.id));
 
   const [created] = await tx.insert(orders).values({
     token: randomBytes(16).toString("base64url"), idempotencyKey: order.key,
