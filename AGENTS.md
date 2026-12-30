@@ -29,7 +29,9 @@ npm run user:create -- email@exemplo.pt "Nome"   # pede a palavra-passe; repetir
 npm run dev
 ```
 
-Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run build` (precisa da base de dados) e o fluxo num browser.
+Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run build` (precisa da base de dados), `npm run test:e2e` se a mudança tocar em encomendas, pedidos, menus ou acessos, e o fluxo num browser.
+
+`npm run test:e2e` recria `buefit_e2e` do zero e abre o site em produção numa porta livre (`scripts/e2e.ts`, cenários em `e2e/`). Os textos dos botões são os seletores: mudar um texto pode obrigar a mudar o cenário. Guia técnico em `docs/tecnico.md`, lançamento em `docs/lancamento.md`, guia da equipa em `README.md`: mudar um fluxo ou um botão é mudar também o guia.
 
 ## Estrutura
 
@@ -43,13 +45,15 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 | `src/app/admin/(painel)/<secção>/` | Uma pasta por secção, com os seus componentes e `actions.ts`. A navegação está em `admin-shell.tsx` |
 | `src/app/admin/(painel)/components/` | Partilhado pelas páginas de conteúdo: `save.tsx` (rascunho, barra de gravar, gaveta), `item-list.tsx`, `diet-picker.tsx`, `price-input.tsx`, `data-table.tsx` (tabela só de leitura), `filter-bar.tsx` (pesquisa e filtros das listas), `delivery-picker.tsx` (escolher a entrega, na cozinha e nas compras) |
 | `src/app/admin/(painel)/agenda/` | Semana, `[dia]/` (rota, vista do estafeta e folha para imprimir), `disponibilidade/` ("Dias de entrega") e `lembrete/` (regista o toque no lembrete) |
+| `src/app/page-message.tsx` | A página de erro e o 404, com a marca. `visits.tsx` são as visitas (Vercel Analytics): `publicUrl()` tira tokens e códigos dos endereços |
+| `src/app/api/versao/` | A versão publicada, que `new-version.tsx` compara com a do separador aberto no admin |
 | `src/app/dev/tema` | Componentes com o tema, só em desenvolvimento |
 | `src/app/admin/exportar/[tipo]/` | Os CSV das estatísticas. Fora de `(painel)`: só o `requireUser()` protege a rota |
 | `src/lib/` | Lógica pura, usada no browser, no servidor e nos testes: preços, datas, entregas, formatos, telemóvel, tempos de bloqueio (`lockout.ts`) |
-| `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`), `catalog.ts` (`readCatalog()`, `readActiveMenu()`, `readSettings()`, sem cache), `orders.ts` (os pedidos no admin e a cozinha), `agenda.ts` (semana, rota, entregar, cobrar, lembretes), `revenue.ts` (a regra da receita), `stats.ts`, `export.ts`, `customers.ts` (encontrar, juntar e apagar clientes), `credits.ts` (créditos dos clientes: saldo, atribuir, descontar), `customer-login.ts` (códigos por WhatsApp, códigos de cliente e sessões na loja), `codes.ts` (gerar e ler referências e códigos de cliente), `team.ts`, `shopping.ts` (lista de compras), `notices.ts` (fila e estados dos avisos por WhatsApp), `legacy-import.ts` (pedidos antigos por link ou código BF-). Recebem `db`/`tx` e não verificam a sessão: isso é de quem chama |
+| `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`), `catalog.ts` (`readCatalog()`, `readActiveMenu()`, `readSettings()`, sem cache), `orders.ts` (os pedidos no admin e a cozinha), `agenda.ts` (semana, rota, entregar, cobrar, lembretes), `revenue.ts` (a regra da receita), `stats.ts`, `export.ts`, `customers.ts` (encontrar, juntar e apagar clientes), `credits.ts` (créditos dos clientes: saldo, atribuir, descontar), `customer-login.ts` (códigos por WhatsApp, códigos de cliente e sessões na loja), `codes.ts` (gerar e ler referências e códigos de cliente), `team.ts`, `shopping.ts` (lista de compras), `notices.ts` (fila e estados dos avisos por WhatsApp), `legacy-import.ts` (pedidos antigos por link ou código BF-), `safe-errors.ts` (tira os valores dos erros da base de dados, que são dados de clientes). Recebem `db`/`tx` e não verificam a sessão: isso é de quem chama |
 | `src/server/` | Só servidor: `auth`, `admin` (resultados e leitura de campos das actions de conteúdo), `cache`, `catalog`, `settings`, `delivery`, `orders` (os pedidos da loja: `createOrder()`, `getPublicOrder()`), `customer` (cookie e `currentCustomer()`), `whatsapp`, `notices` (enviar os avisos), `whatsapp-webhook`, `request` (IP e código dos erros) |
 | `scripts/` | Migrar, importar, criar utilizador, dados de exemplo. `test-hooks.ts` deixa os testes importar `@/` e `src/server` |
-| `javascript/`, `styles/` | Site antigo, só referência. Apagar o que se substituir, menos `javascript/funcoes.js`, que os testes de preços e de pedidos antigos usam até ao lançamento |
+| `javascript/funcoes.js` | Do site antigo. Os testes de preços e de pedidos antigos comparam com ele, até ao lançamento |
 
 `src/lib`, `src/db` e `scripts/` também correm diretamente no Node: aí os imports são relativos e com `.ts`, sem `@/` nem `server-only`. No resto usa-se `@/`.
 
@@ -108,7 +112,7 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 - Loja: `getCatalog()`, `getActiveMenu()` (o que está no site agora), `getSettings()`, `getZones()`, `getPaymentMethods()`, `getGallery()`. Têm `"use cache"`, uma tag e só trazem o que está ativo.
 - `getActiveMenu()` guarda em cache as datas e os pratos dos menus, mas escolhe o ativo em cada visita, com a hora real, para trocar no minuto certo: chamar sempre dentro de `<Suspense>`.
 - Admin: ler diretamente com `db`, sem cache, depois de `requireUser()`.
-- Quem grava chama `publish(área)` de `src/server/cache.ts` no fim da server action, com `catalogo`, `menu`, `loja` ou `site`. O site muda no pedido seguinte. `saveSettings()` já o faz.
+- Quem grava chama `publish(área)` de `src/server/cache.ts` no fim da server action, com `catalogo`, `menu`, `loja` ou `site`. O site muda no pedido seguinte.
 - Nos formulários do admin, gravar definições com `saveSettingsIfUnchanged()`: recusa se outra pessoa gravou entretanto. Menus e tabelas de preços têm a mesma proteção.
 - As fotos e os vídeos vão do browser para o Vercel Blob, com autorização de `src/app/admin/ficheiros/route.ts`. Sem `BLOB_READ_WRITE_TOKEN` só se podem indicar endereços.
 - Uma leitura nova com cache leva `"use cache"`, `cacheTag(tags.x)` e `cacheLife("hours")`. Nada de dados de clientes em cache.
@@ -128,6 +132,8 @@ export async function saveZone(form: FormData) {
   publish("loja");
 }
 ```
+
+`src/server/access.test.ts` falha se uma página, action ou rota do admin não a tiver. Uma nova que seja pública de propósito escreve-se lá.
 
 Ao desativar alguém ou mudar uma palavra-passe, apagar também as `sessions` dessa pessoa.
 

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Image from "next/image";
+import Image, { getImageProps } from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Button } from "uizg";
@@ -278,10 +278,11 @@ async function WeekMenu({ categories, texts }: { categories: Catalog["categories
 /* Foto ou vídeo, a preencher o espaço que o CSS lhe der. Sem `alt` é decorativo. */
 function Media({ src, poster, alt, sizes, preload }: { src: string; poster?: string | null; alt: string; sizes: string; preload?: boolean }) {
   if (/\.(mp4|webm|mov)$/i.test(src)) {
+    const still = poster ?? src.replace(/\.\w+$/, ".poster.jpg");
     return (
       <div className={styles.media}>
         <video
-          data-loop src={src} poster={poster ?? src.replace(/\.\w+$/, ".poster.jpg")} muted loop playsInline preload="none" tabIndex={-1}
+          data-loop src={src} poster={getImageProps({ src: still, alt: "", width: 320, height: 400, unoptimized: !canOptimize(still) }).props.src} muted loop playsInline preload="none" tabIndex={-1}
           aria-label={alt || undefined} aria-hidden={alt ? undefined : true}
         />
       </div>
@@ -291,14 +292,16 @@ function Media({ src, poster, alt, sizes, preload }: { src: string; poster?: str
   return <div className={styles.media}><Image src={src} alt={alt} fill sizes={sizes} preload={preload} fetchPriority={preload ? "high" : undefined} unoptimized={!canOptimize(src)} /></div>;
 }
 
-/* O selo das tampas: o chef no centro e o nome a rodar à volta. */
+/* O selo das tampas: o chef no centro e o nome a rodar à volta. Roda o SVG inteiro, e não o texto dentro dele, para não se redesenhar a cada instante. */
 function Seal() {
   return (
-    <svg className={styles.seal} viewBox="0 0 200 200" aria-hidden="true">
-      <circle cx="100" cy="100" r="98" />
-      <path id="selo" d="M100 100m-76 0a76 76 0 1 1 152 0a76 76 0 1 1-152 0" fill="none" />
-      <text><textPath href="#selo" textLength="470">BuéFit · BuéFit · BuéFit · BuéFit · </textPath></text>
-      <image href="/images/logo.svg" x="45" y="45" width="110" height="110" />
-    </svg>
+    <div className={styles.seal}>
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <circle cx="100" cy="100" r="98" />
+        <path id="selo" d="M100 100m-76 0a76 76 0 1 1 152 0a76 76 0 1 1-152 0" fill="none" />
+        <text><textPath href="#selo" textLength="470">BuéFit · BuéFit · BuéFit · BuéFit · </textPath></text>
+      </svg>
+      <Image src="/images/logo.svg" alt="" width={110} height={110} />
+    </div>
   );
 }

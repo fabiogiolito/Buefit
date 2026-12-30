@@ -50,9 +50,11 @@
 .collage .media:first-child { grid-row: 1 / 3; margin-top: 36px; }
 .collage .media:nth-child(2), .collage .media:nth-child(3) { border-start-end-radius: 0; border-end-end-radius: 0; }
 .seal { position: absolute; left: -56px; bottom: 32px; width: clamp(120px, 13vw, 184px); }
+.seal svg { display: block; animation: spin 40s linear infinite; }
+.seal img { position: absolute; inset: 22.5%; width: 55%; height: 55%; }
 .seal circle { fill: var(--color-raised); }
-.seal text { font-family: var(--font-heading); font-size: 24px; font-weight: 700; fill: var(--olive-deep); transform-origin: 100px 100px; animation: spin 40s linear infinite; }
-:global([data-motion-paused]) .seal text { animation-play-state: paused; }
+.seal text { font-family: var(--font-heading); font-size: 24px; font-weight: 700; fill: var(--olive-deep); }
+:global([data-motion-paused]) .seal svg { animation-play-state: paused; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Produtos: o menu da semana em grande, os outros dois ao lado */
@@ -164,7 +166,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .seal text { animation: none; }
+  .seal svg { animation: none; }
   .pause { display: none; }
   .product .media img { transition: none; }
 }

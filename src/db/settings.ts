@@ -1,7 +1,7 @@
 /* Definições do site guardadas na tabela `settings`, uma linha por chave.
    Estes são os valores iniciais (importados pelo seed) e a rede de segurança quando se acrescenta
    um campo novo a uma chave que já existe na base de dados. O que conta é o que está na base de dados:
-   lê com getSettings() e grava com saveSettings(), de src/server. */
+   lê com getSettings() e grava com saveSettingsIfUnchanged(), de src/server. */
 
 export const defaultSettings = {
   contacts: {
@@ -101,4 +101,3 @@ export const defaultSettings = {
 };
 
 export type Settings = typeof defaultSettings;
-export type SettingsKey = keyof Settings;

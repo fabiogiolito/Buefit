@@ -16,10 +16,10 @@ const dates: FilterField = { key: "entrega", label: "Entrega", icon: "calendarDa
 
 test("filtros: a frase do que se procurou", () => {
   assert.equal(describeFilters("ana", [zone(null)]), "Procuraste “ana”.");
-  assert.equal(describeFilters("", [zone("2")]), "Procuraste com Zona: Centro.");
-  assert.equal(describeFilters("", [credits]), "Procuraste com créditos.");
+  assert.equal(describeFilters("", [zone("2")]), "Filtros: zona Centro.");
+  assert.equal(describeFilters("", [credits]), "Filtros: com créditos.");
   assert.equal(describeFilters("ana", [dates, zone("2"), credits]), "Procuraste “ana” com Entrega: desde 2 de outubro, Zona: Centro e com créditos.");
-  assert.equal(describeFilters("", [zone("99")]), "Procuraste com Zona: desconhecida.");
+  assert.equal(describeFilters("", [zone("99")]), "Filtros: zona desconhecida.");
   assert.deepEqual([hasFilters("", [zone(null)]), hasFilters("a", []), hasFilters("", [zone("2")])], [false, true, true]);
 });
 

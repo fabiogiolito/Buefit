@@ -18,12 +18,16 @@ export function filterText({ label, value, options, text }: FilterField): string
 
 export const hasFilters = (search: string, fields: FilterField[]) => !!search || fields.some((f) => f.value !== null);
 
-/* 'Procuraste “ana” com Pagamento: Pago e Zona: Centro.' */
+const lower = (text: string) => text[0].toLowerCase() + text.slice(1);
+
+/* 'Procuraste “ana” com Pagamento: Pago e Zona: Centro.' Sem texto: 'Filtros: pagamento Pago e zona Centro.' */
 export function describeFilters(search: string, fields: FilterField[]): string {
   const active = fields.filter((f) => f.value !== null).map((f) => {
     const text = filterText(f);
-    return text === f.label ? text[0].toLowerCase() + text.slice(1) : text; // sim ou não, a meio da frase
+    if (!search) return lower(text.replace(": ", " "));
+    return text === f.label ? lower(text) : text; // sim ou não, a meio da frase
   });
   const list = active.length > 1 ? `${active.slice(0, -1).join(", ")} e ${active.at(-1)}` : active.join();
-  return `Procuraste${search && ` “${search}”`}${list && (list.startsWith("com ") ? ` ${list}` : ` com ${list}`)}.`;
+  if (!search) return `Filtros: ${list}.`;
+  return `Procuraste “${search}”${list && (list.startsWith("com ") ? ` ${list}` : ` com ${list}`)}.`;
 }

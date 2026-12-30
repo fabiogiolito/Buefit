@@ -4,3 +4,12 @@
 
 /* As caixas e os textos só para leitores de ecrã são absolutos: sem isto, dar-lhes o foco faz deslizar a moldura do admin e o ecrã fica em branco */
 .app-shell__main { position: relative; }
+
+/* O aviso de versão nova, à vista também a meio de uma lista */
+.new-version { position: sticky; top: 0; z-index: 5; }
+.new-version > * { background: var(--color-raised); margin-bottom: var(--space-4); }
+
+/* Separadores que não cabem no telemóvel: a fila desliza, em vez de alargar a página */
+.tabs { min-width: 0; }
+.tabs .tabs__list { overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 4px 4px 0; margin: -4px -4px 0; }
+.tabs .tabs__tab { flex: none; }

@@ -1,5 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import "./safe-errors.ts";
 import * as schema from "./schema.ts";
 
 /* Em desenvolvimento o módulo recarrega a cada alteração: guardar a ligação evita esgotar o Postgres. */

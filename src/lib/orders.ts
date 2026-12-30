@@ -21,8 +21,8 @@ export const paymentLabels: Record<PaymentStatus, string> = { por_combinar: "Por
 export const nextStep: Partial<Record<OrderStatus, { to: OrderStatus; label: string }>> = {
   criado: { to: "recebido", label: "Marcar recebido" },
   recebido: { to: "aprovado", label: "Aprovar" },
-  aprovado: { to: "em_preparacao", label: "Em preparação" },
-  em_preparacao: { to: "entregue", label: "Entregue" },
+  aprovado: { to: "em_preparacao", label: "Iniciar preparação" },
+  em_preparacao: { to: "entregue", label: "Marcar entregue" },
 };
 
 /* ---------- Itens ---------- */

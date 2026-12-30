@@ -4,9 +4,8 @@ import { cacheLife, cacheTag } from "next/cache";
 import { db, type Db, type Tx } from "@/db";
 import { readSettings } from "@/db/catalog";
 import * as t from "@/db/schema";
-import type { Settings, SettingsKey } from "@/db/settings";
-import { requireUser } from "./auth";
-import { publish, tags } from "./cache";
+import type { Settings } from "@/db/settings";
+import { tags } from "./cache";
 
 export async function getSettings(): Promise<Settings> {
   "use cache";
@@ -16,13 +15,6 @@ export async function getSettings(): Promise<Settings> {
 }
 
 export { readSettings };
-
-/* Grava uma chave inteira e publica. Só em server actions; valida os campos antes de chamar. */
-export async function saveSettings<K extends SettingsKey>(key: K, value: Settings[K]) {
-  await requireUser();
-  await db.insert(t.settings).values({ key, value }).onConflictDoUpdate({ target: t.settings.key, set: { value, updatedAt: new Date() } });
-  publish("site");
-}
 
 /* Para o admin: sem cache, com a versão de cada chave (para detetar gravações de outra pessoa). */
 export async function readSettingsForEdit() {

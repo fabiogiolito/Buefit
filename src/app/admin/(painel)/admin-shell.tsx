@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { AppShell, Button, Confirmer, List, ListItem, ListSection, SideNav, Text, Toaster, type IconName } from "uizg";
 import { logout } from "../actions";
+import { NewVersion } from "./new-version";
 import { Approver } from "./pedidos/approval";
 
 const sections: { title: string; items: { slug: string; label: string; icon: IconName }[] }[] = [
@@ -26,7 +27,7 @@ const sections: { title: string; items: { slug: string; label: string; icon: Ico
   ] },
 ];
 
-export function AdminShell({ user, children }: { user: { name: string; email: string }; children: React.ReactNode }) {
+export function AdminShell({ user, version, children }: { user: { name: string; email: string }; version: string; children: React.ReactNode }) {
   const pathname = usePathname();
   return (
     <div style={{ height: "100dvh" }}>
@@ -56,6 +57,7 @@ export function AdminShell({ user, children }: { user: { name: string; email: st
           </SideNav>
         }
       >
+        <NewVersion version={version} />
         {children}
       </AppShell>
       {/* Em cima, para não tapar os botões de estado, que no telemóvel ficam em baixo */}

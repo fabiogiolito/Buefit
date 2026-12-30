@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import { Baloo_2, Nunito } from "next/font/google";
 import { siteUrl } from "@/lib/site-url";
+import { Visits } from "./visits";
 import "./globals.css";
 
-const baloo = Baloo_2({ subsets: ["latin", "latin-ext"], variable: "--font-baloo" });
-const nunito = Nunito({ subsets: ["latin", "latin-ext"], variable: "--font-nunito" });
+// Só se pré-carrega o alfabeto básico, que tem os acentos portugueses. Os outros caracteres descarregam-se se aparecerem.
+const baloo = Baloo_2({ subsets: ["latin"], variable: "--font-baloo" });
+const nunito = Nunito({ subsets: ["latin"], variable: "--font-nunito" });
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -17,7 +19,7 @@ export const viewport: Viewport = { themeColor: "#F3F0E6", colorScheme: "light" 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="pt-PT" data-theme="light" className={`${baloo.variable} ${nunito.variable}`}>
-      <body>{children}</body>
+      <body>{children}<Visits /></body>
     </html>
   );
 }
