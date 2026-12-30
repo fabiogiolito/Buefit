@@ -29,6 +29,13 @@
       "when": 1798590345857,
       "tag": "0003_arquivo_e_dietas_por_rever",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798591475682,
+      "tag": "0004_clientes_juntar_apagar",
+      "breakpoints": true
     }
   ]
 }
