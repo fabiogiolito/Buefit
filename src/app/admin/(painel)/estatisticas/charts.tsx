@@ -23,16 +23,16 @@ type Props = Pick<BarChartProps, "data" | "series" | "title" | "stacked" | "orie
    As funções de formato não passam do servidor para o browser: daí este componente. */
 export const Bars = ({ money, ...props }: Props) => <BarChart index="label" table={false} formatter={money ? formatAxis : formatCount} {...props} />;
 
-export type FlowRow = { label: string; longLabel: string; orders: number; paidCents: number; dueCents: number; totalCents: number; methods: Record<string, number> };
+export type FlowRow = { label: string; longLabel: string; orders: number; paidCents: number; prepaidCents: number; dueCents: number; totalCents: number; methods: Record<string, number> };
 
 export function CashFlow({ rows, methods, period, unit, allowDays }: { rows: FlowRow[]; methods: { key: string; label: string }[]; period: Period; unit: Unit; allowDays: boolean }) {
   const router = useRouter();
   const [split, setSplit] = useState("estado");
   const byStatus = split === "estado";
   const series = byStatus
-    ? [{ key: "paidCents", label: "Cobrado", color: "var(--color-primary)" }, { key: "dueCents", label: "A cobrar", color: "var(--chart-4)" }]
+    ? [{ key: "paidCents", label: "Cobrado", color: "var(--color-primary)" }, { key: "prepaidCents", label: "Créditos pagos antes", color: "var(--chart-2)" }, { key: "dueCents", label: "A cobrar", color: "var(--chart-4)" }]
     : methods;
-  const cents = (row: FlowRow, key: string) => (byStatus ? row[key as "paidCents" | "dueCents"] : row.methods[key] ?? 0);
+  const cents = (row: FlowRow, key: string) => (byStatus ? row[key as "paidCents" | "prepaidCents" | "dueCents"] : row.methods[key] ?? 0);
   return (
     <>
       <div className={css.controls}>
@@ -40,7 +40,7 @@ export function CashFlow({ rows, methods, period, unit, allowDays }: { rows: Flo
           items={[{ value: "dia", label: "Dia", disabled: !allowDays }, { value: "semana", label: "Semana" }, { value: "mes", label: "Mês" }]} />
         <Segmented aria-label="Dividir por" value={split} onChange={setSplit} items={[{ value: "estado", label: "Estado" }, { value: "metodo", label: "Método" }]} />
       </div>
-      <Bars money stacked title={byStatus ? "Receita, cobrada e a cobrar" : "Receita por método de pagamento"} series={series}
+      <Bars money stacked title={byStatus ? "Receita: cobrada, em créditos pagos antes e a cobrar" : "Receita por método de pagamento"} series={series}
         data={rows.map((row) => ({ label: row.label, ...Object.fromEntries(series.map((s) => [s.key, cents(row, s.key)])) }))} />
       {unit !== "dia" && <Text size="sm" tone="muted">Nas pontas, {unit === "semana" ? "as semanas" : "os meses"} só contam os dias dentro do período.</Text>}
       <DataTable caption={`Receita por ${{ dia: "dia", semana: "semana", mes: "mês" }[unit]}`}

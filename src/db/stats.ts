@@ -2,7 +2,8 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { Period, Unit } from "../lib/period.ts";
 import type { Db, Tx } from "./index.ts";
-import { measures, neverReceived, num, revenueOrders, rows, type Measures } from "./revenue.ts";
+import { TIME_ZONE } from "../lib/dates.ts";
+import { measures, neverReceived, ONLY_CREDITS, num, revenueOrders, rows, type Measures } from "./revenue.ts";
 
 type Source = Db | Tx;
 
@@ -31,19 +32,34 @@ export const totalsByTime = (db: Source, period: Period, unit: Unit) => rows<Buc
   select b.start, ${measures} from b left join o on ${truncate(unit, sql`o.delivery_date`)} = b.start group by b.start order by b.start`);
 
 export type MethodRow = Measures & { id: number | null; name: string };
+/* O id é ONLY_CREDITS nos pedidos cobertos só com créditos. */
 export const totalsByMethod = (db: Source, period: Period) => rows<MethodRow>(db, sql`
   with o as (${revenueOrders(period)})
-  select m.id, coalesce(m.name, 'Por combinar') as name, ${measures}
-  from o left join payment_methods m on m.id = o.payment_method_id
-  group by m.id, m.name order by "totalCents" desc, name`);
+  select o.method_id as id, case when o.method_id = ${ONLY_CREDITS}::int then 'Só créditos' else coalesce(m.name, 'Por combinar') end as name, ${measures}
+  from o left join payment_methods m on m.id = o.method_id
+  group by o.method_id, m.name order by "totalCents" desc, name`);
 
 /* Receita por grupo de tempo e método, só onde houve. `shown` são os métodos com cor própria; os outros juntam-se em `null`.
    O método 0 é o "Por combinar". */
 export const methodsByTime = (db: Source, period: Period, unit: Unit, shown: number[]) => rows<{ start: string; methodId: number | null; totalCents: number }>(db, sql`
   with o as (${revenueOrders(period)}),
-    x as (select ${truncate(unit, sql`delivery_date`)} as start, total_cents,
-      case when coalesce(payment_method_id, 0) = any(${sql.param(shown)}::int[]) then coalesce(payment_method_id, 0) end as method from o)
-  select start, method as "methodId", ${num(sql`sum(total_cents)`)} as "totalCents" from x group by start, method`);
+    x as (select ${truncate(unit, sql`delivery_date`)} as start, revenue_cents,
+      case when coalesce(method_id, 0) = any(${sql.param(shown)}::int[]) then coalesce(method_id, 0) end as method from o)
+  select start, method as "methodId", ${num(sql`sum(revenue_cents)`)} as "totalCents" from x group by start, method`);
+
+/* ---------- Carregamentos de créditos ---------- */
+
+/* O dinheiro de créditos pagos antes, por método e pelo dia em que entrou. Nunca se soma à receita.
+   O que se retirou no período vem à parte: tanto pode ser dinheiro devolvido como a correção de um engano. */
+export async function creditLoads(db: Source, period: Period) {
+  const methods = await rows<{ id: number; name: string; loads: number; totalCents: number }>(db, sql`
+    select p.id, p.name, ${num(sql`count(*)`)} as loads, ${num(sql`sum(m.amount_cents)`)} as "totalCents" from credit_movements m join payment_methods p on p.id = m.payment_method_id
+    where m.received_on between ${period.from}::date and ${period.to}::date group by p.id, p.name order by "totalCents" desc, p.name`);
+  const [{ withdrawnCents }] = await rows<{ withdrawnCents: number }>(db, sql`
+    select ${num(sql`-sum(amount_cents)`)} as "withdrawnCents" from credit_movements
+    where kind = 'retirada' and source = 'pago_antes' and (created_at at time zone ${TIME_ZONE})::date between ${period.from}::date and ${period.to}::date`);
+  return { methods, totalCents: methods.reduce((sum, m) => sum + m.totalCents, 0), withdrawnCents };
+}
 
 /* ---------- Zonas ---------- */
 
@@ -52,9 +68,9 @@ export type ZoneRow = Measures & { id: number; name: string; previousCents: numb
 export const totalsByZone = (db: Source, period: Period, previous: Period) => rows<ZoneRow>(db, sql`
   with o as (${revenueOrders(period)}), p as (${revenueOrders(previous)}),
     now as (select zone_id, (array_agg(zone_name order by delivery_date desc, id desc))[1] as name, ${measures} from o group by zone_id),
-    before as (select zone_id, (array_agg(zone_name order by delivery_date desc, id desc))[1] as name, ${num(sql`sum(total_cents)`)} as cents from p group by zone_id)
+    before as (select zone_id, (array_agg(zone_name order by delivery_date desc, id desc))[1] as name, ${num(sql`sum(revenue_cents)`)} as cents from p group by zone_id)
   select zone_id as id, coalesce(now.name, before.name) as name,
-    ${sql.join(["orders", "meals", "subtotalCents", "discountCents", "feeCents", "paidCents", "dueCents", "totalCents"].map((c) => sql`${num(sql`now.${sql.identifier(c)}`)} as ${sql.identifier(c)}`), sql`, `)},
+    ${sql.join(["orders", "meals", "subtotalCents", "discountCents", "feeCents", "paidCents", "prepaidCents", "dueCents", "tradeCents", "totalCents"].map((c) => sql`${num(sql`now.${sql.identifier(c)}`)} as ${sql.identifier(c)}`), sql`, `)},
     ${num(sql`before.cents`)} as "previousCents"
   from now full join before using (zone_id) order by "totalCents" desc, name`);
 

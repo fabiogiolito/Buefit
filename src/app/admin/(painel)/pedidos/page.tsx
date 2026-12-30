@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { asc } from "drizzle-orm";
-import { Banner, Button, EmptyState, Text } from "uizg";
+import { Badge, Banner, Button, EmptyState, Text } from "uizg";
 import { db } from "@/db";
 import { listOrders, orderAlerts, PAGE_SIZE, parseFilters, type ListedOrder } from "@/db/orders";
 import { zones } from "@/db/schema";
 import { addDays, formatDate, lisbonNow } from "@/lib/dates";
+import { isConfirmed, moneyDetail } from "@/lib/credits";
 import { formatEuro, orderNumber } from "@/lib/format";
 import { itemTitle, timeAgo } from "@/lib/orders";
 import { requireUser } from "@/server/auth";
@@ -79,11 +80,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
 
 function OrderRow({ order, now }: { order: ListedOrder; now: Date }) {
   const name = order.erased ? "Cliente apagado" : order.name || "Sem nome";
+  const { id, status, phone, useCredits, totalCents, creditCents, receivedCents, balanceCents } = order;
+  const detail = moneyDetail(order);
   return (
     <article className={styles.order} data-status={order.status} aria-label={`${orderNumber(order.id)}, ${name}`}>
       <div className={styles.who}>
         <Link href={`/admin/pedidos/${order.id}`}><span className={styles.number}>{orderNumber(order.id)}</span> {name}</Link>
-        <div className={styles.badges}><StatusBadge status={order.status} /><PaymentBadge status={order.paymentStatus} /></div>
+        <div className={styles.badges}><StatusBadge status={order.status} /><PaymentBadge status={order.paymentStatus} />
+          {useCredits && !isConfirmed(status) && status !== "arquivado" && <Badge color="primary" variant="outline">Quer usar créditos</Badge>}
+        </div>
         {order.status === "criado" && <Text size="sm" className={styles.waiting}>Criado {timeAgo(order.createdAt, now)}, por receber</Text>}
       </div>
       <ul className={styles.items}>
@@ -95,10 +100,13 @@ function OrderRow({ order, now }: { order: ListedOrder; now: Date }) {
         <Text size="sm" weight="medium">{order.zoneName}</Text>
         <Text size="sm" tone="muted">{order.erased ? "Morada apagada" : order.address || "Morada por indicar"}</Text>
       </div>
-      <Text className={styles.total} weight="bold" numeric>{formatEuro(order.totalCents)}</Text>
+      <div className={styles.total}>
+        <Text weight="bold" numeric>{formatEuro(totalCents)}</Text>
+        {detail && <Text size="sm" tone="muted" numeric>{detail}</Text>}
+      </div>
       <div className={styles.actions}>
         {order.phone && <WhatsAppButton phone={order.phone} aria-label={`WhatsApp de ${name} (abre num separador novo)`} />}
-        <StatusActions id={order.id} status={order.status} className={styles.status} />
+        <StatusActions order={{ id, status, phone, useCredits, totalCents, creditCents, receivedCents, balanceCents }} className={styles.status} />
       </div>
     </article>
   );

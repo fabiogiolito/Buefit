@@ -285,6 +285,10 @@ export const orders = pgTable("orders", {
   manualDiscountCents: integer().notNull().default(0), // parte de discountCents que a equipa deu à mão
   deliveryFeeCents: integer().notNull(),
   totalCents: integer().notNull(),
+  useCredits: boolean().notNull().default(false), // o cliente pediu para pagar com créditos; só se descontam ao aprovar
+  creditCents: integer().notNull().default(0), // descontado agora: −(soma dos movimentos do pedido). Só settleOrder() o calcula
+  tradeCreditCents: integer().notNull().default(0), // parte de creditCents que veio de trocas; o resto foi pago antes
+  receivedCents: integer().notNull().default(0), // dinheiro já registado como recebido
   packs: jsonb().$type<AppliedPack[]>().notNull().default([]), // pacotes aplicados, para mostrar
   reminderSentAt: at(), // último lembrete aberto no WhatsApp pela equipa
   reminderUserId: integer().references(() => users.id), // quem o abriu
@@ -297,7 +301,37 @@ export const orders = pgTable("orders", {
   check("orders_total", sql`${t.totalCents} = ${t.subtotalCents} - ${t.discountCents} + ${t.deliveryFeeCents}`),
   check("orders_amounts", sql`${t.subtotalCents} >= 0 and ${t.discountCents} between 0 and ${t.subtotalCents} and ${t.deliveryFeeCents} >= 0`),
   check("orders_manual_discount", sql`${t.manualDiscountCents} between 0 and ${t.discountCents}`),
+  check("orders_credits", sql`${t.creditCents} between 0 and ${t.totalCents} and ${t.tradeCreditCents} between 0 and ${t.creditCents}`),
+  check("orders_received", sql`${t.receivedCents} >= 0`),
+  check("orders_paid_covered", sql`${t.paymentStatus} <> 'pago' or ${t.creditCents} + ${t.receivedCents} >= ${t.totalCents}`),
   check("orders_paid_at", sql`(${t.paymentStatus} = 'pago') = (${t.paidAt} is not null)`),
+]);
+
+/* Créditos em euros. O saldo de um cliente é sempre a soma dos seus movimentos, no total e em cada origem, e nunca é
+   negativo. Só se gravam em src/db/credits.ts. Sem `on delete`: não se apaga um pedido ou cliente com movimentos. */
+export const creditKind = pgEnum("credit_kind", ["atribuicao", "retirada", "desconto", "devolucao"]);
+/* troca: serviço prestado ou oferta, conta como desconto. pago_antes: o dinheiro já entrou, conta como receita na entrega. */
+export const creditSource = pgEnum("credit_source", ["troca", "pago_antes"]);
+export const creditMovements = pgTable("credit_movements", {
+  id: id(),
+  customerId: integer().references(() => customers.id), // null = cliente apagado (RGPD)
+  kind: creditKind().notNull(),
+  source: creditSource().notNull(),
+  amountCents: integer().notNull(), // com sinal: retiradas e descontos são negativos
+  orderId: integer().references(() => orders.id), // só nos descontos e devoluções
+  paymentMethodId: integer().references(() => paymentMethods.id), // só nas atribuições pagas antes, como receivedOn
+  receivedOn: date(), // dia em que o dinheiro entrou
+  userId: integer().references(() => users.id),
+  note: text(), // da equipa, nunca mostrar na loja
+  key: uuid().unique(), // criada no browser, só nas atribuições e retiradas: repetir o envio não grava duas vezes
+  createdAt: createdAt(),
+}, (t) => [
+  index().on(t.customerId),
+  index().on(t.orderId),
+  check("credit_movements_sign", sql`${t.amountCents} <> 0 and (${t.amountCents} > 0) = (${t.kind} in ('atribuicao', 'devolucao'))`),
+  check("credit_movements_order", sql`(${t.orderId} is not null) = (${t.kind} in ('desconto', 'devolucao'))`),
+  check("credit_movements_key", sql`(${t.key} is not null) = (${t.kind} in ('atribuicao', 'retirada'))`),
+  check("credit_movements_paid", sql`(${t.paymentMethodId} is not null) = (${t.kind} = 'atribuicao' and ${t.source} = 'pago_antes') and (${t.receivedOn} is not null) = (${t.paymentMethodId} is not null)`),
 ]);
 
 /* Tentativas de encomenda na loja, para o limite por IP. Apagam-se ao fim de 24 horas. */

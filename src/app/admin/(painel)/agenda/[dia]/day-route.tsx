@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { startTransition, useEffect, useOptimistic, useRef, useState } from "react";
 import { Banner, Button, Card, Collapsible, EmptyState, Segmented, Text, useSortable } from "uizg";
 import { formatDate } from "@/lib/dates";
+import { moneyDetail, paidByCredits } from "@/lib/credits";
 import { formatEuro, orderNumber } from "@/lib/format";
 import type { OrderStatus, PaymentStatus } from "@/lib/orders";
 import { formatPhone } from "@/lib/phone";
@@ -13,12 +14,12 @@ import { WhatsAppButton } from "../../pedidos/badges";
 import { run } from "../../components/save";
 import { saveOrder } from "../actions";
 import styles from "../agenda.module.css";
-import { DeliveryCard } from "./delivery-card";
+import { DeliveryCard, wantsCredits } from "./delivery-card";
 
 export type Delivery = {
   id: number; status: OrderStatus; name: string; phone: string | null; zoneId: number; zoneName: string; routePosition: number | null;
   address: string; notes: string | null; internalNotes: string | null; summary: string;
-  totalCents: number; paymentStatus: PaymentStatus; hasMethod: boolean; methodName: string | null; paidOn: string | null;
+  totalCents: number; useCredits: boolean; creditCents: number; receivedCents: number; balanceCents: number; dueCents: number; paymentStatus: PaymentStatus; hasMethod: boolean; methodName: string | null; paidOn: string | null;
   mapUrl: string | null;
   reminderUrl: string | null; // null: já não faz sentido lembrar
   reminder: string | null; // 'Lembrete enviado às 17:32 por Ana'
@@ -27,7 +28,9 @@ export type Method = { id: number; name: string };
 type Zone = { id: number; name: string };
 type Props = { date: string; view: "preparar" | "estafeta"; deliveries: Delivery[]; created: Delivery[]; zones: Zone[]; methods: Method[] };
 
-const sum = (list: Delivery[]) => formatEuro(list.reduce((total, d) => total + d.totalCents, 0));
+/* O que falta cobrar e o dinheiro já cobrado. Os créditos não entram em nenhum dos dois. */
+const due = (list: Delivery[]) => formatEuro(list.reduce((sum, d) => sum + d.dueCents, 0));
+const collected = (list: Delivery[]) => formatEuro(list.reduce((sum, d) => sum + d.totalCents - d.creditCents - d.dueCents, 0));
 const idsOf = (groups: RouteGroup<Delivery>[]) => groups.map((g) => g.orders.map((o) => o.id));
 /* Troca de lugar com o vizinho. */
 const swap = <T,>(list: T[], i: number, by: number) => {
@@ -87,8 +90,6 @@ export function DayRoute({ date, view, deliveries, created, zones, methods }: Pr
   const onChanged = () => { cardMoved.current = true; };
 
   const delivered = route.filter((d) => d.status === "entregue");
-  const paid = route.filter((d) => d.paymentStatus === "pago");
-  const unpaid = route.filter((d) => d.paymentStatus !== "pago");
   const reminded = route.filter((d) => d.reminder).length;
   const card = (d: Delivery) => <DeliveryCard key={d.id} delivery={d} methods={methods} large={view === "estafeta"} place={route.indexOf(d) + 1} onChanged={onChanged} />;
 
@@ -101,8 +102,8 @@ export function DayRoute({ date, view, deliveries, created, zones, methods }: Pr
       <div className={`${styles.stack} ${styles.screen}`}>
         <dl className={styles.stats}>
           <div><dt>Entregas feitas</dt><dd>{delivered.length} de {route.length}</dd></div>
-          <div><dt>Por cobrar</dt><dd>{sum(unpaid)}</dd></div>
-          <div><dt>Cobrado</dt><dd>{sum(paid)}</dd></div>
+          <div><dt>Por cobrar</dt><dd>{due(route)}</dd></div>
+          <div><dt>Cobrado</dt><dd>{collected(route)}</dd></div>
           <div><dt>Lembretes enviados</dt><dd>{reminded} de {route.length}</dd></div>
         </dl>
         <div className={styles.toolbar}>
@@ -203,7 +204,7 @@ function PrintSheet({ date, groups }: { date: string; groups: RouteGroup<Deliver
   return (
     <div className={styles.sheet}>
       <h1>Entregas de {formatDate(date)} de {date.slice(0, 4)}</h1>
-      <p>{route.length === 1 ? "1 entrega" : `${route.length} entregas`} · Por cobrar: {sum(route.filter((d) => d.paymentStatus !== "pago"))}</p>
+      <p>{route.length === 1 ? "1 entrega" : `${route.length} entregas`} · Por cobrar: {due(route)}</p>
       {groups.map((group) => (
         <section key={group.zoneId}>
           <h2>{group.name}</h2>
@@ -217,7 +218,9 @@ function PrintSheet({ date, groups }: { date: string; groups: RouteGroup<Deliver
                 {d.internalNotes && <p>Equipa: {d.internalNotes}</p>}
               </div>
               <div className={styles.checks}>
-                <strong>{d.paymentStatus === "pago" ? "Pago" : `A cobrar ${formatEuro(d.totalCents)}`}</strong>
+                <strong>{paidByCredits(d) ? "Pago com créditos" : d.paymentStatus === "pago" ? "Pago" : `A cobrar ${formatEuro(d.dueCents)}`}</strong>
+                {moneyDetail(d) && <span>Total {formatEuro(d.totalCents)}, {moneyDetail(d)}</span>}
+                {wantsCredits(d) && <span>Quer usar créditos: aprovar antes de cobrar</span>}
                 {d.paymentStatus === "por_combinar" && <span>Pagamento por combinar</span>}
                 <span><i data-on={d.status === "entregue" || undefined} /> Entregue</span>
                 <span><i data-on={d.paymentStatus === "pago" || undefined} /> Cobrado</span>

@@ -22,7 +22,7 @@ export async function customerByPhone(db: Source, phone: string): Promise<Custom
 }
 
 /* O mesmo, criado se não existir. Serve a loja e os pedidos criados à mão; uma ficha que já existe não muda aqui. */
-export async function findOrCreateCustomer(tx: Tx, phone: string, details: { name: string | null; zoneId: number; address: string }): Promise<CustomerRow> {
+export async function findOrCreateCustomer(tx: Tx, phone: string, details: { name: string | null; zoneId: number | null; address: string }): Promise<CustomerRow> {
   await lockCustomers(tx, "partilhado");
   const [created] = await tx.insert(t.customers)
     .values({ phone, name: details.name, lastZoneId: details.zoneId, lastAddress: details.address || null })
@@ -35,7 +35,7 @@ export async function findOrCreateCustomer(tx: Tx, phone: string, details: { nam
 export const CUSTOMERS_PAGE = 50;
 export const customerSorts = ["encomendas", "valor", "frequencia", "ultima"] as const;
 export type CustomerSort = (typeof customerSorts)[number];
-export type CustomerFilters = { search: string; sort: CustomerSort; ascending: boolean; inactive: boolean; page: number };
+export type CustomerFilters = { search: string; sort: CustomerSort; ascending: boolean; only: "inativos" | "creditos" | null; page: number };
 
 /* Lê os filtros do URL; o que não se percebe é como se não estivesse lá. */
 export function parseCustomerFilters(params: Record<string, string | string[] | undefined>): CustomerFilters {
@@ -43,7 +43,7 @@ export function parseCustomerFilters(params: Record<string, string | string[] | 
   const page = Number(get("pagina"));
   return {
     search: get("q"), sort: customerSorts.find((s) => s === get("ordem")) ?? "ultima", ascending: get("sentido") === "asc",
-    inactive: get("filtro") === "inativos", page: Number.isInteger(page) && page > 0 && page < 1e6 ? page : 1,
+    only: (["inativos", "creditos"] as const).find((o) => o === get("filtro")) ?? null, page: Number.isInteger(page) && page > 0 && page < 1e6 ? page : 1,
   };
 }
 
@@ -54,7 +54,8 @@ const sortColumns: Record<CustomerSort, SQL> = {
 
 export type CustomerStats = {
   id: number; name: string | null; phone: string;
-  orders: number; totalCents: number; paidCents: number; dueCents: number;
+  orders: number; totalCents: number; paidCents: number; prepaidCents: number; dueCents: number; tradeCents: number; // ver Measures, em revenue.ts
+  balanceCents: number; tradeBalanceCents: number; // créditos por usar, e a parte que é de trocas
   firstDate: string | null; lastDate: string | null;
   everyDays: number | null; // média de dias entre entregas; null com menos de dois dias
   daysSince: number | null; // desde a última entrega; negativo se for futura
@@ -66,7 +67,11 @@ export type CustomerStats = {
 const customerStats = (today: string, inactiveDays: number, where?: SQL) => sql`
   select s.*, coalesce("daysSince" > ${inactiveDays}::int, false) as inactive from (
     select c.id, c.name, c.phone, ${num(sql`count(o.id)`)} as orders,
-      ${num(sql`sum(o.total_cents)`)} as "totalCents", ${num(sql`sum(o.paid_cents)`)} as "paidCents", ${num(sql`sum(o.due_cents)`)} as "dueCents",
+      ${num(sql`sum(o.revenue_cents)`)} as "totalCents", ${num(sql`sum(o.paid_cents)`)} as "paidCents",
+      ${num(sql`sum(o.prepaid_cents)`)} as "prepaidCents", ${num(sql`sum(o.due_cents)`)} as "dueCents", ${num(sql`sum(o.trade_credit_cents)`)} as "tradeCents",
+      -- Num select à parte: com um join, os movimentos multiplicavam os totais.
+      (select ${num(sql`sum(m.amount_cents)`)} from credit_movements m where m.customer_id = c.id) as "balanceCents",
+      (select ${num(sql`sum(m.amount_cents)`)} from credit_movements m where m.customer_id = c.id and m.source = 'troca') as "tradeBalanceCents",
       min(o.delivery_date) as "firstDate", max(o.delivery_date) as "lastDate",
       (max(o.delivery_date) - min(o.delivery_date))::float8 / nullif(count(distinct o.delivery_date) - 1, 0) as "everyDays",
       ${today}::date - max(o.delivery_date) as "daysSince",
@@ -84,8 +89,8 @@ function searchCondition(search: string): SQL | undefined {
 
 export async function listCustomers(db: Source, filters: CustomerFilters, today: string, inactiveDays: number) {
   const found = sql`with s as (${customerStats(today, inactiveDays, searchCondition(filters.search))})`;
-  const [counts] = await rows<{ all: number; inactive: number }>(db, sql`${found} select count(*)::int as all, (count(*) filter (where inactive))::int as inactive from s`);
-  const customers = await rows<CustomerStats>(db, sql`${found} select * from s ${filters.inactive ? sql`where inactive` : sql``}
+  const [counts] = await rows<{ all: number; inactive: number; credits: number }>(db, sql`${found} select count(*)::int as all, (count(*) filter (where inactive))::int as inactive, (count(*) filter (where "balanceCents" > 0))::int as credits from s`);
+  const customers = await rows<CustomerStats>(db, sql`${found} select * from s ${filters.only === "inativos" ? sql`where inactive` : filters.only === "creditos" ? sql`where "balanceCents" > 0` : sql``}
     order by ${sortColumns[filters.sort]} ${filters.ascending ? sql`asc` : sql`desc`} nulls last, id limit ${CUSTOMERS_PAGE} offset ${(filters.page - 1) * CUSTOMERS_PAGE}`);
   return { counts, customers };
 }
@@ -104,6 +109,7 @@ export async function getCustomer(db: Source, id: number, today: string, inactiv
   const oldPhones = await db.select({ phone: t.customers.phone }).from(t.customers).where(eq(t.customers.mergedIntoId, id)).orderBy(asc(t.customers.id));
   const orders = await db.select({
     id: t.orders.id, deliveryDate: t.orders.deliveryDate, status: t.orders.status, paymentStatus: t.orders.paymentStatus, totalCents: t.orders.totalCents,
+    creditCents: t.orders.creditCents, receivedCents: t.orders.receivedCents,
   }).from(t.orders).where(eq(t.orders.customerId, id)).orderBy(desc(t.orders.deliveryDate), desc(t.orders.id));
   const items = orders.length
     ? await db.select({ orderId: t.orderItems.orderId, kind: t.orderItems.kind, name: t.orderItems.name, description: t.orderItems.description, sizeName: t.orderItems.sizeName, quantity: t.orderItems.quantity })
@@ -152,7 +158,7 @@ export async function updateCustomer(tx: Tx, id: number, version: string, edit: 
 
 /* ---------- Juntar ---------- */
 
-/* Os pedidos de `removeId` passam para `keepId`, que só recebe do outro o que lhe falta. O registo antigo fica
+/* Os pedidos e os créditos de `removeId` passam para `keepId`, que só recebe do outro o que lhe falta. O registo antigo fica
    sem dados, apenas para o telemóvel continuar a ser reconhecido. Devolve quantos pedidos mudaram, ou null. */
 export async function mergeCustomers(tx: Tx, keepId: number, removeId: number): Promise<number | null> {
   if (keepId === removeId) return null;
@@ -163,6 +169,7 @@ export async function mergeCustomers(tx: Tx, keepId: number, removeId: number): 
   if (!keep || !remove || keep.mergedIntoId || remove.mergedIntoId) return null;
 
   const moved = await tx.update(t.orders).set({ customerId: keepId }).where(eq(t.orders.customerId, removeId)).returning({ id: t.orders.id });
+  await tx.update(t.creditMovements).set({ customerId: keepId }).where(eq(t.creditMovements.customerId, removeId));
   await tx.update(t.customers).set({
     name: keep.name || remove.name, lastAddress: keep.lastAddress || remove.lastAddress, lastZoneId: keep.lastZoneId ?? remove.lastZoneId,
     notes: [...new Set([keep.notes, remove.notes].filter(Boolean))].join("\n\n") || null,
@@ -178,7 +185,8 @@ const undelivered = (status: OrderStatus) => status !== "arquivado" && status !=
 export type EraseResult = { ok: true } | { ok: false; reason: "missing" } | { ok: false; reason: "undelivered"; orderIds: number[] };
 
 /* Apaga o cliente, os registos que lhe foram juntos e os dados pessoais em todos os pedidos dele. Ficam o número, o dia,
-   a zona, os itens, os valores, o método e os estados, por isso as estatísticas não mudam. O link público muda, e o antigo
+   a zona, os itens, os valores, o método e os estados, por isso as estatísticas não mudam. Os movimentos de créditos
+   ficam sem cliente e sem motivo, e o saldo perde-se. O link público muda, e o antigo
    deixa de funcionar. As outras tabelas não têm dados de clientes: o histórico guarda só quem da equipa mudou o estado, e
    `order_attempts` guarda IP sem ligação ao pedido e apaga-se ao fim de um dia. */
 export async function eraseCustomer(tx: Tx, id: number): Promise<EraseResult> {
@@ -195,6 +203,7 @@ export async function eraseCustomer(tx: Tx, id: number): Promise<EraseResult> {
       token: randomBytes(16).toString("base64url"), idempotencyKey: null, // repetir o envio antigo devolvia o link novo
     }).where(eq(t.orders.id, order.id));
   }
+  await tx.update(t.creditMovements).set({ customerId: null, note: null }).where(eq(t.creditMovements.customerId, id));
   await tx.delete(t.customers).where(or(eq(t.customers.id, id), eq(t.customers.mergedIntoId, id)));
   return { ok: true };
 }

@@ -34,6 +34,7 @@ const files = [
   { kind: "pedidos", label: "Pedidos", description: "Uma linha por pedido, com os contactos" },
   { kind: "itens", label: "Itens", description: "Uma linha por item" },
   { kind: "totais", label: "Totais", description: "Por dia, mês, método e zona" },
+  { kind: "creditos", label: "Créditos", description: "Uma linha por movimento, com os contactos" },
 ];
 
 /* A resposta traz Content-Disposition: attachment, por isso a página não sai do sítio. Não é uma página do Next. */

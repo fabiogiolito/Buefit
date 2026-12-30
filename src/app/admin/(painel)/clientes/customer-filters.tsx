@@ -16,7 +16,7 @@ const sorts = [
   { value: "frequencia-asc", label: "Frequência: mais frequentes" }, { value: "frequencia", label: "Frequência: menos frequentes" },
 ];
 
-export function CustomerFilters({ filters, counts }: { filters: Filters; counts: { all: number; inactive: number } }) {
+export function CustomerFilters({ filters, counts }: { filters: Filters; counts: { all: number; inactive: number; credits: number } }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const search = useRef<HTMLInputElement>(null);
@@ -36,8 +36,8 @@ export function CustomerFilters({ filters, counts }: { filters: Filters; counts:
   const submit = () => { if ((search.current?.value.trim() ?? "") !== filters.search) go({}, !!filters.search); };
   return (
     <div className={css.filters} aria-busy={pending}>
-      <Segmented aria-label="Mostrar" value={filters.inactive ? "inativos" : "todos"} onChange={(v) => go({ inactive: v === "inativos" })}
-        items={[{ value: "todos", label: `Todos (${counts.all})` }, { value: "inativos", label: `Deixaram de comprar (${counts.inactive})` }]} />
+      <Segmented aria-label="Mostrar" value={filters.only ?? "todos"} onChange={(v) => go({ only: v === "todos" ? null : v as Filters["only"] })}
+        items={[{ value: "todos", label: `Todos (${counts.all})` }, { value: "inativos", label: `Deixaram de comprar (${counts.inactive})` }, { value: "creditos", label: `Com créditos (${counts.credits})` }]} />
       <form role="search" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <Input ref={search} type="search" icon="search" enterKeyHint="search" autoComplete="off" aria-label="Procurar clientes" placeholder="Nome ou telemóvel" defaultValue={filters.search}
           onChange={() => { clearTimeout(timer.current); timer.current = setTimeout(submit, 350); }} />

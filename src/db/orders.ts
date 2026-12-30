@@ -1,6 +1,7 @@
 /* Ler, calcular e gravar pedidos no admin. Recebe sempre a ligação ou a transação, e corre também em
    scripts e testes: a sessão verifica-se em quem chama (páginas e server actions). */
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, ne, notInArray, sql, type SQL } from "drizzle-orm";
+import { dueCents, isConfirmed, paidAtOn, paidByCredits, type CreditChange } from "../lib/credits.ts";
 import { parseRef, resolveItem, shopData, type CartRef } from "../lib/cart.ts";
 import { isDate, lisbonNow } from "../lib/dates.ts";
 import {
@@ -11,6 +12,7 @@ import { parseEuro } from "../lib/format.ts";
 import type { Period, Week } from "../lib/menu.ts";
 import { normalizePhone } from "../lib/phone.ts";
 import { readCatalog, readSettings } from "./catalog.ts";
+import { balanceOf, settleOrder, waitingBalance } from "./credits.ts";
 import { customerByPhone, findOrCreateCustomer, lockCustomers } from "./customers.ts";
 import type { Db, Tx } from "./index.ts";
 import { neverReceived } from "./revenue.ts";
@@ -38,6 +40,7 @@ export type OrderDraft = {
   internalNotes: string;
   fee: string; // como foi escrito: '4,00'
   discount: string;
+  useCredits: boolean; // só conta ao criar; depois muda-se com setUseCredits()
 };
 export type DraftField = "items" | "deliveryDate" | "name" | "phone" | "zoneId" | "fee" | "discount";
 export type DraftErrors = Partial<Record<DraftField, string>>;
@@ -65,6 +68,7 @@ export function parseDraft(input: unknown): OrderDraft {
     internalNotes: text(v.internalNotes, 2000),
     fee: text(v.fee, 20),
     discount: text(v.discount, 20),
+    useCredits: v.useCredits === true,
   };
 }
 
@@ -136,6 +140,9 @@ export async function resolveDraft(db: Source, draft: OrderDraft, saved: Saved |
   const phone = normalizePhone(draft.phone);
   const erased = saved?.row.customerId === null;
   if (!phone && !erased) errors.phone = "Número inválido. Fora de Portugal, começa pelo indicativo.";
+  // Os créditos descontados são do cliente a que o pedido está ligado.
+  if (saved?.row.creditCents && !erased && phone && phone !== saved.row.customerPhone && (await customerByPhone(db, phone))?.id !== saved.row.customerId)
+    errors.phone = "Este pedido usa créditos de outro cliente. Desliga-os antes de mudar o número.";
   if (!saved && !draft.name) errors.name = "Falta o nome.";
   if (!isDate(draft.deliveryDate) || !/^20/.test(draft.deliveryDate)) errors.deliveryDate = "Escolhe o dia de entrega.";
   if (!zone || !(zone.active || zone.id === saved?.row.zoneId)) errors.zoneId = "Escolhe a zona.";
@@ -149,7 +156,7 @@ export type ViewLine = Pick<OrderLine, "id" | "ref" | "legacy" | "kind" | "name"
 export const viewLine = ({ id, ref, legacy, kind, name, description, categoryName, sizeName, unitPriceCents, quantity }: OrderLine): ViewLine =>
   ({ id, ref, legacy, kind, name, description, categoryName, sizeName, unitPriceCents, quantity });
 
-export type KnownCustomer = { name: string | null; zoneId: number | null; address: string | null };
+export type KnownCustomer = { name: string | null; zoneId: number | null; address: string | null; balanceCents: number };
 export type Preview = { lines: ViewLine[]; amounts: OrderAmounts; errors: DraftErrors; customer: KnownCustomer | null; savedDate: string | null; menus: (Week & Period)[] };
 
 /* Totais e avisos ao mexer no formulário; não grava nada. */
@@ -164,7 +171,7 @@ export async function previewDraft(db: Source, orderId: number | null, draft: Or
       .from(t.weeklyMenuItems).innerJoin(t.weeklyMenus, eq(t.weeklyMenus.id, t.weeklyMenuItems.menuId)).where(inArray(t.weeklyMenuItems.id, menuItemIds))
     : [];
   return { errors, lines: lines.map(viewLine), menus, amounts,
-    customer: customer ? { name: customer.name, zoneId: customer.lastZoneId, address: customer.lastAddress } : null,
+    customer: customer ? { name: customer.name, zoneId: customer.lastZoneId, address: customer.lastAddress, balanceCents: (await balanceOf(db, customer.id)).totalCents } : null,
     savedDate: row && row.status !== "arquivado" ? row.deliveryDate : null };
 }
 
@@ -198,7 +205,7 @@ export async function createOrder(tx: Tx, draft: OrderDraft, token: string, user
   const [order] = await tx.insert(t.orders).values({
     token, status: "recebido", customerId: customer.id, customerName: draft.name, customerPhone: phone,
     zoneId: zone.id, zoneName: zone.name, address: draft.address, notes: draft.notes || null, internalNotes: draft.internalNotes || null,
-    deliveryDate: draft.deliveryDate, ...amountColumns(amounts),
+    deliveryDate: draft.deliveryDate, useCredits: draft.useCredits, ...amountColumns(amounts),
   }).onConflictDoNothing({ target: t.orders.token }).returning({ id: t.orders.id });
   if (!order) return (await tx.select({ id: t.orders.id }).from(t.orders).where(eq(t.orders.token, token)))[0];
 
@@ -210,9 +217,10 @@ export async function createOrder(tx: Tx, draft: OrderDraft, token: string, user
   return order;
 }
 
-export type UpdateResult = { ok: true } | { ok: false; reason: "missing" | "conflict" } | { ok: false; reason: "invalid"; errors: DraftErrors };
+/* `credits` só vem quando houve créditos devolvidos. */
+export type UpdateResult = { ok: true; credits?: CreditChange } | { ok: false; reason: "missing" | "conflict" } | { ok: false; reason: "invalid"; errors: DraftErrors };
 
-export async function updateOrder(tx: Tx, id: number, version: string, draft: OrderDraft): Promise<UpdateResult> {
+export async function updateOrder(tx: Tx, id: number, version: string, draft: OrderDraft, userId: number | null = null): Promise<UpdateResult> {
   await lockCustomers(tx, "partilhado"); // antes da linha do pedido, pela ordem de quem apaga ou junta clientes
   const [row] = await tx.select().from(t.orders).where(eq(t.orders.id, id)).for("update");
   if (!row) return { ok: false, reason: "missing" };
@@ -221,6 +229,7 @@ export async function updateOrder(tx: Tx, id: number, version: string, draft: Or
   const { errors, lines, amounts, phone, zone } = await resolveDraft(tx, draft, saved);
   if (Object.keys(errors).length || !zone) return { ok: false, reason: "invalid", errors };
 
+  const { columns, credits } = await settleOrder(tx, row, { status: row.status, useCredits: row.useCredits, totalCents: amounts.totalCents }, false, userId);
   const name = draft.name || null;
   // Um pedido de um cliente apagado nunca volta a ter dados pessoais, venha o que vier do browser.
   const erased = row.customerId === null || !phone;
@@ -233,7 +242,7 @@ export async function updateOrder(tx: Tx, id: number, version: string, draft: Or
     zoneId: zone.id, zoneName: zone.id === row.zoneId ? row.zoneName : zone.name,
     deliveryDate: draft.deliveryDate,
     ...(draft.deliveryDate !== row.deliveryDate && { routePosition: null, reminderSentAt: null, reminderUserId: null }), // são de cada dia
-    ...amountColumns(amounts),
+    ...amountColumns(amounts), ...columns,
   }).where(eq(t.orders.id, id));
 
   const kept = lines.flatMap((l) => (l.id === null ? [] : [l.id]));
@@ -242,23 +251,26 @@ export async function updateOrder(tx: Tx, id: number, version: string, draft: Or
     if (line.id === null) await insertLine(tx, id, line, position);
     else await tx.update(t.orderItems).set({ position, quantity: line.quantity }).where(eq(t.orderItems.id, line.id));
   }
-  return { ok: true };
+  return { ok: true, ...(credits.beforeCents !== credits.afterCents && { credits }) };
 }
 
 /* `previousVersion` deixa o formulário aberto acompanhar a mudança sem dar por conflito,
    mas só se tinha exatamente essa versão. */
 export type StatusResult =
-  | { ok: true; from: OrderStatus; to: OrderStatus; paymentStatus: PaymentStatus; previousVersion: string; version: string }
+  | { ok: true; from: OrderStatus; to: OrderStatus; paymentStatus: PaymentStatus; credits: CreditChange; previousVersion: string; version: string }
   | { ok: false; current: OrderStatus | null };
 
-/* Muda o estado só se ainda for `from`. Anular é a mesma função ao contrário. */
+/* Muda o estado só se ainda for `from`. Anular é a mesma função ao contrário.
+   Ao confirmar descontam-se os créditos pedidos; ao arquivar ou voltar atrás devolvem-se. */
 export async function changeStatus(db: Source, id: number, from: OrderStatus, to: OrderStatus, userId: number | null): Promise<StatusResult> {
   return db.transaction(async (tx) => {
+    await lockCustomers(tx, "partilhado"); // antes da linha do pedido
     const [before] = await tx.select().from(t.orders).where(eq(t.orders.id, id)).for("update");
     if (!before || before.status !== from || from === to) return { ok: false, current: before?.status ?? null };
-    const [after] = await tx.update(t.orders).set({ status: to }).where(and(eq(t.orders.id, id), eq(t.orders.status, from))).returning();
+    const { columns, credits } = await settleOrder(tx, before, { status: to, useCredits: before.useCredits, totalCents: before.totalCents }, !isConfirmed(from) && isConfirmed(to), userId);
+    const [after] = await tx.update(t.orders).set({ status: to, ...columns }).where(and(eq(t.orders.id, id), eq(t.orders.status, from))).returning();
     await tx.insert(t.orderStatusHistory).values({ orderId: id, fromStatus: from, toStatus: to, userId });
-    return { ok: true, from, to, paymentStatus: after.paymentStatus, previousVersion: versionOf(before), version: versionOf(after) };
+    return { ok: true, from, to, paymentStatus: after.paymentStatus, credits, previousVersion: versionOf(before), version: versionOf(after) };
   });
 }
 
@@ -270,19 +282,24 @@ export async function restoreOrder(db: Source, id: number, userId: number, statu
   return changeStatus(db, id, status, last?.from ?? "recebido", userId);
 }
 
-export type PaymentPatch = { methodId?: number | null; status?: PaymentStatus; paidOn?: string };
+/* receivedCents só serve para desfazer uma cobrança: repõe o que já estava recebido antes dela. */
+export type PaymentPatch = { methodId?: number | null; status?: PaymentStatus; paidOn?: string; receivedCents?: number };
 
-/* Só o campo que mudou, para duas pessoas não desfazerem o que a outra escolheu. */
+/* Só o campo que mudou, para duas pessoas não desfazerem o que a outra escolheu. "Pago" regista como recebido tudo o que
+   os créditos não cobrem; deixar de estar pago põe-no a zero. null se não existir ou não for possível. */
 export async function savePayment(db: Source, id: number, patch: PaymentPatch): Promise<{ previousVersion: string; version: string } | null> {
   return db.transaction(async (tx) => {
     const [row] = await tx.select().from(t.orders).where(eq(t.orders.id, id)).for("update");
     if (!row) return null;
     const status = patch.status ?? row.paymentStatus;
     const day = patch.paidOn ?? lisbonNow().date;
-    // Só interessa o dia: ao meio-dia UTC é o mesmo em Lisboa todo o ano.
-    const paidAt = status !== "pago" ? null : row.paidAt && !patch.paidOn ? row.paidAt : new Date(`${day}T12:00:00Z`);
+    const paidAt = status !== "pago" ? null : row.paidAt && !patch.paidOn ? row.paidAt : paidAtOn(day);
+    const [paid, wasPaid] = [status === "pago", row.paymentStatus === "pago"];
+    const toCollect = row.totalCents - row.creditCents;
+    if (wasPaid && !paid && (paidByCredits(row) || (patch.receivedCents ?? 0) >= Math.max(1, toCollect))) return null;
+    const receivedCents = paid === wasPaid ? row.receivedCents : paid ? toCollect : patch.receivedCents ?? 0;
     const [after] = await tx.update(t.orders)
-      .set({ paymentStatus: status, paidAt, paymentMethodId: patch.methodId === undefined ? row.paymentMethodId : patch.methodId })
+      .set({ paymentStatus: status, paidAt, receivedCents, paymentMethodId: patch.methodId === undefined ? row.paymentMethodId : patch.methodId })
       .where(eq(t.orders.id, id)).returning();
     return { previousVersion: versionOf(row), version: versionOf(after) };
   });
@@ -307,6 +324,8 @@ export async function getOrder(db: Source, id: number) {
       subtotalCents: row.subtotalCents, packDiscountCents: row.discountCents - row.manualDiscountCents, manualDiscountCents: row.manualDiscountCents,
       feeCents: row.deliveryFeeCents, totalCents: row.totalCents, packs: row.packs,
     } satisfies OrderAmounts,
+    totalCents: row.totalCents, useCredits: row.useCredits, creditCents: row.creditCents, tradeCreditCents: row.tradeCreditCents, receivedCents: row.receivedCents, dueCents: dueCents(row),
+    balanceCents: row.customerId === null ? 0 : (await balanceOf(db, row.customerId)).totalCents,
     history,
   };
 }
@@ -383,6 +402,7 @@ export async function listOrders(db: Source, filters: OrderFilters, today: strin
     id: orders.id, status: orders.status, paymentStatus: orders.paymentStatus, createdAt: orders.createdAt, deliveryDate: orders.deliveryDate,
     erased: sql<boolean>`${orders.customerId} is null`, name: sql<string | null>`coalesce(${orders.customerName}, ${customers.name})`, phone: orders.customerPhone,
     zoneName: orders.zoneName, address: orders.address, totalCents: orders.totalCents,
+    useCredits: orders.useCredits, creditCents: orders.creditCents, receivedCents: orders.receivedCents, balanceCents: waitingBalance,
     dayCount: sql<number>`(count(*) over (partition by ${orders.deliveryDate}))::int`, // do dia inteiro, não só desta página
     total: sql<number>`(count(*) over ())::int`,
   }).from(orders).leftJoin(customers, eq(customers.id, orders.customerId)).where(and(...where))

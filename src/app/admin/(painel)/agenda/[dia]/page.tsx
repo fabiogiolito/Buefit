@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Banner, Button, Text } from "uizg";
 import { db } from "@/db";
 import { dayOrders, readAllZones, readPlan } from "@/db/agenda";
+import { dueCents, messageTotal } from "@/lib/credits";
 import { addDays, formatDate, formatTime, isDate, isoWeek, lisbonNow, whenText } from "@/lib/dates";
 import { awaitsDelivery, dayState } from "@/lib/delivery";
 import { fillTemplate, formatEuro, orderNumber, whatsappUrl } from "@/lib/format";
@@ -32,13 +33,13 @@ export default async function Page({ params, searchParams }: Props) {
     const day = formatDate(date);
     // Sem nome, o cumprimento fica "Olá!" em vez de "Olá !".
     const message = fillTemplate(name ? messages.reminder : messages.reminder.replace(/ ?\{nome\}/g, ""), {
-      numero: orderNumber(o.id), nome: name.split(/\s+/)[0], link: `${siteUrl}/pedido/${o.token}`, data: day, total: formatEuro(o.totalCents), quando: whenText(date, today),
+      numero: orderNumber(o.id), nome: name.split(/\s+/)[0], link: `${siteUrl}/pedido/${o.token}`, data: day, total: formatEuro(messageTotal(o)), quando: whenText(date, today),
     });
     const sent = o.reminderSentAt && lisbonNow(o.reminderSentAt).date;
     return {
       id: o.id, status: o.status, name: name || "Sem nome", phone: o.phone, zoneId: o.zoneId, zoneName: o.zoneName, routePosition: o.routePosition,
       address: o.address.trim(), notes: o.notes, internalNotes: o.internalNotes, summary: itemsSummary(o.items),
-      totalCents: o.totalCents, paymentStatus: o.paymentStatus, hasMethod: o.paymentMethodId !== null, methodName: o.methodName, paidOn: o.paidAt && lisbonNow(o.paidAt).date,
+      totalCents: o.totalCents, useCredits: o.useCredits, creditCents: o.creditCents, receivedCents: o.receivedCents, balanceCents: o.balanceCents, dueCents: dueCents(o), paymentStatus: o.paymentStatus, hasMethod: o.paymentMethodId !== null, methodName: o.methodName, paidOn: o.paidAt && lisbonNow(o.paidAt).date,
       mapUrl: o.address.trim() ? mapUrl(o.address.trim(), o.zoneName) : null,
       reminderUrl: o.phone && date >= today && inRoute(o.status) && awaitsDelivery(o.status) ? whatsappUrl(o.phone, message) : null,
       reminder: o.reminderSentAt && `Lembrete enviado ${sent === today ? "" : sent === addDays(today, -1) ? "ontem " : `a ${sent!.slice(8)}/${sent!.slice(5, 7)} `}às ${formatTime(o.reminderSentAt)}${o.reminderBy ? ` por ${o.reminderBy}` : ""}`,

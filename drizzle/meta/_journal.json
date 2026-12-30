@@ -64,6 +64,13 @@
       "when": 1798592960004,
       "tag": "0008_abertura_de_encomendas",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798593308442,
+      "tag": "0009_creditos",
+      "breakpoints": true
     }
   ]
 }

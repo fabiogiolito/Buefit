@@ -7,7 +7,7 @@ export function customersHref(filters: CustomerFilters, patch: Partial<CustomerF
   if (f.search) params.set("q", f.search);
   if (f.sort !== "ultima") params.set("ordem", f.sort);
   if (f.ascending) params.set("sentido", "asc");
-  if (f.inactive) params.set("filtro", "inativos");
+  if (f.only) params.set("filtro", f.only);
   if (f.page > 1) params.set("pagina", String(f.page));
   return `/admin/clientes${params.size ? `?${params}` : ""}`;
 }

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useLayoutEffect, useRef, useState, useTransition } from "react";
-import { Banner, Button, Calendar, Field, Input, PhoneInput, Text, Textarea } from "uizg";
+import { Banner, Button, Calendar, Checkbox, Field, Input, PhoneInput, Text, Textarea } from "uizg";
 import { isWeekly, lineKey, menuDaysText, type ShopData, type ShopZone } from "@/lib/cart";
 import { formatDate } from "@/lib/dates";
 import type { DeliveryDay } from "@/lib/delivery";
@@ -26,7 +26,7 @@ const toText = (d: Date) => [d.getFullYear(), String(d.getMonth() + 1).padStart(
 type FieldName = "date" | "name" | "phone" | "address" | "zone";
 const ORDER: FieldName[] = ["date", "name", "phone", "address", "zone"];
 
-type Props = { shop: ShopData; zones: ShopZone[]; days: DeliveryDay[]; whatsapp: string; note: string };
+type Props = { shop: ShopData; zones: ShopZone[]; days: DeliveryDay[]; whatsapp: string; note: string; credits: boolean }; // credits: há clientes com saldo; não diz quais
 
 export function Checkout(props: Props) {
   // O carrinho está no browser: antes da hidratação não se sabe se está vazio.
@@ -38,11 +38,12 @@ function CheckoutForm(props: Props) {
   /* Quando o servidor recusa, devolve os dados atuais: usam-se em vez dos da página, que podem estar em cache.
      Valem até a página receber dados novos. */
   const [fresh, setFresh] = useState<{ over: DeliveryDay[]; data: Partial<Props> } | null>(null);
-  const { shop, zones, days, whatsapp, note } = { ...props, ...(fresh?.over === props.days ? fresh.data : null) };
+  const { shop, zones, days, whatsapp, note, credits } = { ...props, ...(fresh?.over === props.days ? fresh.data : null) };
   const current = useCart(shop, zones, days);
   const contact = customer.use();
   const [date, setDate] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
+  const [useCredits, setUseCredits] = useState(false);
   const [tried, setTried] = useState(false);
   const [refusal, setRefusal] = useState<{ title: string; description?: string; oldTotalCents?: number } | null>(null);
   const [dayGone, setDayGone] = useState<string | null>(null);
@@ -59,6 +60,7 @@ function CheckoutForm(props: Props) {
     setSent(false);
     setDate(null);
     setNotes("");
+    setUseCredits(false);
     setTried(false);
     setRefusal(null);
   }, []);
@@ -113,7 +115,7 @@ function CheckoutForm(props: Props) {
     const saved = cart.get();
     const content = {
       entries: saved.map(({ ref, quantity }) => ({ ref, quantity })), date: chosen!, name: contact.name.trim(), phone: phone!,
-      address: contact.address.trim(), zoneId: current.zone!.id, notes: notes.trim(), seenTotalCents: totalCents,
+      address: contact.address.trim(), zoneId: current.zone!.id, notes: notes.trim(), useCredits: credits && useCredits, seenTotalCents: totalCents,
     };
     startTransition(async () => {
       let result: Awaited<ReturnType<typeof submitOrder>>;
@@ -194,6 +196,15 @@ function CheckoutForm(props: Props) {
             <Textarea maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </Field>
         </section>
+
+        {credits && (
+          <section className={styles.box}>
+            <h2>Pagamento</h2>
+            {/* Igual para todos: não reage ao telemóvel nem mostra saldos. */}
+            <Checkbox checked={useCredits} onChange={(e) => setUseCredits(e.target.checked)} label="Pagar com os meus créditos"
+              description="Descontamos os créditos associados a este telemóvel quando confirmarmos o pedido. Se não chegarem para tudo, combinamos o resto por WhatsApp." />
+          </section>
+        )}
       </div>
 
       <div className={styles.form}>

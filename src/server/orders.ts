@@ -28,6 +28,7 @@ export type OrderInput = {
   address: string;
   zoneId: number;
   notes: string;
+  useCredits: boolean; // pedido do cliente; a resposta nunca diz se há saldo
   seenTotalCents: number;
 };
 
@@ -52,7 +53,7 @@ function parseOrder(input: unknown): OrderInput | null {
   if (!Array.isArray(raw.entries) || !raw.entries.length || raw.entries.length > MAX_LINES) return null;
   const entries = raw.entries.map(parseEntry).filter((e) => e !== null);
   if (entries.length !== raw.entries.length) return null;
-  return { key, entries, date, name, phone, address, zoneId: raw.zoneId as number, notes, seenTotalCents: raw.seenTotalCents as number };
+  return { key, entries, date, name, phone, address, zoneId: raw.zoneId as number, notes, useCredits: raw.useCredits === true, seenTotalCents: raw.seenTotalCents as number };
 }
 
 const findByKey = async (source: Db | Tx, key: string) =>
@@ -107,7 +108,7 @@ async function insertOrder(tx: Tx, order: OrderInput): Promise<OrderResult> {
   const [created] = await tx.insert(orders).values({
     token: randomBytes(16).toString("base64url"), idempotencyKey: order.key,
     customerId: customer.id, customerName: order.name, customerPhone: order.phone,
-    zoneId: zone.id, zoneName: zone.name, address: order.address, notes: order.notes || null, deliveryDate: order.date,
+    zoneId: zone.id, zoneName: zone.name, address: order.address, notes: order.notes || null, deliveryDate: order.date, useCredits: order.useCredits,
     subtotalCents: totals.subtotalCents, discountCents: totals.discountCents, deliveryFeeCents: zone.feeCents, totalCents: totals.totalCents + zone.feeCents,
     packs: totals.packs.map(({ label, packs, quantity, savingCents }) => ({ label, packs, quantity, savingCents })),
   }).returning({ id: orders.id, token: orders.token });
@@ -124,13 +125,14 @@ async function insertOrder(tx: Tx, order: OrderInput): Promise<OrderResult> {
   return { ok: true, ...created };
 }
 
-/* O que a página pública mostra. Telemóvel, morada, notas e pagamento não saem desta consulta,
+/* O que a página pública mostra. Telemóvel, morada, notas, pagamento e o saldo de créditos não saem desta consulta,
    e do nome sai só o primeiro. */
 export async function getPublicOrder(token: string) {
   const [order] = await db.select({
     id: orders.id, status: orders.status, firstName: sql<string>`split_part(trim(coalesce(${orders.customerName}, '')), ' ', 1)`,
     zoneName: orders.zoneName, deliveryDate: orders.deliveryDate, packs: orders.packs,
     subtotalCents: orders.subtotalCents, discountCents: orders.discountCents, manualDiscountCents: orders.manualDiscountCents, deliveryFeeCents: orders.deliveryFeeCents, totalCents: orders.totalCents,
+    useCredits: orders.useCredits, creditCents: orders.creditCents,
   }).from(orders).where(eq(orders.token, token));
   if (!order) return null;
   const items = await db.select({

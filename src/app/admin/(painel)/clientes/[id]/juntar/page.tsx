@@ -26,7 +26,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   if (other && other.id !== customer.id) {
     const zoneRows = await db.select({ id: zones.id, name: zones.name }).from(zones).orderBy(asc(zones.id));
     const side = (c: CustomerView): Side => ({
-      id: c.id, name: c.name ?? "", phones: [c.phone, ...c.oldPhones].map(formatPhone), address: c.address, zone: zoneRows.find((z) => z.id === c.zoneId)?.name ?? "", notes: c.notes, orders: c.history.length,
+      id: c.id, name: c.name ?? "", phones: [c.phone, ...c.oldPhones].map(formatPhone), address: c.address, zone: zoneRows.find((z) => z.id === c.zoneId)?.name ?? "", notes: c.notes, orders: c.history.length, balanceCents: c.balanceCents,
     });
     return (
       <div className={css.page}>
@@ -37,7 +37,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   }
 
   const { search } = parseCustomerFilters(query);
-  const found = search ? (await listCustomers(db, { search, sort: "ultima", ascending: false, inactive: false, page: 1 }, lisbonNow().date, 0)).customers.filter((c) => c.id !== customer.id) : [];
+  const found = search ? (await listCustomers(db, { search, sort: "ultima", ascending: false, only: null, page: 1 }, lisbonNow().date, 0)).customers.filter((c) => c.id !== customer.id) : [];
   return (
     <div className={css.page}>
       <Text size="title" as="h1">Juntar {customer.name || "cliente sem nome"} com outro cliente</Text>

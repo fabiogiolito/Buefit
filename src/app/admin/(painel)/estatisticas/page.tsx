@@ -5,7 +5,7 @@ import { Banner, EmptyState, StatTile, Text } from "uizg";
 import { db } from "@/db";
 import { mealSizes } from "@/db/schema";
 import {
-  extraRanking, ingredientRanking, mealRanking, methodsByTime, neverReceivedTotals, periodTotals, pokeRanking, totalsByMethod, totalsByTime, totalsByZone,
+  creditLoads, extraRanking, ingredientRanking, mealRanking, methodsByTime, neverReceivedTotals, periodTotals, pokeRanking, totalsByMethod, totalsByTime, totalsByZone,
 } from "@/db/stats";
 import { formatDate, lisbonNow } from "@/lib/dates";
 import { formatEuro } from "@/lib/format";
@@ -34,7 +34,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const today = lisbonNow().date;
   const period = parsePeriod(params.de, params.ate, today);
   const previous = previousPeriod(period);
-  const [total, before, waiting] = await Promise.all([periodTotals(db, period), periodTotals(db, previous), neverReceivedTotals(db, period)]);
+  const [total, before, waiting, loads] = await Promise.all([periodTotals(db, period), periodTotals(db, previous), neverReceivedTotals(db, period), creditLoads(db, period)]);
 
   const tile = (label: string, now: number, old: number, format: (n: number) => string) => (
     <StatTile label={label} value={format(now)} delta={change(now, old) ?? undefined} caption={change(now, old) === null ? "Sem comparação" : `Antes: ${format(old)}`} />
@@ -46,7 +46,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         <ExportMenu period={period} />
       </div>
       <Banner icon="info" title="O que conta como receita"
-        description="Pedidos recebidos, aprovados, em preparação e entregues, pelo total com descontos e taxa de entrega, no dia de entrega. Os arquivados ficam sempre de fora. Os criados que nunca foram recebidos aparecem à parte e não entram nas somas." />
+        description="Pedidos recebidos, aprovados, em preparação e entregues, pelo total com descontos e taxa de entrega, no dia de entrega. A parte paga com créditos de troca é um desconto e não conta. A parte paga com créditos pagos antes conta no dia da entrega, mas não em “Cobrado”: esse dinheiro já tinha entrado e vê-se em “Carregamentos de créditos”. Atribuir ou retirar créditos nunca muda a receita. Os arquivados ficam sempre de fora. Os criados que nunca foram recebidos aparecem à parte e não entram nas somas." />
       <PeriodPicker period={period} today={today} />
       <div>
         <Text weight="medium">{periodLabel(period)}</Text>
@@ -62,12 +62,24 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           {tile("Marmitas", total.meals, before.meals, count)}
           {tile("Valor médio por encomenda", average(total), average(before), formatEuro)}
         </div>
+        <Text size="sm" tone="muted">Já fora da receita: {formatEuro(total.discountCents)} em descontos e {formatEuro(total.tradeCents)} em créditos de troca.</Text>
         {waiting.orders > 0 && (
           <Banner color="warning"
             title={<Link className={css.link} href={`/admin/pedidos?aviso=nunca-recebidos&de=${period.from}&ate=${period.to}`}>Criados e nunca recebidos: {waiting.orders === 1 ? "1 pedido" : `${count(waiting.orders)} pedidos`} · {formatEuro(waiting.totalCents)}</Link>}
             description={`Fora das somas.${waiting.paid ? ` ${waiting.paid === 1 ? "1 destes está marcado como pago" : `${waiting.paid} destes estão marcados como pagos`}: confirma se ${waiting.paid === 1 ? "foi recebido" : "foram recebidos"}.` : ""}`} />
         )}
       </section>
+
+      {(loads.totalCents > 0 || loads.withdrawnCents > 0) && (
+        <section className={css.section} aria-labelledby="carregamentos">
+          <h2 id="carregamentos">Carregamentos de créditos</h2>
+          <Text size="sm" tone="muted">Créditos pagos antes, pelo dia em que o dinheiro entrou. Não se somam à receita.</Text>
+          <DataTable caption="Carregamentos de créditos por método" columns={[{ label: "Método" }, { label: "Carregamentos", numeric: true }, { label: "Valor", numeric: true }]}
+            rows={[...loads.methods.map((m) => [m.name, count(m.loads), formatEuro(m.totalCents)]), ["Total", count(loads.methods.reduce((sum, m) => sum + m.loads, 0)), formatEuro(loads.totalCents)]]} />
+          <Text>Dinheiro que entrou no período: {formatEuro(total.paidCents)} cobrados + {formatEuro(loads.totalCents)} em carregamentos = <strong>{formatEuro(total.paidCents + loads.totalCents)}</strong></Text>
+          {loads.withdrawnCents > 0 && <Text size="sm" tone="muted">No mesmo período retiraram-se {formatEuro(loads.withdrawnCents)} de créditos pagos antes, que não estão descontados aqui.</Text>}
+        </section>
+      )}
 
       {total.orders === 0
         ? <EmptyState title="Sem encomendas neste período" description="Escolhe outras datas para ver vendas, zonas e itens mais pedidos." />
@@ -94,8 +106,8 @@ async function Details({ period, previous, unit }: { period: Period; previous: P
   const dayMonth = (date: string) => `${date.slice(8)}/${date.slice(5, 7)}`;
   const series = [...shown.map((m) => ({ key: `m${m.id}`, label: m.label })), ...(shown.length < methods.length ? [{ key: "outros", label: "Outros" }] : [])];
   const splitBy = Map.groupBy(split, (s) => s.start);
-  const flow = time.map(({ start, orders, paidCents, dueCents, totalCents }) => ({
-    label: unit === "mes" ? `${start.slice(5, 7)}/${start.slice(0, 4)}` : dayMonth(start), longLabel: unitLabel(unit, start), orders, paidCents, dueCents, totalCents,
+  const flow = time.map(({ start, orders, paidCents, prepaidCents, dueCents, totalCents }) => ({
+    label: unit === "mes" ? `${start.slice(5, 7)}/${start.slice(0, 4)}` : dayMonth(start), longLabel: unitLabel(unit, start), orders, paidCents, prepaidCents, dueCents, totalCents,
     methods: Object.fromEntries((splitBy.get(start) ?? []).map((s) => [s.methodId === null ? "outros" : `m${s.methodId}`, s.totalCents])),
   }));
   const volume = days.map((d) => ({ label: dayMonth(d.start), orders: d.orders, meals: d.meals }));
@@ -107,8 +119,8 @@ async function Details({ period, previous, unit }: { period: Period; previous: P
         <h2 id="caixa">Fluxo de caixa</h2>
         <CashFlow rows={flow} methods={series} period={period} unit={unit} allowDays={periodDays(period) <= DAYS_BY_DAY} />
         <Text weight="medium">Por método de pagamento</Text>
-        <DataTable caption="Receita por método de pagamento" columns={[{ label: "Método" }, ...numeric("Cobrado", "A cobrar", "Total")]}
-          rows={methods.map((m) => [m.name, formatEuro(m.paidCents), formatEuro(m.dueCents), formatEuro(m.totalCents)])} />
+        <DataTable caption="Receita por método de pagamento" columns={[{ label: "Método" }, ...numeric("Cobrado", "Créditos pagos antes", "A cobrar", "Receita")]}
+          rows={methods.map((m) => [m.name, formatEuro(m.paidCents), formatEuro(m.prepaidCents), formatEuro(m.dueCents), formatEuro(m.totalCents)])} />
       </section>
 
       <section className={css.section} aria-labelledby="volume">
