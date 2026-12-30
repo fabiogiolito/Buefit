@@ -4,13 +4,12 @@ import { useId, useRef, useState } from "react";
 import { Button, Choice, Text } from "uizg";
 import { resolveItem, type CartRef, type ShopData, type ShopPokeOption } from "@/lib/cart";
 import { off, offParts, pokePrice, unitPrice } from "@/lib/pricing";
-import { DietNote, fadedClass } from "./diet-filter";
 import { flyToCart } from "./motion";
 import { groupOf, type Add } from "./panels";
 import { Price } from "./price";
 import styles from "./encomendar.module.css";
 
-export function PokePanel({ shop, active, add }: { shop: ShopData; active: string[]; add: Add }) {
+export function PokePanel({ shop, add }: { shop: ShopData; add: Add }) {
   const { types, bases, ingredients, includedIngredients, extraIngredientCents } = shop.poke;
   const name = useId();
   const summary = useRef<HTMLDivElement>(null);
@@ -31,8 +30,8 @@ export function PokePanel({ shop, active, add }: { shop: ShopData; active: strin
   const mineCents = offParts([baseCents, ...[type, ...(base ? [base] : []), ...chosen].map((o) => o.extraCents), extra * extraIngredientCents], percent);
 
   const option = (o: ShopPokeOption, props: { type: "radio" | "checkbox"; name?: string; checked: boolean; onChange: () => void }, trailing?: React.ReactNode) => (
-    <Choice key={o.id} inline hideControl {...props} className={fadedClass(o.violates, active)}
-      title={<>{o.name}<DietNote violates={o.violates} active={active} diets={shop.diets} /></>}
+    <Choice key={o.id} inline hideControl {...props}
+      title={o.name}
       trailing={trailing ?? (o.extraCents > 0 && <Price plus cents={o.extraCents} mine={off(o.extraCents, percent)} />)} />
   );
 

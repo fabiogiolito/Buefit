@@ -9,7 +9,8 @@ type Diets = ShopData["diets"];
 const inline = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
 export const dietNames = (keys: string[], diets: Diets) => diets.filter((d) => keys.includes(d.key)).map((d) => inline(d.name)).join(", ");
 
-/* Restrições escolhidas que ainda existem. */
+/* As restrições alimentares só se escolhem, e só contam, em "Monta a tua".
+   Restrições escolhidas que ainda existem. */
 export const useDiets = (diets: Diets) => {
   const saved = dietChoice.use();
   return diets.filter((d) => saved.includes(d.key)).map((d) => d.key);

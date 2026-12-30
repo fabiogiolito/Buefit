@@ -19,7 +19,7 @@
 /* Linha de uma lista */
 .item {
   display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2);
-  background: var(--color-raised); border: 1px solid var(--color-border); border-radius: var(--radius);
+  background: var(--color-raised); border: var(--border-width) solid var(--color-border); border-radius: var(--radius);
 }
 .itemText { flex: 1; min-width: 0; display: grid; gap: 2px; justify-items: start; }
 .itemName {
@@ -33,7 +33,7 @@ button.itemName:focus-visible { outline: none; box-shadow: var(--focus-ring); bo
 .grid ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
 
 /* Dietas */
-.diets { border: 1px solid var(--color-border); border-radius: var(--radius); padding: var(--space-3); margin: 0; min-width: 0; display: grid; gap: var(--space-3); }
+.diets { border: var(--border-width) solid var(--color-border); border-radius: var(--radius); padding: var(--space-3); margin: 0; min-width: 0; display: grid; gap: var(--space-3); }
 .diets legend { font-weight: var(--font-weight-medium); padding-inline: var(--space-1); }
 .dietOptions { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: var(--space-2) var(--space-3); }
 
@@ -47,7 +47,7 @@ button.itemName:focus-visible { outline: none; box-shadow: var(--focus-ring); bo
 @media (max-width: 1099px) { /* com a navegação ao lado sobram uns 700px */
   .table, .table tbody { display: grid; gap: var(--space-3); }
   .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .table tr { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2) var(--space-3); align-items: end; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius); }
+  .table tr { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2) var(--space-3); align-items: end; padding: var(--space-3); border: var(--border-width) solid var(--color-border); border-radius: var(--radius); }
   .table td { border: 0; padding: 0; min-width: 0; }
   .table td[data-label]::before { content: attr(data-label); display: block; font-size: var(--font-size-sm); color: var(--color-text-muted); }
   .table .full { grid-column: 1 / -1; }
@@ -58,20 +58,20 @@ button.itemName:focus-visible { outline: none; box-shadow: var(--focus-ring); bo
 
 /* Escolhas visuais */
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: var(--space-2); border: 0; padding: 0; margin: 0; }
-.swatch { position: relative; display: grid; gap: var(--space-1); justify-items: center; padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius); font-size: var(--font-size-xs); text-align: center; cursor: pointer; }
+.swatch { position: relative; display: grid; gap: var(--space-1); justify-items: center; padding: var(--space-2); border: var(--border-width) solid var(--color-border); border-radius: var(--radius); font-size: var(--font-size-xs); text-align: center; cursor: pointer; }
 .swatch input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .swatch:has(:checked) { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); font-weight: var(--font-weight-bold); }
 .swatch:has(:focus-visible) { box-shadow: var(--focus-ring); }
 .sample { display: block; width: 44px; height: 32px; border-radius: 6px; border: 1px solid rgb(0 0 0 / 0.15); }
 .dot { flex: none; width: 28px; height: 28px; border-radius: 6px; border: 1px solid rgb(0 0 0 / 0.15); padding: 0; }
 button.dot { cursor: pointer; }
-.color { width: 56px; height: var(--control-height); padding: 2px; border: 1px solid var(--color-border-strong); border-radius: var(--radius); background: var(--color-raised); }
+.color { width: 56px; height: var(--control-height); padding: 2px; border: var(--border-width) solid var(--color-border-strong); border-radius: var(--radius); background: var(--color-raised); }
 
 /* Pré-visualizações */
 .preview { padding: var(--space-3) var(--space-4); border-radius: var(--radius); background: var(--color-surface); white-space: pre-wrap; overflow-wrap: anywhere; }
 .media { display: block; width: 100%; max-width: 280px; max-height: 220px; object-fit: contain; border-radius: var(--radius); background: var(--color-surface); }
 .dishes { margin: 0; padding-inline-start: var(--space-6); display: grid; gap: var(--space-3); }
-.share { max-width: 420px; overflow: hidden; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-raised); }
+.share { max-width: 420px; overflow: hidden; border: var(--border-width) solid var(--color-border); border-radius: var(--radius); background: var(--color-raised); }
 .share img { display: block; width: 100%; aspect-ratio: 1200 / 630; object-fit: cover; background: var(--color-surface); }
 .share div { padding: var(--space-3); display: grid; gap: var(--space-1); }
 

@@ -37,7 +37,7 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 
 | Pasta | O que tem |
 |---|---|
-| `src/app/` | Páginas. `page.tsx` e `home-*` são a homepage |
+| `src/app/` | Páginas. `page.tsx` e `home-*` são a homepage. `brand.tsx` é a marca (chef e nome), usada também na loja e nos pedidos antigos |
 | `src/app/encomendar/`, `src/app/pedido/[token]/` | Loja, finalizar e página pública do pedido. O carrinho vive no `localStorage` (`store.ts`). A entrada está em `phone-login.tsx` (código por WhatsApp), `code-login.tsx` (código de cliente), `login-actions.ts` e `customer-bar.tsx`, que põe os dados do aparelho de acordo com a sessão |
 | `src/app/login/` | Entrar na loja, com os mesmos dois formulários. Um link de entrada é `/login#CÓDIGO`: depois do `#` para nunca chegar aos registos do servidor |
 | `src/proxy.ts` | Dá o 404 a um token de pedido que não existe, antes de a página começar a ser enviada |
@@ -64,7 +64,7 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 - `ordersFrom` vem preenchido com o fim do prazo da última entrega antes de `startsOn` (`previousCutoff()`, em `src/lib/delivery.ts`) e acompanha `startsOn` enquanto `ordersFromEdited` for `false`. Mudar as regras ou os dias especiais não mexe nos menus já gravados: `/admin/menu` avisa se ficar um período sem encomendas (`orderGaps()`).
 - Mudar o esquema: editar `schema.ts`, `npm run db:generate -- --name o_que_muda`, `npm run db:migrate`. Nunca editar uma migração já entregue. O esquema cobre a proposta toda, por isso confirmar primeiro que é mesmo preciso.
 - Itens usados arquivam-se: `active = false` esconde, `archivedAt` arquiva (e implica `active = false`). O Postgres recusa apagar o que já está num pedido, por isso editar um menu ou uma lista é atualizar as linhas, não apagar e voltar a inserir.
-- `violates` são as dietas que o item não respeita: `[]` respeita todas, `null` está por classificar. Pokes, sobremesas e menus importados estão a `null`: a loja tem de o dizer e nunca os mostrar como seguros.
+- `violates` são as dietas que o item não respeita: `[]` respeita todas, `null` está por classificar. Pokes, sobremesas e menus importados estão a `null`: a loja nunca os pode mostrar como seguros. O filtro de restrições só existe em "Monta a tua" (`diet-filter.tsx`), e aí o que está por classificar tem de o dizer.
 - `unreviewed` são as dietas criadas depois de o item ser classificado e ainda por rever. Fora do admin, passar sempre os itens por `safeDiets()` (`readCatalog()` e `readActiveMenu()` já o fazem), que as junta a `violates`.
 - Preço de um item = patamar de quantidade 1 da categoria (e do tamanho, nas marmitas) + `extraCents`. Sem esse patamar ativo, o grupo não está à venda.
 - `orders.reference` é o que identifica o pedido para clientes e equipa (`orderNumber("K7M2QX")` dá `#K7M2QX`): aleatória, única e só para mostrar, não abre nada. `orders.id` é interno: só nos endereços do admin e na pesquisa, por causa dos números antigos.
@@ -140,7 +140,7 @@ Ao desativar alguém ou mudar uma palavra-passe, apagar também as `sessions` de
 ## Interface
 
 - Procurar primeiro no uizg (https://uizengarden.vercel.app/, lista em `node_modules/uizg/src/components/index.ts`). O uizg não se edita aqui: se faltar algo, dizê-lo no resumo da task.
-- Estilos com os tokens CSS (`var(--space-4)`, `var(--color-text-muted)`…). O tema está em `src/app/theme.css`: só tema claro, títulos em `var(--font-heading)`, contraste AA. Ver em `/dev/tema`.
+- Estilos com os tokens CSS (`var(--space-4)`, `var(--color-text-muted)`…). O tema está em `src/app/theme.css`: só tema claro, títulos em `var(--font-heading)`, contraste AA, botões em pílula e contornos com `var(--border-width)` (2px; linhas divisórias em 1px). Ver em `/dev/tema`.
 - Alguns componentes do uizg têm textos em inglês fixos (`PasswordInput`, recolher do `SideNav`…). Verificar as etiquetas e passar as nossas quando houver prop.
 - Páginas para imprimir: classe `print-page` e `(painel)/print.css`, que tira a moldura do admin.
 - Listas vazias usam `EmptyState` (`sm` dentro de cartões e secções), com ícone, título, frase e o passo seguinte. Distinguir "ainda não há nada", que cria o primeiro, de "nada corresponde", que diz o que se procurou (`describeFilters()`) e limpa os filtros (`ClearFilters`). Antes de abrir uma gaveta a partir dele, passar o foco para o botão do cabeçalho.

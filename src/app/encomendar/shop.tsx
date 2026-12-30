@@ -101,19 +101,21 @@ export function Shop({ shop, zones, days, texts, whatsapp, payments }: Props) {
     <div className={styles.shop}>
       <main className={styles.main}>
         <h1 className="visually-hidden">Encomendar</h1>
-        <div className={styles.filter}><DietFilter diets={shop.diets} active={active} /></div>
         <Tabs id={TABS_ID} aria-label="O que queres encomendar" className={styles.tabs} items={tabs} value={tab} onChange={openTab} />
         <TabPanel tabsId={TABS_ID} value="week" hidden={tab !== "week"}>
-          <WeekPanel shop={shop} active={active} add={add} lead={texts.weekLead} emptyText={texts.menuEmpty} closed={!openDays(days, true, shop.menu).length} deliveries={menuDaysText(days, shop.menu)} onBuild={hasBuild ? () => openTab("build") : null} />
+          <WeekPanel shop={shop} add={add} lead={texts.weekLead} emptyText={texts.menuEmpty} closed={!openDays(days, true, shop.menu).length} deliveries={menuDaysText(days, shop.menu)} onBuild={hasBuild ? () => openTab("build") : null} />
         </TabPanel>
-        {hasPoke && <TabPanel tabsId={TABS_ID} value="poke" hidden={tab !== "poke"}><PokePanel shop={shop} active={active} add={add} /></TabPanel>}
+        {hasPoke && <TabPanel tabsId={TABS_ID} value="poke" hidden={tab !== "poke"}><PokePanel shop={shop} add={add} /></TabPanel>}
         {extras.length > 0 && (
           <TabPanel tabsId={TABS_ID} value="extras" hidden={tab !== "extras"}>
             <p className={styles.lead}>{texts.dessertsLead}</p>
-            {extras.map((c) => <SimpleSection key={c.id} category={c} shop={shop} active={active} add={add} />)}
+            {extras.map((c) => <SimpleSection key={c.id} category={c} shop={shop} add={add} />)}
           </TabPanel>
         )}
-        {hasBuild && <TabPanel tabsId={TABS_ID} value="build" hidden={tab !== "build"}><Builder shop={shop} active={active} add={add} /></TabPanel>}
+        {hasBuild && <TabPanel tabsId={TABS_ID} value="build" hidden={tab !== "build"}>
+          <div className={styles.filter}><DietFilter diets={shop.diets} active={active} /></div>
+          <Builder shop={shop} active={active} add={add} />
+        </TabPanel>}
         <TabPanel tabsId={TABS_ID} value="pacotes" hidden={tab !== "pacotes"}><PacksPanel shop={shop} lead={texts.packsLead} note={texts.packsNote} /></TabPanel>
       </main>
 

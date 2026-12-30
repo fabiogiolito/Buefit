@@ -13,3 +13,4 @@
 .tabs { min-width: 0; }
 .tabs .tabs__list { overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 4px 4px 0; margin: -4px -4px 0; }
 .tabs .tabs__tab { flex: none; }
+.tabs .tabs__tab::after { bottom: 0; } /* por cima da linha: em cima dela, a fila cortava-a */

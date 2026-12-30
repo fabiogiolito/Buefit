@@ -18,7 +18,7 @@
 .cozinha thead th { font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); color: var(--color-text-muted); }
 .cozinha th small { display: block; font-size: var(--font-size-sm); color: var(--color-text-muted); }
 .cozinha-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--space-2); margin: 0; }
-.cozinha-summary div { padding: var(--space-3); background: var(--color-raised); border: 1px solid var(--color-border); border-radius: var(--radius); }
+.cozinha-summary div { padding: var(--space-3); background: var(--color-raised); border: var(--border-width) solid var(--color-border); border-radius: var(--radius); }
 .cozinha-summary dt { font-size: var(--font-size-sm); color: var(--color-text-muted); }
 .cozinha-summary dd { margin: 0; font-size: var(--font-size-title); font-weight: var(--font-weight-bold); }
 .cozinha-notes { margin: 0; padding: 0; list-style: none; }

@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import Image from "next/image";
-import Link from "next/link";
 import { Suspense } from "react";
 import { Badge, Banner, Card } from "uizg";
 import { decodeOrderCode, orderTotals, semanaRepetida } from "@/lib/legacy-orders";
+import { Brand } from "../brand";
 import styles from "./order.module.css";
 
 /* Links já enviados por WhatsApp, do site antigo: /pedido.html?c=BF-…
@@ -25,7 +24,7 @@ export default function Page({ searchParams }: Props) {
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <Link href="/" className={styles.brand}><Image src="/images/wordmark_h.svg" alt="Bué FIT!" width={119} height={44} loading="eager" /></Link>
+        <Brand />
         <h1>O teu pedido</h1>
         <p>Resumo da encomenda</p>
       </header>

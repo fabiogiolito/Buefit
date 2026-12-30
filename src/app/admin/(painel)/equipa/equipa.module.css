@@ -1,6 +1,6 @@
 .page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--stack-gap); max-width: 900px; margin-inline: auto; }
 .list { list-style: none; margin: 0; padding: 0; }
-.user { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-3); border-bottom: var(--border-width) solid var(--color-border); }
+.user { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-3); border-bottom: 1px solid var(--color-border); }
 .user:last-child { border-bottom: 0; }
 .email { overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--inline-gap); }
