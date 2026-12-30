@@ -1,0 +1,23 @@
+.page { display: grid; gap: var(--space-6); max-width: 640px; align-content: start; }
+.page > *, .section > * { min-width: 0; }
+.section { display: grid; gap: var(--space-3); }
+.header { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; justify-content: space-between; min-height: var(--control-height); }
+.header h2 { font-size: var(--font-size-lg); outline: none; }
+.header h2:focus-visible { box-shadow: var(--focus-ring); border-radius: 4px; }
+.add { display: flex; gap: var(--space-2); align-items: flex-end; }
+.add > :first-child { flex: 1; min-width: 0; }
+.suggestions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.suggestions button { max-width: 100%; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+
+/* A linha inteira, menos o lápis, é o alvo de toque */
+.item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; background: var(--color-raised); border: 1px solid var(--color-border); border-radius: var(--radius); }
+.item > :nth-child(2) { margin-inline-end: var(--space-1); }
+.check { --checkbox-size: 24px; min-height: 56px; padding: var(--space-3); gap: var(--space-3); align-items: center; overflow-wrap: anywhere; -webkit-tap-highlight-color: transparent; }
+.check > :last-child { min-width: 0; }
+.check > span[aria-hidden] { margin-top: 0; }
+.item:has(input:focus-visible) { box-shadow: var(--focus-ring); }
+.done { background: none; }
+.done .text { text-decoration: line-through; color: var(--color-text-muted); }
+.item[aria-busy="true"] .check { opacity: 0.6; }
+.error { grid-column: 1 / -1; padding: 0 var(--space-3) var(--space-3); color: var(--color-danger); font-size: var(--font-size-sm); }
