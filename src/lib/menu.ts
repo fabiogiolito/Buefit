@@ -1,5 +1,5 @@
-/* Menu da semana: escolha da semana e limpeza dos nomes dos pratos. */
-import { addDays, addWeeks, isoWeek, weekStart } from "./dates.ts";
+/* Menu da semana: escolha da semana, intervalo de datas e limpeza dos nomes dos pratos. */
+import { addDays, addWeeks, formatDate, isoWeek, weekStart } from "./dates.ts";
 
 export type Week = { year: number; week: number };
 export const weekKey = ({ year, week }: Week) => `${year}-${String(week).padStart(2, "0")}`; // '2026-53'; ordena bem como texto
@@ -12,16 +12,45 @@ export function parseWeekKey(key: string): Week | null {
   return value.week >= 1 && weekKey(isoWeek(weekStart(value.year, value.week))) === key ? value : null;
 }
 
+/* Primeiro e último dia de um menu, os dois incluídos. */
+export type Period = { startsOn: string; endsOn: string };
+
+/* O intervalo proposto para uma semana: de segunda a domingo. */
+export function weekPeriod({ year, week }: Week): Period {
+  const startsOn = weekStart(year, week);
+  return { startsOn, endsOn: addDays(startsOn, 6) };
+}
+export const inPeriod = (date: string, { startsOn, endsOn }: Period) => date >= startsOn && date <= endsOn;
+
 /* '10 a 16 ago 2026' · '31 ago a 6 set 2026' · '28 dez 2026 a 3 jan 2027' */
-export function weekRange({ year, week }: Week): string {
-  const start = weekStart(year, week);
-  const end = addDays(start, 6);
+export function periodText({ startsOn: start, endsOn: end }: Period): string {
   const month = (date: string) => new Intl.DateTimeFormat("pt-PT", { month: "short", timeZone: "UTC" }).format(new Date(date)).replace(".", "");
   const [y1, m1, y2, m2] = [start.slice(0, 4), month(start), end.slice(0, 4), month(end)];
   const from = y1 !== y2 ? ` ${m1} ${y1}` : m1 !== m2 ? ` ${m1}` : "";
   return `${Number(start.slice(8))}${from} a ${Number(end.slice(8))} ${m2} ${y2}`;
 }
-export const weekLabel = (w: Week) => `Semana ${w.week} · ${weekRange(w)}`;
+export const menuLabel = (menu: Week & Period) => `Semana ${menu.week} · ${periodText(menu)}`;
+export const weekLabel = (w: Week) => menuLabel({ ...w, ...weekPeriod(w) });
+
+export type MenuState = "rascunho" | "agendado" | "no-site" | "terminado";
+export function menuState(menu: Period & { status: "rascunho" | "publicado" }, today: string): MenuState {
+  if (menu.status === "rascunho") return "rascunho";
+  return today < menu.startsOn ? "agendado" : today > menu.endsOn ? "terminado" : "no-site";
+}
+
+/* Onde está o menu em relação ao site, numa frase. */
+export const stateText = (state: MenuState, { startsOn, endsOn }: Period) => ({
+  rascunho: "Está em rascunho.",
+  agendado: `Entra no site ${formatDate(startsOn)}, à meia-noite.`,
+  "no-site": `Está no site até ${formatDate(endsOn)}, inclusive.`,
+  terminado: `Terminou ${formatDate(endsOn)} e já não aparece no site.`,
+})[state];
+
+/* Aviso no admin quando o dia de entrega fica fora do intervalo do menu de algum prato; não impede de gravar. */
+export function menuDayWarning(date: string, menus: (Week & Period)[]): string | null {
+  const outside = menus.filter((menu) => !inPeriod(date, menu));
+  return outside.length ? `Dia fora das datas do menu: ${outside.map(menuLabel).join("; ")}.` : null;
+}
 
 /* A semana atual se ainda não tiver menu; senão a primeira seguinte sem menu. `taken` são chaves de weekKey(). */
 export function proposeWeek(today: string, taken: string[]): Week {

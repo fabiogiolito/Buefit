@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import test, { after, before, describe } from "node:test";
 import { eq, sql } from "drizzle-orm";
+import { addDays, lisbonNow } from "@/lib/dates";
 import { euroInput } from "@/lib/format";
 import { resolveCart, shopData, type CartEntry } from "@/lib/cart";
 import type { OrderInput, OrderResult } from "./orders";
@@ -30,6 +31,10 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
   let ips = 0;
   const send = (changes: Partial<OrderInput> = {}, ip = `ip-${ips++}`) =>
     createOrder({ ...order, date: days[0], key: randomUUID(), phone: String(phones++), ...changes }, ip);
+  const today = lisbonNow().date;
+  let menuId: number;
+  const setMenu = (startsOn: string, endsOn: string) => db.update(t.weeklyMenus).set({ startsOn, endsOn }).where(eq(t.weeklyMenus.id, menuId));
+  const allDays = () => setMenu(addDays(today, -1), addDays(today, 60));
   const reasons = (results: OrderResult[]) => results.map((r) => (r.ok ? "ok" : r.reason)).sort();
   const total = async () => db.$count(t.orders);
 
@@ -39,7 +44,14 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     await db.update(t.deliveryRules).set({ weekdays: [1, 2, 3, 4, 5, 6, 7], dailyCapacity: 3 });
     days = (await getDeliveryDays()).filter((d) => d.available).map((d) => d.date);
 
-    const shop = shopData(await readCatalog(db), await readActiveMenu(db), (await readSettings(db)).poke);
+    /* Um só menu publicado, com todos os dias da loja; os testes do intervalo mudam-no e repõem-no. */
+    const menus = await db.select().from(t.weeklyMenus).orderBy(t.weeklyMenus.id);
+    menuId = menus.at(-1)!.id;
+    await db.update(t.weeklyMenus).set({ status: "rascunho" });
+    await allDays();
+    await db.update(t.weeklyMenus).set({ status: "publicado" }).where(eq(t.weeklyMenus.id, menuId));
+
+    const shop = shopData(await readCatalog(db), await readActiveMenu(db, today), (await readSettings(db)).poke);
     const [zone] = await readZones(db);
     const [size] = shop.sizes;
     const [week, dessert] = [shop.categories.find((c) => c.kind === "semanal")!, shop.categories.find((c) => c.kind === "simples" && !c.weekly)!];
@@ -159,5 +171,64 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
 
     await db.insert(t.orderAttempts).values(Array.from({ length: 30 }, () => ({ ip: "cheio" })));
     assert.deepEqual(reasons([await send({}, "cheio")]), ["limite"]);
+  });
+
+  /* Só a sobremesa do pedido de exemplo, com o total certo. */
+  const dessertOnly = async () => {
+    const shop = shopData(await readCatalog(db), null, (await readSettings(db)).poke);
+    const entries = order.entries.filter((e) => "productId" in e.ref);
+    const fee = (await readZones(db)).find((z) => z.id === order.zoneId)!.feeCents;
+    return { entries, seenTotalCents: resolveCart(entries, shop).totals.totalCents + fee };
+  };
+
+  test("o menu limita o dia de entrega só a quem tem itens dele", async () => {
+    try {
+      await setMenu(today, days[12]);
+      const outside = await send({ date: days[13] });
+      assert.equal(!outside.ok && outside.reason, "dia");
+      assert.deepEqual(!outside.ok && outside.reason === "dia" && outside.shop.menu, { startsOn: today, endsOn: days[12] });
+      assert.equal((await send({ date: days[13], ...await dessertOnly() })).ok, true);
+      assert.equal((await send({ date: days[12] })).ok, true); // o último dia conta
+
+      await setMenu(today, today); // sem antecedência possível, já não sobra nenhum dia
+      assert.deepEqual(reasons(await Promise.all(days.slice(12, 15).map((date) => send({ date })))), ["dia", "dia", "dia"]);
+      assert.equal((await send({ date: days[14], ...await dessertOnly() })).ok, true);
+    } finally {
+      await allDays();
+    }
+  });
+
+  test("sem menu para hoje recusam-se os itens dele e o resto vende-se", async () => {
+    try {
+      for (const [from, to] of [[-9, -1], [1, 9]]) { // terminou ontem; entra amanhã
+        await setMenu(addDays(today, from), addDays(today, to));
+        assert.equal(await readActiveMenu(db, today), null);
+        const refused = await send({ date: days[15] });
+        assert.equal(!refused.ok && refused.reason, "catalogo");
+        assert.equal((await send({ date: days[15], ...await dessertOnly() })).ok, true);
+      }
+    } finally {
+      await allDays();
+    }
+  });
+
+  test("troca de menu, e dois publicados nunca têm dias em comum, nem ao mesmo tempo", async () => {
+    const drafts = (await db.select().from(t.weeklyMenus).where(eq(t.weeklyMenus.status, "rascunho"))).slice(0, 2).map((m) => m.id);
+    const publish = (id: number, startsOn: string, endsOn: string) => db.update(t.weeklyMenus).set({ startsOn, endsOn, status: "publicado" }).where(eq(t.weeklyMenus.id, id));
+    try {
+      await setMenu("2027-01-02", "2027-01-08");
+      await publish(drafts[0], "2027-01-09", "2027-01-17"); // encostado, sem dias em comum
+      const active = async (date: string) => (await readActiveMenu(db, date))?.id ?? null;
+      assert.deepEqual(await Promise.all(["2027-01-01", "2027-01-02", "2027-01-08", "2027-01-09", "2027-01-17", "2027-01-18"].map(active)), [null, menuId, menuId, drafts[0], drafts[0], null]);
+      await assert.rejects(publish(drafts[1], "2027-01-17", "2027-01-20"), (e: { cause?: { code?: string } }) => e.cause?.code === "23P01");
+      await assert.rejects(publish(drafts[1], "2027-02-02", "2027-02-01"), (e: { cause?: { code?: string } }) => e.cause?.code === "23514");
+
+      await db.update(t.weeklyMenus).set({ status: "rascunho" }).where(eq(t.weeklyMenus.id, drafts[0]));
+      const race = await Promise.allSettled(drafts.map((id) => publish(id, "2027-03-01", "2027-03-07")));
+      assert.deepEqual(race.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+    } finally {
+      for (const id of drafts) await db.update(t.weeklyMenus).set({ status: "rascunho" }).where(eq(t.weeklyMenus.id, id));
+      await allDays();
+    }
   });
 });

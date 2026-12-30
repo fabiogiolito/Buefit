@@ -8,6 +8,7 @@ import {
   type OrderAmounts, type OrderLine, type OrderStatus, type PaymentStatus,
 } from "../lib/orders.ts";
 import { parseEuro } from "../lib/format.ts";
+import type { Period, Week } from "../lib/menu.ts";
 import { normalizePhone } from "../lib/phone.ts";
 import { readCatalog, readSettings } from "./catalog.ts";
 import type { Db, Tx } from "./index.ts";
@@ -145,7 +146,7 @@ export const viewLine = ({ id, ref, legacy, kind, name, description, categoryNam
   ({ id, ref, legacy, kind, name, description, categoryName, sizeName, unitPriceCents, quantity });
 
 export type KnownCustomer = { name: string | null; zoneId: number | null; address: string | null };
-export type Preview = { lines: ViewLine[]; amounts: OrderAmounts; errors: DraftErrors; customer: KnownCustomer | null; savedDate: string | null };
+export type Preview = { lines: ViewLine[]; amounts: OrderAmounts; errors: DraftErrors; customer: KnownCustomer | null; savedDate: string | null; menus: (Week & Period)[] };
 
 /* Totais e avisos ao mexer no formulário; não grava nada. */
 export async function previewDraft(db: Source, orderId: number | null, draft: OrderDraft): Promise<Preview> {
@@ -155,7 +156,12 @@ export async function previewDraft(db: Source, orderId: number | null, draft: Or
   const [customer] = phone && phone !== row?.customerPhone
     ? await db.select({ name: t.customers.name, zoneId: t.customers.lastZoneId, address: t.customers.lastAddress }).from(t.customers).where(eq(t.customers.phone, phone))
     : [];
-  return { errors, lines: lines.map(viewLine), amounts, customer: customer ?? null, savedDate: row && row.status !== "arquivado" ? row.deliveryDate : null };
+  const menuItemIds = lines.flatMap((l) => l.menuItemId ?? []);
+  const menus = menuItemIds.length
+    ? await db.selectDistinct({ year: t.weeklyMenus.year, week: t.weeklyMenus.week, startsOn: t.weeklyMenus.startsOn, endsOn: t.weeklyMenus.endsOn })
+      .from(t.weeklyMenuItems).innerJoin(t.weeklyMenus, eq(t.weeklyMenus.id, t.weeklyMenuItems.menuId)).where(inArray(t.weeklyMenuItems.id, menuItemIds))
+    : [];
+  return { errors, lines: lines.map(viewLine), menus, amounts, customer: customer ?? null, savedDate: row && row.status !== "arquivado" ? row.deliveryDate : null };
 }
 
 /* ---------- Gravar ---------- */

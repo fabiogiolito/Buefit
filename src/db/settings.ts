@@ -51,7 +51,7 @@ export const defaultSettings = {
     storyImageAlt: "Saco Bué FIT entregue à janela do carro",
     menuTitle: "Menu desta semana",
     menuCta: "Encomendar do menu",
-    menuEmptyText: "O próximo menu está quase a sair.",
+    menuEmptyText: "O menu da semana será adicionado em breve", // também no separador do menu, na loja
     menuImageUrl: "/images/galeria/02.jpg",
     menuImageAlt: "Marmitas Bué FIT com frango, batata assada e esparguete com almôndegas",
     galleryText: "O nosso dia a dia, no Instagram.",

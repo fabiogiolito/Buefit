@@ -3,8 +3,8 @@ import { randomBytes } from "node:crypto";
 import { and, asc, count, eq, gt, lt, sql } from "drizzle-orm";
 import { db, type Db, type Tx } from "@/db";
 import { customers, orderAttempts, orderItemComponents, orderItems, orders, orderStatusHistory } from "@/db/schema";
-import { MAX_LINES, parseEntry, resolveCart, shopData, type CartEntry, type ShopData, type ShopZone } from "@/lib/cart";
-import { isDate } from "@/lib/dates";
+import { isWeekly, MAX_LINES, openDays, parseEntry, resolveCart, shopData, type CartEntry, type ShopData, type ShopZone } from "@/lib/cart";
+import { isDate, lisbonNow } from "@/lib/dates";
 import type { DeliveryDay } from "@/lib/delivery";
 import { normalizePhone } from "@/lib/phone";
 import { readActiveMenu, readCatalog } from "./catalog";
@@ -34,7 +34,7 @@ export type OrderResult =
   | { ok: true; token: string; id: number }
   | { ok: false; reason: "invalido" | "limite" | "erro" }
   | { ok: false; reason: "catalogo"; shop: ShopData; zones: ShopZone[] } // itens, preços ou zona mudaram
-  | { ok: false; reason: "dia"; days: DeliveryDay[] };
+  | { ok: false; reason: "dia"; days: DeliveryDay[]; shop: ShopData }; // shop.menu: o intervalo pode ter mudado
 
 function parseOrder(input: unknown): OrderInput | null {
   if (typeof input !== "object" || input === null) return null;
@@ -91,14 +91,14 @@ async function insertOrder(tx: Tx, order: OrderInput): Promise<OrderResult> {
   const [recent] = await tx.select({ total: count() }).from(orders).where(and(eq(orders.customerPhone, order.phone), gt(orders.createdAt, lastHour)));
   if (recent.total >= LIMITS.phone) return { ok: false, reason: "limite" };
 
-  const shop = shopData(await readCatalog(tx), await readActiveMenu(tx), (await readSettings(tx)).poke);
+  const shop = shopData(await readCatalog(tx), await readActiveMenu(tx, lisbonNow().date), (await readSettings(tx)).poke);
   const zones = (await readZones(tx)).map(({ id, name, feeCents }) => ({ id, name, feeCents }));
   const zone = zones.find((z) => z.id === order.zoneId);
   const { lines, missing, totals } = resolveCart(order.entries, shop);
   if (!zone || missing.length || totals.totalCents + zone.feeCents !== order.seenTotalCents) return { ok: false, reason: "catalogo", shop, zones };
 
   const days = await getDeliveryDays(tx);
-  if (!days.find((d) => d.date === order.date)?.available) return { ok: false, reason: "dia", days };
+  if (!openDays(days, order.entries.some((e) => isWeekly(e.ref)), shop.menu).some((d) => d.date === order.date)) return { ok: false, reason: "dia", days, shop };
 
   const contact = { name: order.name, lastZoneId: zone.id, lastAddress: order.address, updatedAt: new Date() };
   const [customer] = await tx.insert(customers).values({ phone: order.phone, ...contact })

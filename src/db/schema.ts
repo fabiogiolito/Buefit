@@ -170,12 +170,20 @@ export const weeklyMenus = pgTable("weekly_menus", {
   id: id(),
   year: smallint().notNull(), // ano ISO
   week: smallint().notNull(), // semana ISO
+  startsOn: date().notNull(), // primeiro e último dia no site, e os únicos em que se entrega
+  endsOn: date().notNull(),
   status: text({ enum: ["rascunho", "publicado"] }).notNull().default("rascunho"),
   legacyKey: text(), // chave escrita em semanas.js, que pode estar errada e repetida
   publishedAt: at(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [uniqueIndex().on(t.year, t.week), check("weekly_menus_week", sql`${t.week} between 1 and 53`)]);
+  /* Há também a restrição weekly_menus_no_overlap, escrita à mão na migração porque o Drizzle não a sabe
+     descrever: dois menus publicados nunca têm dias em comum. */
+}, (t) => [
+  uniqueIndex().on(t.year, t.week),
+  check("weekly_menus_week", sql`${t.week} between 1 and 53`),
+  check("weekly_menus_period", sql`${t.endsOn} >= ${t.startsOn}`),
+]);
 
 export const weeklyMenuItems = pgTable("weekly_menu_items", {
   id: id(),

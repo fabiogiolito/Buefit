@@ -1,33 +1,40 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Autocomplete, Badge, Banner, Button, Collapsible, confirm, Dropdown, Field, ListItem, Modal, Segmented, SortableList, Text, Textarea, toast, type Option } from "uizg";
+import { Autocomplete, Banner, Button, Collapsible, confirm, Dropdown, Field, ListItem, Modal, Segmented, SortableList, Text, Textarea, toast, type Option } from "uizg";
 import type { DietInfo } from "@/lib/catalog";
+import { formatDate } from "@/lib/dates";
 import { formatEuro } from "@/lib/format";
-import { cleanDishes, dishKey } from "@/lib/menu";
+import { cleanDishes, dishKey, inPeriod, menuState, stateText, type Period } from "@/lib/menu";
 import css from "../../components/admin.module.css";
 import { DietBadge, DietPicker, noDiets, type Diet } from "../../components/diet-picker";
 import { PriceInput } from "../../components/price-input";
 import { run, SaveBar, toastError, toastUndo, useDraft, useErrorFocus } from "../../components/save";
 import { saveMenu, unpublishMenu, type MenuItemInput } from "../actions";
+import { PeriodFields } from "../period-fields";
+import { StateBadge } from "../state-badge";
 
 export type Suggestion = { categoryId: number; name: string; week: string; diets: DietInfo };
 type Dish = Omit<MenuItemInput, "id"> & { id: number | null; key: string };
 type Section = { id: number; name: string; meals: boolean; prices: { label: string; cents: number | null }[] };
-type Menu = { id: number; label: string; status: "rascunho" | "publicado"; version: string; live: boolean; past: boolean; future: boolean; becomesLive: boolean; fallback: string | null };
+type Menu = Period & { id: number; label: string; status: "rascunho" | "publicado"; version: string; today: string; orderDates: string[] };
 
 let created = 0;
 const newDish = (categoryId: number, name = "", diets: DietInfo = noDiets): Dish => ({ key: `novo-${++created}`, id: null, categoryId, name, extraCents: 0, diets });
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export function MenuEditor({ menu, items, sections, diets, suggestions }: { menu: Menu; items: Omit<Dish, "key">[]; sections: Section[]; diets: Diet[]; suggestions: Suggestion[] }) {
-  const { draft, dirty, version, setDraft, discard, saved } = useDraft<Dish[]>(items.map((i) => ({ ...i, key: String(i.id) })), menu.version);
+  const { draft: { dishes: draft, ...period }, base, dirty, version, setDraft: setAll, discard, saved } = useDraft<Period & { dishes: Dish[] }>(
+    { startsOn: menu.startsOn, endsOn: menu.endsOn, dishes: items.map((i) => ({ ...i, key: String(i.id) })) }, menu.version);
+  const setDraft = (update: (dishes: Dish[]) => Dish[]) => setAll((all) => ({ ...all, dishes: update(all.dishes) }));
+  const state = menuState(menu, menu.today);
+  const published = menuState({ status: "publicado", ...period }, menu.today); // como fica depois de publicar, com as datas do ecrã
   const [errors, setErrors] = useState<Record<string, string>>({}); // por chave do prato: 'novo-3.name'
   const [saving, setSaving] = useState(false);
   const [correcting, setCorrecting] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const form = useErrorFocus<HTMLFieldSetElement>(errors);
-  const readOnly = menu.past && !correcting;
+  const readOnly = menu.endsOn < menu.today && !correcting;
   const mealsId = sections.find((s) => s.meals)?.id;
   const meals = draft.filter((d) => d.categoryId === mealsId);
 
@@ -37,24 +44,34 @@ export function MenuEditor({ menu, items, sections, diets, suggestions }: { menu
 
   const save = async (publishNow = false) => {
     if (saving) return;
+    if ((period.startsOn !== base.startsOn || period.endsOn !== base.endsOn) && menu.orderDates.length && period.startsOn && period.endsOn) {
+      const outside = menu.orderDates.filter((date) => !inPeriod(date, period)).length;
+      const ok = await confirm({
+        title: "Mudar as datas deste menu?",
+        description: `Já tem ${plural(menu.orderDates.length, "pedido", "pedidos")}, que não ${menu.orderDates.length === 1 ? "muda" : "mudam"}. ${outside ? `${plural(outside, "fica", "ficam")} com a entrega fora das datas novas.` : "As entregas continuam todas dentro das datas novas."}`,
+        confirmLabel: "Mudar as datas", cancelLabel: "Cancelar",
+      });
+      if (!ok) return;
+    }
     setSaving(true);
-    const result = await run(() => saveMenu(menu.id, version, ordered.map(({ id, categoryId, name, extraCents, diets }) => ({ id, categoryId, name, extraCents, diets })), diets.map((d) => d.key), publishNow));
+    const result = await run(() => saveMenu(menu.id, version, period, ordered.map(({ id, categoryId, name, extraCents, diets }) => ({ id, categoryId, name, extraCents, diets })), diets.map((d) => d.key), publishNow));
     setSaving(false);
     if (!result.ok) {
       setErrors(Object.fromEntries(Object.entries(result.fields ?? {}).map(([path, message]) => {
         const [index, field] = path.split(".");
+        if (!field) return [path, message]; // startsOn, endsOn
         return [`${ordered[Number(index)].key}.${field}`, message];
       })));
       return toastError(result.error);
     }
     setErrors({});
     saved();
-    const onSite = publishNow ? menu.becomesLive : menu.live;
-    toast({ title: publishNow ? "Menu publicado." : "Menu gravado.", description: onSite ? "Já está no site." : menu.status === "rascunho" && !publishNow ? "Continua em rascunho." : "O site mostra um menu mais recente.", color: "success" });
+    toast({ title: publishNow ? "Menu publicado." : "Menu gravado.", description: stateText(publishNow || menu.status === "publicado" ? published : "rascunho", period), color: "success" });
   };
 
   const publish = async () => {
     if (!meals.length) return toastError("Junta pelo menos uma marmita antes de publicar.");
+    if (!period.startsOn || !period.endsOn) return toastError("Escolhe o primeiro e o último dia do menu.");
     const pending = draft.filter((d) => d.diets.violates === null || d.diets.unreviewed.some((k) => diets.some((x) => x.key === k && !x.archived))).length;
     const ok = await confirm({
       title: `Publicar ${menu.label}?`,
@@ -62,7 +79,9 @@ export function MenuEditor({ menu, items, sections, diets, suggestions }: { menu
         <>
           {plural(meals.length, "marmita", "marmitas")} e {plural(draft.length - meals.length, "sopa ou sumo", "sopas e sumos")}.{" "}
           {pending > 0 && `${plural(pending, "item está", "itens estão")} por classificar: no site não aparecem como seguros para nenhuma dieta. `}
-          {!menu.becomesLive ? "O site continua a mostrar um menu mais recente." : menu.future ? "Esta semana ainda não começou. Vai substituir já o menu que está no site." : "Vai substituir o menu que está no site."}
+          {published === "no-site" ? `Entra já no site e fica até ${formatDate(period.endsOn)}, inclusive.`
+            : published === "agendado" ? `Entra no site ${formatDate(period.startsOn)}, à meia-noite, e fica até ${formatDate(period.endsOn)}, inclusive.`
+            : "As datas deste menu já passaram, por isso não vai aparecer no site."}
         </>
       ),
       confirmLabel: "Publicar", cancelLabel: "Cancelar",
@@ -70,9 +89,9 @@ export function MenuEditor({ menu, items, sections, diets, suggestions }: { menu
     if (ok) save(true);
   };
   const unpublish = async () => {
-    if (menu.fallback === null) return toastError("Este é o único menu publicado. Publica outro antes de retirar este, senão o site fica sem menu.");
     const ok = await confirm({
-      title: "Voltar a rascunho?", description: menu.live ? `Este menu sai do site, que passa a mostrar: ${menu.fallback}.` : "Este menu não é o que está no site agora, por isso o site não muda.",
+      title: "Voltar a rascunho?", description: state === "no-site" ? "Este menu sai já do site, que fica sem menu da semana até publicares outro para hoje."
+        : state === "agendado" ? `Deixa de entrar no site ${formatDate(menu.startsOn)}.` : "Este menu já terminou, por isso o site não muda.",
       confirmLabel: "Voltar a rascunho", cancelLabel: "Cancelar",
     });
     if (!ok) return;
@@ -87,7 +106,7 @@ export function MenuEditor({ menu, items, sections, diets, suggestions }: { menu
         <div><Button href="/admin/menu" variant="ghost" size="sm" icon="arrowLeft">Todos os menus</Button></div>
         <div className={css.header}>
           <Text size="title" as="h1">{menu.label}</Text>
-          <Badge color={menu.live ? "success" : menu.status === "rascunho" ? "warning" : "default"} variant="flat">{menu.live ? "No site" : menu.status === "rascunho" ? "Rascunho" : "Publicado"}</Badge>
+          <StateBadge state={state} startsOn={menu.startsOn} />
         </div>
         <div className={css.row}>
           <Button icon="eye" onClick={() => setPreviewing(true)}>Pré-visualizar</Button>
@@ -95,10 +114,16 @@ export function MenuEditor({ menu, items, sections, diets, suggestions }: { menu
           {!readOnly && menu.status === "rascunho" && <Button variant="fill" color="primary" disabled={saving} onClick={publish}>{dirty ? "Gravar e publicar" : "Publicar"}</Button>}
           {!readOnly && menu.status === "publicado" && <Button disabled={saving || dirty} title={dirty ? "Grava ou descarta as alterações primeiro" : undefined} onClick={unpublish}>Voltar a rascunho</Button>}
         </div>
-        {readOnly && <Text tone="muted">Esta semana já passou. Toca em Corrigir para a editar.</Text>}
+        {readOnly && <Text tone="muted">Este menu já terminou. Toca em Corrigir para a editar.</Text>}
       </div>
 
       <fieldset ref={form} disabled={saving} className={`${css.fields} ${css.page}`}>
+        {!readOnly && (
+          <section className={css.stack} aria-label="Datas">
+            <Text size="lg" as="h2" weight="medium">Datas</Text>
+            <PeriodFields value={period} errors={errors} onChange={(change) => setAll((all) => ({ ...all, ...change }))} />
+          </section>
+        )}
         {sections.map((section) => (
           <DishSection key={section.id} section={section} dishes={draft.filter((d) => d.categoryId === section.id)} readOnly={readOnly} diets={diets} errors={errors}
             suggestions={suggestions.filter((s) => s.categoryId === section.id)} change={change}

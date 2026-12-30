@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { and, asc, desc, eq, or } from "drizzle-orm";
+import { and, asc, desc, eq, ne, or } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import * as t from "@/db/schema";
-import { isoWeek, lisbonNow } from "@/lib/dates";
-import { dishKey, parseWeekKey, weekKey, weekLabel } from "@/lib/menu";
+import { lisbonNow } from "@/lib/dates";
+import { dishKey, menuLabel, parseWeekKey, weekKey } from "@/lib/menu";
 import { readDiets } from "@/server/admin";
 import { requireUser } from "@/server/auth";
 import { MenuEditor, type Suggestion } from "./menu-editor";
@@ -39,19 +39,17 @@ export default async function Page({ params }: { params: Promise<{ semana: strin
     else if (seen.diets.violates === null && diet.violates) seen.diets = diet;
   }
 
-  const published = menus.filter((m) => m.status === "publicado");
-  const thisWeek = weekKey(isoWeek(lisbonNow().date));
+  /* Os dias dos pedidos que já têm itens deste menu, para avisar ao mudar as datas. */
+  const ordered = await db.selectDistinct({ id: t.orders.id, date: t.orders.deliveryDate }).from(t.orders)
+    .innerJoin(t.orderItems, eq(t.orderItems.orderId, t.orders.id)).innerJoin(t.weeklyMenuItems, eq(t.weeklyMenuItems.id, t.orderItems.menuItemId))
+    .where(and(eq(t.weeklyMenuItems.menuId, menu.id), ne(t.orders.status, "arquivado")));
   const price = (categoryId: number, sizeId: number | null) => tiers.find((x) => x.categoryId === categoryId && x.sizeId === sizeId)?.priceCents ?? null;
-  const next = published.find((m) => m.id !== menu.id);
   return (
     <MenuEditor
       key={menu.id}
       menu={{
-        id: menu.id, label: weekLabel(menu), status: menu.status, version: menu.updatedAt.toISOString(),
-        live: published[0]?.id === menu.id, past: weekKey(menu) < thisWeek, future: weekKey(menu) > thisWeek,
-        // O que o site passa a mostrar: ao publicar este menu, e ao retirá-lo.
-        becomesLive: !published[0] || weekKey(menu) >= weekKey(published[0]),
-        fallback: next ? weekLabel(next) : null,
+        id: menu.id, label: menuLabel(menu), status: menu.status, version: menu.updatedAt.toISOString(),
+        startsOn: menu.startsOn, endsOn: menu.endsOn, today: lisbonNow().date, orderDates: ordered.map((o) => o.date),
       }}
       items={history.filter(({ item }) => item.menuId === menu.id).map(({ item }) => ({
         id: item.id, categoryId: item.categoryId, name: item.name, extraCents: item.extraCents, diets: { violates: item.violates, unreviewed: item.unreviewed },
