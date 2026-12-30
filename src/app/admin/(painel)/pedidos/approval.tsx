@@ -6,11 +6,12 @@ import type { StatusResult } from "@/db/orders";
 import { creditMessage } from "@/lib/credits";
 import { formatDate, isDay, lisbonNow, shortDay } from "@/lib/dates";
 import { formatEuro, orderNumber } from "@/lib/format";
+import { SOON_TEXT } from "@/lib/notices";
 import { menuDayWarning } from "@/lib/menu";
 import { approvalDay, approvalDays, approvalWarning, placesText, statusLabels, type OrderStatus } from "@/lib/orders";
 import css from "../components/admin.module.css";
 import { run, toastError } from "../components/save";
-import { MessageText } from "./[id]/message-card";
+import { MessageText, SecondMessage } from "./[id]/message-card";
 import { approvalInfo, setStatus, type ApprovalInfo } from "./actions";
 import { creditDetails, onApproval } from "./confirm-credits";
 import type { OrderMessage } from "./message";
@@ -29,8 +30,8 @@ export const announceConflict = (number: string, result: StatusResult & { ok: fa
   color: "warning",
 });
 type Changed = StatusResult & { ok: true };
-export const changeDetails = ({ to, paymentStatus, credits }: Changed) =>
-  [creditMessage(credits), (to === "aprovado" || to === "em_preparacao") && paymentStatus === "por_combinar" && "Falta registar o método de pagamento."].filter(Boolean).join(" ") || undefined;
+export const changeDetails = ({ to, paymentStatus, credits, notice }: Changed) =>
+  [notice && SOON_TEXT, creditMessage(credits), (to === "aprovado" || to === "em_preparacao") && paymentStatus === "por_combinar" && "Falta registar o método de pagamento."].filter(Boolean).join(" ") || undefined;
 
 /* ---------- Abrir de qualquer sítio, como o confirm() ---------- */
 
@@ -189,9 +190,10 @@ function Approval({ request, open }: { request: Request; open: boolean }) {
   const failed = error && <Banner color="danger" title={error} />;
 
   if (done) {
-    const details = changeDetails(done.result);
+    const details = changeDetails({ ...done.result, notice: false });
     const day = formatDate(done.result.day?.to ?? date);
     const message = stuck && info ? info.message : done.message;
+    const notified = done.result.notice && !!message; // com o pedido já anulado por outra pessoa, o aviso não sai
     return (
       <Modal open={open} onClose={dismiss} hideClose title={heading(stuck ? `Pedido ${number}` : `${to === "aprovado" ? "Pedido aprovado" : "Pedido em preparação"} para ${day}`)}
         footer={<>{!stuck && <Button aria-disabled={busy} onClick={revert}>{busy ? "A anular…" : "Anular"}</Button>}<Button variant="fill" color="primary" aria-disabled={busy} onClick={dismiss}>Fechar</Button></>}>
@@ -200,7 +202,8 @@ function Approval({ request, open }: { request: Request; open: boolean }) {
           {stuck
             ? <Banner color="warning" title="Nada foi anulado, porque o pedido mudou entretanto" description={info ? `Está agora como “${statusLabels[info.status]}”, com entrega ${formatDate(info.deliveryDate)}.` : undefined} />
             : details && <Text>{details}</Text>}
-          {message && <MessageText message={message} />}
+          {notified && <Banner color="success" title={SOON_TEXT} description={stuck ? undefined : "Se anulares antes disso, não recebe nada."} />}
+          {message && (notified ? <SecondMessage message={message} /> : <MessageText message={message} />)}
         </div>
       </Modal>
     );

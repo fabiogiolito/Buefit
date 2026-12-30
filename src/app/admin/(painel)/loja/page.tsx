@@ -55,10 +55,11 @@ export default async function Page() {
       payments={payments.map((p) => ({ id: p.id, name: p.name, state: itemState(p) }))}
       diets={diets.map((d) => ({ key: d.key, name: d.name, type: d.type, state: itemState(d) }))}
       items={items}
-      settings={{ poke: { baseCents: base[0]?.priceCents ?? null, includedIngredients, extraIngredientCents }, whatsapp: setting("contacts").whatsapp, messages: setting("messages"),
+      settings={{ poke: { baseCents: base[0]?.priceCents ?? null, includedIngredients, extraIngredientCents }, whatsapp: setting("contacts").whatsapp, messages: setting("messages"), notices: setting("notices"),
         login: { mode: setting("login").mode, dailyCodes: setting("login").dailyCodes, countries: setting("login").countries.join(", ") } }}
       codes={whatsappMode() === "desligado" ? null : codes}
-      versions={{ poke: versions.poke ?? "", contacts: versions.contacts ?? "", messages: versions.messages ?? "", login: versions.login ?? "" }}
+      versions={{ poke: versions.poke ?? "", contacts: versions.contacts ?? "", messages: versions.messages ?? "", login: versions.login ?? "", notices: versions.notices ?? "" }}
+      live={whatsappMode() === "meta"}
     />
   );
 }

@@ -203,10 +203,12 @@ test("rota e lembrete: gravam sem mudar a versão e mudar a data limpa-os", opti
   await markReminder(tx, id, user.id);
   assert.equal(await markReminder(tx, id, user.id, new Date(Date.now() + 10 * 864e5)), false); // a entrega já passou
 
+  await tx.update(t.orders).set({ dispatchedAt: new Date(), updatedAt: new Date(version) }).where(eq(t.orders.id, id));
+
   const moved = addDays(draft.deliveryDate, 1);
   assert.deepEqual(await updateOrder(tx, id, version, parseDraft({ ...edit, deliveryDate: moved })), { ok: true });
   const [row] = await tx.select().from(t.orders).where(eq(t.orders.id, id));
-  assert.deepEqual([row.deliveryDate, row.routePosition, row.reminderSentAt, row.reminderUserId], [moved, null, null, null]);
+  assert.deepEqual([row.deliveryDate, row.routePosition, row.reminderSentAt, row.reminderUserId, row.dispatchedAt], [moved, null, null, null, null]);
 
   // Fechar o dia encontra os pedidos; os entregues não contam.
   const today = lisbonNow().date;

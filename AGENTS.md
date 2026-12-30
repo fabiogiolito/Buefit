@@ -7,7 +7,7 @@ Next.js (App Router, Cache Components), Postgres com Drizzle, uizg. Código em i
 
 - A branch de base é `admin`. Nunca fazer merge nem push para `main`, deploy, nem criar recursos na Vercel ou na Neon.
 - Fora do âmbito: pagamentos online, apps nativas.
-- Mensagens automáticas de WhatsApp só por `sendTemplate()`, em `src/server/whatsapp.ts`. Fora de produção nunca envia: o código de entrada aparece na consola do servidor.
+- Mensagens automáticas de WhatsApp só por `sendTemplate()` e, em resposta a uma mensagem do cliente, `sendText()`, em `src/server/whatsapp.ts`. Fora de produção nunca envia: o código de entrada aparece na consola do servidor e os avisos ficam simulados.
 - Conteúdo e regras de negócio (preços, pacotes, tamanhos, ingredientes, zonas, mensagens, textos, capacidade) vêm da base de dados e editam-se no admin. Nunca fixos no código.
 - Preços, totais e disponibilidade são recalculados e validados no servidor. Nunca confiar no que o browser envia.
 - O repositório é público: nada de segredos nem dados de clientes no git.
@@ -46,8 +46,8 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 | `src/app/dev/tema` | Componentes com o tema, só em desenvolvimento |
 | `src/app/admin/exportar/[tipo]/` | Os CSV das estatísticas. Fora de `(painel)`: só o `requireUser()` protege a rota |
 | `src/lib/` | Lógica pura, usada no browser, no servidor e nos testes: preços, datas, entregas, formatos, telemóvel, tempos de bloqueio (`lockout.ts`) |
-| `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`), `catalog.ts` (`readCatalog()`, `readActiveMenu()`, `readSettings()`, sem cache), `orders.ts` (os pedidos no admin e a cozinha), `agenda.ts` (semana, rota, entregar, cobrar, lembretes), `revenue.ts` (a regra da receita), `stats.ts`, `export.ts`, `customers.ts` (encontrar, juntar e apagar clientes), `credits.ts` (créditos dos clientes: saldo, atribuir, descontar), `customer-login.ts` (códigos por WhatsApp, códigos de cliente e sessões na loja), `codes.ts` (gerar e ler referências e códigos de cliente), `team.ts`, `shopping.ts` (lista de compras), `legacy-import.ts` (pedidos antigos por link ou código BF-). Recebem `db`/`tx` e não verificam a sessão: isso é de quem chama |
-| `src/server/` | Só servidor: `auth`, `admin` (resultados e leitura de campos das actions de conteúdo), `cache`, `catalog`, `settings`, `delivery`, `orders` (os pedidos da loja: `createOrder()`, `getPublicOrder()`), `customer` (cookie e `currentCustomer()`), `whatsapp`, `request` (IP e código dos erros) |
+| `src/db/` | `schema.ts` (comentado, ler primeiro), `settings.ts` (tipos e valores iniciais das definições), `index.ts` (`db`), `catalog.ts` (`readCatalog()`, `readActiveMenu()`, `readSettings()`, sem cache), `orders.ts` (os pedidos no admin e a cozinha), `agenda.ts` (semana, rota, entregar, cobrar, lembretes), `revenue.ts` (a regra da receita), `stats.ts`, `export.ts`, `customers.ts` (encontrar, juntar e apagar clientes), `credits.ts` (créditos dos clientes: saldo, atribuir, descontar), `customer-login.ts` (códigos por WhatsApp, códigos de cliente e sessões na loja), `codes.ts` (gerar e ler referências e códigos de cliente), `team.ts`, `shopping.ts` (lista de compras), `notices.ts` (fila e estados dos avisos por WhatsApp), `legacy-import.ts` (pedidos antigos por link ou código BF-). Recebem `db`/`tx` e não verificam a sessão: isso é de quem chama |
+| `src/server/` | Só servidor: `auth`, `admin` (resultados e leitura de campos das actions de conteúdo), `cache`, `catalog`, `settings`, `delivery`, `orders` (os pedidos da loja: `createOrder()`, `getPublicOrder()`), `customer` (cookie e `currentCustomer()`), `whatsapp`, `notices` (enviar os avisos), `whatsapp-webhook`, `request` (IP e código dos erros) |
 | `scripts/` | Migrar, importar, criar utilizador, dados de exemplo. `test-hooks.ts` deixa os testes importar `@/` e `src/server` |
 | `javascript/`, `styles/` | Site antigo, só referência. Apagar o que se substituir, menos `javascript/funcoes.js`, que os testes de preços e de pedidos antigos usam até ao lançamento |
 
@@ -93,9 +93,14 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 - `shopping_items.deliveryDate` é a entrega para que se compra; `null` é "Sem dia".
 - Aprovar (de criado ou recebido para aprovado ou em preparação) passa sempre por `openApproval()`, em `pedidos/approval.tsx`. O dia confirma-se ou muda-se com o `day` de `changeStatus()`, que recusa se o dia já não for o que a pessoa via.
 - `confirmationMessage()`, em `src/lib/messages.ts`, é a única que escreve a mensagem de confirmação ao cliente.
-- `routePosition` e o lembrete são do dia: mudar a data de um pedido limpa-os. Gravam-se sem mexer em `updatedAt`, para não dar conflito a quem tem o pedido aberto.
+- `routePosition`, o lembrete e `dispatchedAt` ("A caminho", que não é um estado) são do dia: mudar a data de um pedido limpa-os. Gravam-se sem mexer em `updatedAt`, para não dar conflito a quem tem o pedido aberto.
+- Avisos por WhatsApp (`order_notices`): só nascem em `queueNotice()` (`src/db/notices.ts`), na transação que muda o pedido, e saem 30 segundos depois com `scheduleNotices()`. As páginas de pedidos e do dia enviam os que ficaram para trás com `sendOverdueNotices()`, nunca com `after()` direto: numa pré-leitura o `fetch()` falha. A chave única garante um só por pedido, ou por entrega no "a caminho". Uma falha nunca se repete sozinha nem trava o trabalho da equipa.
+- Quem recebe decide-se em `noticeBlock()` e quando em `noticeApplies()` (`src/lib/notices.ts`), ao pôr em fila e outra vez ao enviar. `orders.noticesConsent` só fica `true` num pedido da loja que mostrou a frase; não usar `phoneVerified` para isto.
+- Os textos em `src/lib/notices.ts` têm de ser iguais aos aprovados pela Meta: são a exceção à regra de os textos virem da base de dados.
+- `whatsapp_contacts` tem quem respondeu ou pediu para parar, por telemóvel. Nunca guardar o texto recebido, nem o id das mensagens da Meta.
+- O webhook é `src/app/api/whatsapp/`, público e protegido pela assinatura; a lógica está em `src/server/whatsapp-webhook.ts`. Tem de aguentar notificações repetidas e fora de ordem.
 - `src/lib/cart.ts` transforma referências e catálogo em linhas com preço, igual no browser e no servidor. `readCatalog(tx)`, `readActiveMenu(tx, agora)`, `readSettings(tx)` e `readZones(tx)` leem sem cache, dentro da transação.
-- Os testes de `src/server/orders.test.ts` criam e limpam `<base de dados>_test`, e só correm com o Postgres local.
+- Os testes de `src/server/orders.test.ts` e `notices.test.ts` criam e limpam `<base de dados>_test` e `_avisos_test`, e só correm com o Postgres local.
 - `legacyCode` e `weekly_menus.legacyKey` guardam os códigos do site antigo, para ler links `pedido.html?c=…`. A chave antiga repete-se entre semanas.
 
 ## Ler e publicar

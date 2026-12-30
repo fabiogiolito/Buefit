@@ -3,7 +3,7 @@
 import { between, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { db, type Tx } from "@/db";
-import { clearReminder, markPaid, ordersLosingDelivery, readPlan, saveRoute, setDelivered, type AffectedDay, type PreviousPayment } from "@/db/agenda";
+import { clearReminder, markPaid, ordersLosingDelivery, readPlan, saveRoute, setDelivered, setDispatched, type AffectedDay, type Dispatched, type PreviousPayment } from "@/db/agenda";
 import { deliveryExceptions, deliveryRules } from "@/db/schema";
 import type { CreditChange } from "@/lib/credits";
 import { addDays, isDate, lisbonNow } from "@/lib/dates";
@@ -11,6 +11,7 @@ import type { DeliveryPlan, DeliveryRules } from "@/lib/delivery";
 import { statusLabels } from "@/lib/orders";
 import { ActionError, attempt, conflict, readId, readInt, readList, readText, type Result } from "@/server/admin";
 import { requireUser } from "@/server/auth";
+import { noticesLive, scheduleNotices } from "@/server/notices";
 import { lockAvailability } from "@/server/delivery";
 
 /* A disponibilidade e a contagem de pedidos por dia nunca estão em cache (ver src/server/delivery.ts):
@@ -131,6 +132,19 @@ export async function changeDelivered(id: number, delivered: boolean): Promise<R
     refresh();
     if (!result.ok) throw new ActionError(result.current ? `Este pedido está agora como “${statusLabels[result.current]}”. Nada foi mudado.` : "Este pedido já não existe.");
     return result.credits;
+  });
+}
+
+/* Uma entrega ou a rota toda. Desfazer é a mesma função com `on` a false e os ids que ela devolveu. */
+export async function changeDispatched(ids: number[], date: string, on: boolean): Promise<Result<Dispatched>> {
+  await requireUser();
+  return attempt(async () => {
+    if (typeof date !== "string" || !isDate(date)) throw new ActionError("Data inválida.");
+    const result = await setDispatched(db, readList(ids, 1000).map(readId), date, on === true);
+    if (result.notices) scheduleNotices();
+    refresh();
+    if (!result.ids.length) throw new ActionError("Nada foi mudado: a entrega já não está à espera disto. Só se marca no próprio dia.");
+    return { ...result, notices: noticesLive() ? result.notices : 0 };
   });
 }
 

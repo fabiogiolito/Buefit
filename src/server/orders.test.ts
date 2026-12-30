@@ -25,6 +25,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
   const { createCustomer, eraseCustomer, getCustomer, mergeCustomers, updateCustomer } = await import("@/db/customers");
   const { addMovement, balanceOf } = await import("@/db/credits");
   const { changeStatus, freeReference, getOrder, listOrders, parseDraft, parseFilters, updateOrder } = await import("@/db/orders");
+  const { setStopped } = await import("@/db/notices");
   const { createOrder, getPublicOrder } = await import("./orders");
   const { readActiveMenu, readCatalog } = await import("./catalog");
   const { getDeliveryDays } = await import("./delivery");
@@ -54,6 +55,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
   const allDays = () => setMenu(addDays(today, -1), addDays(today, 60));
   const freeDays = () => db.update(t.orders).set({ status: "arquivado" });
   const reasons = (results: OrderResult[]) => results.map((r) => (r.ok ? "ok" : r.reason)).sort();
+  const setNotices = (on: boolean) => { const value = { confirmed: on, onTheWay: false }; return db.insert(t.settings).values({ key: "notices", value }).onConflictDoUpdate({ target: t.settings.key, set: { value } }); };
   const total = async () => db.$count(t.orders);
 
   before(async () => {
@@ -81,7 +83,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
       { ref: { kind: "simples", productId: dessert.items[0].id }, quantity: 1 },
     ];
     order = {
-      entries, name: "Maria Teste Apelido", address: "Rua Secreta 12", notes: "Campainha avariada", zoneId: zone.id, unconfirmed: false, useCredits: false, seenCustomerId: null,
+      entries, name: "Maria Teste Apelido", address: "Rua Secreta 12", notes: "Campainha avariada", zoneId: zone.id, unconfirmed: false, useCredits: false, seenCustomerId: null, notices: false,
       seenTotalCents: resolveCart(entries, shop).totals.totalCents + zone.feeCents,
     };
   });
@@ -375,7 +377,9 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
 
   test("mudar o telemóvel de um pedido no admin retira a confirmação; o resto não", async () => {
     const { token, publicId } = await enter("+351917000050");
-    const placed = await send({ seenCustomerId: publicId, date: days[28] }, undefined, token);
+    await setNotices(true);
+    const placed = await send({ seenCustomerId: publicId, date: days[28], notices: true }, undefined, token);
+    await setNotices(false);
     assert.ok(placed.ok);
     const { id: orderId } = await orderRow(placed);
     for (const [phone, expected] of [["917000050", true], ["917000051", null]] as const) {
@@ -383,7 +387,20 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
       const draft = parseDraft({ ...view, phone, name: "Outro", items: view.lines.map(({ id, quantity }) => ({ id, quantity })), fee: euroInput(view.amounts.feeCents), discount: "" });
       assert.deepEqual(await db.transaction((tx) => updateOrder(tx, view.id, view.version, draft)), { ok: true });
       assert.equal((await getOrder(db, orderId))!.phoneVerified, expected);
+      assert.equal((await orderRow(placed)).noticesConsent, !!expected); // quem aceitou os avisos foi o outro número
     }
+  });
+
+  test("avisos: a autorização só fica com a frase mostrada e um aviso ligado, e sem sessão nada diz que o número parou", async () => {
+    const consent = async (changes: Partial<OrderInput>, token: string | null = null) => (await orderRow(await send({ date: days[35], ...changes }, undefined, token))).noticesConsent;
+    assert.equal(await consent({ notices: true }), false); // tudo desligado
+    await setNotices(true);
+    assert.deepEqual([await consent({ notices: true }), await consent({ notices: false })], [true, false]);
+    const { token, id, publicId } = await enter("+351917000060");
+    await db.transaction((tx) => setStopped(tx, id, true));
+    assert.equal(await consent({ notices: true, seenCustomerId: publicId, date: days[36] }, token), false);
+    assert.equal(await consent({ notices: true, phone: "917000060", date: days[36] }), true); // trava-se só ao enviar
+    await setNotices(false);
   });
 
   /* ---------- Código de cliente ---------- */

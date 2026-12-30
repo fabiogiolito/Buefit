@@ -196,7 +196,7 @@ await db.transaction(async (tx) => {
     const paymentStatus: PaymentStatus = !confirmed ? "por_combinar" : status === "entregue" ? (chance(93) ? "pago" : "a_cobrar") : pick(["pago", "a_cobrar", "a_cobrar", "por_combinar"] as const);
     const [order] = await tx.insert(t.orders).values({
       token: randomBytes(16).toString("base64url"), status, customerId: ids.get(customer.phone)!, customerName: customer.name, customerPhone: customer.phone,
-      phoneVerified,
+      phoneVerified, noticesConsent: phoneVerified !== null, // feitos na loja: aceitaram os avisos
       zoneId: customer.zone.id, zoneName: customer.zone.name, address: customer.address, notes: forced?.note ?? (chance(15) ? pick(notes) : null),
       deliveryDate: date, paymentMethodId: paymentStatus === "por_combinar" ? null : pick(methods).id, paymentStatus,
       paidAt: paymentStatus === "pago" ? when(steps.indexOf("aprovado")) : null,

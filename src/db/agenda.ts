@@ -1,6 +1,6 @@
 /* Agenda de entregas: ler a semana e o dia, ordenar a rota, entregar, cobrar e registar lembretes.
    Recebe sempre a ligação ou a transação; a sessão verifica-se em quem chama. */
-import { and, asc, eq, gte, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { awaitsDelivery, daysLosingDelivery, deliveryList, type DeliveryPlan } from "../lib/delivery.ts";
 import type { CreditChange } from "../lib/credits.ts";
 import type { OrderStatus, PaymentStatus } from "../lib/orders.ts";
@@ -8,6 +8,7 @@ import { inRoute, isMeal, routeGroups, routeStatuses } from "../lib/route.ts";
 import { addDays, lisbonNow } from "../lib/dates.ts";
 import type { Db, Tx } from "./index.ts";
 import { waitingBalance } from "./credits.ts";
+import { countNotified, dispatchNotices, queueNotice } from "./notices.ts";
 import { changeStatus, restoreOrder, savePayment } from "./orders.ts";
 import * as t from "./schema.ts";
 
@@ -70,7 +71,8 @@ export async function dayOrders(db: Source, date: string) {
     zoneId: orders.zoneId, zoneName: orders.zoneName, address: orders.address, notes: orders.notes, internalNotes: orders.internalNotes, routePosition: orders.routePosition,
     totalCents: orders.totalCents, useCredits: orders.useCredits, creditCents: orders.creditCents, receivedCents: orders.receivedCents, balanceCents: waitingBalance,
     paymentStatus: orders.paymentStatus, paymentMethodId: orders.paymentMethodId, methodName: t.paymentMethods.name, paidAt: orders.paidAt,
-    reminderSentAt: orders.reminderSentAt, reminderBy: users.name,
+    reminderSentAt: orders.reminderSentAt, reminderBy: users.name, dispatchedAt: orders.dispatchedAt,
+    customerId: orders.customerId, noticesConsent: orders.noticesConsent, idempotencyKey: orders.idempotencyKey, deliveryDate: orders.deliveryDate,
   }).from(orders).leftJoin(customers, eq(customers.id, orders.customerId))
     .leftJoin(t.paymentMethods, eq(t.paymentMethods.id, orders.paymentMethodId)).leftJoin(users, eq(users.id, orders.reminderUserId))
     .where(and(eq(orders.deliveryDate, date), ne(orders.status, "arquivado"))).orderBy(asc(orders.id));
@@ -79,7 +81,8 @@ export async function dayOrders(db: Source, date: string) {
       .from(t.orderItems).where(inArray(t.orderItems.orderId, rows.map((r) => r.id))).orderBy(asc(t.orderItems.position), asc(t.orderItems.id))
     : [];
   const byOrder = Map.groupBy(items, (i) => i.orderId);
-  return rows.map((row) => ({ ...row, items: byOrder.get(row.id) ?? [] }));
+  const notices = await dispatchNotices(db, rows.map((row) => ({ ...row, customerPhone: row.phone })));
+  return rows.map((row) => ({ ...row, items: byOrder.get(row.id) ?? [], notice: notices.get(row.id)! }));
 }
 
 export const readAllZones = (db: Source) => db.select({ id: t.zones.id, name: t.zones.name }).from(t.zones).orderBy(asc(t.zones.position), asc(t.zones.id));
@@ -130,6 +133,24 @@ export async function markPaid(db: Source, id: number, methodId: number | null):
     }
     await savePayment(tx, id, { status: "pago", ...(!row.paymentMethodId && { methodId }) });
     return { ok: true, previous: { status: row.paymentStatus, hadMethod: row.paymentMethodId !== null, receivedCents: row.receivedCents } };
+  });
+}
+
+export type Dispatched = { ids: number[]; notices: number; notified: number };
+
+/* Marca ou desmarca "a caminho", só no próprio dia e em pedidos da rota por entregar. Ignora os que já estão como se pede.
+   `ids`: os que mudaram. `notices`: os clientes que vão ser avisados. `notified`, ao desmarcar: os que já tinham sido. */
+export async function setDispatched(db: Source, ids: number[], date: string, on: boolean, now = new Date()): Promise<Dispatched> {
+  if (!ids.length || date !== lisbonNow(now).date) return { ids: [], notices: 0, notified: 0 };
+  return db.transaction(async (tx) => {
+    const found = await tx.select({ id: orders.id }).from(orders).where(and(
+      inArray(orders.id, ids), eq(orders.deliveryDate, date), inArray(orders.status, routeStatuses.filter((s) => s !== "entregue")), on ? isNull(orders.dispatchedAt) : isNotNull(orders.dispatchedAt),
+    )).orderBy(asc(orders.id)).for("update");
+    if (!found.length) return { ids: [], notices: 0, notified: 0 };
+    const rows = await tx.update(orders).set({ dispatchedAt: on ? now : null, ...sameVersion }).where(inArray(orders.id, found.map((o) => o.id))).returning();
+    let queued = 0;
+    if (on) for (const row of rows.sort((a, b) => a.id - b.id)) if (await queueNotice(tx, row, "a_caminho", now)) queued++;
+    return { ids: found.map((o) => o.id), notices: queued, notified: on ? 0 : await countNotified(tx, rows, now) };
   });
 }
 

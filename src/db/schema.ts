@@ -333,6 +333,8 @@ export const orders = pgTable("orders", {
   packs: jsonb().$type<AppliedPack[]>().notNull().default([]), // pacotes aplicados, para mostrar
   reminderSentAt: at(), // último lembrete aberto no WhatsApp pela equipa
   reminderUserId: integer().references(() => users.id), // quem o abriu
+  dispatchedAt: at(), // saiu para entrega; é do dia, como o lembrete, e não é um estado
+  noticesConsent: boolean().notNull().default(false), // na loja, a frase dos avisos por WhatsApp foi mostrada e aceite
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
@@ -348,6 +350,33 @@ export const orders = pgTable("orders", {
   check("orders_paid_covered", sql`${t.paymentStatus} <> 'pago' or ${t.creditCents} + ${t.receivedCents} >= ${t.totalCents}`),
   check("orders_paid_at", sql`(${t.paymentStatus} = 'pago') = (${t.paidAt} is not null)`),
 ]);
+
+/* Avisos automáticos por WhatsApp, um por linha. Só nascem em queueNotice(), de src/db/notices.ts. Sem telemóvel, sem texto e
+   sem o id da mensagem da Meta, que pode conter o número. */
+export const noticeKind = pgEnum("notice_kind", ["confirmado", "a_caminho"]);
+export const noticeStatus = pgEnum("notice_status", ["por_enviar", "enviado", "entregue", "falhou", "simulado"]);
+export const orderNotices = pgTable("order_notices", {
+  id: id(),
+  orderId: integer().notNull().references(() => orders.id, { onDelete: "cascade" }),
+  kind: noticeKind().notNull(),
+  key: text().notNull().unique(), // ver noticeKey(), em src/lib/notices.ts: é o que garante um só aviso
+  status: noticeStatus().notNull().default("por_enviar"),
+  sendAfter: at().notNull(),
+  attempts: integer().notNull().default(0),
+  claimedAt: at(), // início da última tentativa
+  sentAt: at(),
+  deliveredAt: at(),
+  error: text(), // código da Meta ou nosso, ver noticeError()
+  createdAt: createdAt(),
+}, (t) => [index().on(t.orderId), index().on(t.sendAfter).where(sql`${t.status} = 'por_enviar'`)]);
+
+/* Quem respondeu a um aviso ou pediu para parar. Sem `stoppedAt`, apaga-se ao fim de 30 dias. Nunca guarda o que a pessoa escreveu. */
+export const whatsappContacts = pgTable("whatsapp_contacts", {
+  address: text().primaryKey(), // telemóvel E.164 ou, se a Meta não o enviar, o id de utilizador dela
+  lastMessageAt: at(),
+  repliedAt: at(), // última resposta automática
+  stoppedAt: at(),
+});
 
 /* Créditos em euros. O saldo de um cliente é sempre a soma dos seus movimentos, no total e em cada origem, e nunca é
    negativo. Só se gravam em src/db/credits.ts. Sem `on delete`: não se apaga um pedido ou cliente com movimentos. */

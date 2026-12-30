@@ -40,6 +40,7 @@
 .zone h2, .heading { margin: 0; font-size: var(--font-size-lg); }
 .zone h2 span { font: 400 var(--font-size-sm) var(--font-primary); color: var(--color-text-muted); }
 .heading:focus { outline: none; }
+.toolbar:focus, .card:focus { outline: none; }
 .movers { display: flex; }
 .movers [aria-disabled="true"] { opacity: 0.35; cursor: default; }
 .orders { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }

@@ -2,6 +2,7 @@
 
 import { and, asc, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
+import { after } from "next/server";
 import { db } from "@/db";
 import { setUseCredits } from "@/db/credits";
 import { importLegacy } from "@/db/legacy-import";
@@ -9,6 +10,7 @@ import {
   approvalDetails, changeStatus, createOrder, getOrder, parseDraft, previewDraft, restoreOrder, savePayment, toId, updateOrder, viewLine,
   type DayChange, type DraftErrors, type OrderView, type PaymentPatch, type StatusResult,
 } from "@/db/orders";
+import { retryNotice } from "@/db/notices";
 import { paymentMethods, weeklyMenuItems, weeklyMenus } from "@/db/schema";
 import type { CreditChange } from "@/lib/credits";
 import { isDate, isDay } from "@/lib/dates";
@@ -16,6 +18,7 @@ import { dayWarning, missedDiscount, orderStatuses, paymentStatuses, type MenuIt
 import { menuDayWarning } from "@/lib/menu";
 import { requireUser } from "@/server/auth";
 import { getDeliveryDays, lockDeliveryDate } from "@/server/delivery";
+import { noticesLive, scheduleNotices, sendDueNotices } from "@/server/notices";
 import { orderMessage, type OrderMessage } from "./message";
 
 /* refresh() volta a ler a página aberta, também quando outra pessoa já tinha mudado o pedido. */
@@ -31,8 +34,19 @@ export async function setStatus(id: number, from: OrderStatus, to: OrderStatus, 
   });
   refresh();
   if (!result.ok) return result;
+  if (result.notice) scheduleNotices();
   const order = await getOrder(db, id);
-  return { ...result, message: order && await orderMessage(order) };
+  // Um aviso simulado não chega a ninguém: a equipa continua a enviar a mensagem à mão.
+  return { ...result, notice: result.notice && noticesLive(), message: order && await orderMessage(order) };
+}
+
+/* Sem espera: quem carrega aqui já decidiu. false = o aviso já não está falhado. */
+export async function resendNotice(id: number): Promise<boolean> {
+  await requireUser();
+  const queued = !!toId(id) && await retryNotice(db, id);
+  if (queued) after(() => sendDueNotices());
+  refresh();
+  return queued;
 }
 
 /* O que a janela de aprovar mostra, lido na hora em que se abre. */

@@ -1,10 +1,11 @@
 "use client";
 
 import { Fragment, useRef, useState, type RefObject } from "react";
-import { Badge, Button, confirm, EmptyState, Field, Input, NumberInput, Radio, Segmented, Select, Text, Textarea, toast } from "uizg";
+import { Badge, Banner, Button, confirm, EmptyState, Field, Input, NumberInput, Radio, Segmented, Select, Switch, Text, Textarea, toast } from "uizg";
 import { isPending, type DietInfo } from "@/lib/catalog";
 import { fillTemplate, formatEuro, whatsappUrl } from "@/lib/format";
 import { messageVariables, requiredVariables, templateError } from "@/lib/messages";
+import { exampleOrder, noticeParams, noticeTemplates, renderNotice, type NoticeKind } from "@/lib/notices";
 import { normalizePhone } from "@/lib/phone";
 import { pokePrice } from "@/lib/pricing";
 import type { ItemState } from "../components/actions";
@@ -34,10 +35,12 @@ const messageNames: Record<string, { label: string; hint: string }> = {
 };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+const noticeHints: Record<NoticeKind, string> = { confirmado: "Sai 30 segundos depois de aprovares um pedido da loja.", a_caminho: "Sai 30 segundos depois de tocares em “A caminho”, na agenda do dia." };
+
 const codesText = ({ asked, failed, lastError }: Codes) => !asked ? "Nenhum código pedido nas últimas 24 horas."
   : `Últimas 24 horas: ${asked} ${asked === 1 ? "código pedido" : "códigos pedidos"}, ${failed} ${failed === 1 ? "falhou" : "falharam"}.${lastError ? ` Último erro: ${lastError}.` : ""}`;
 
-export function ShopEditor({ delivery, zones, payments, diets, items, settings, codes, versions }: { delivery: Delivery | null; zones: Zone[]; payments: Payment[]; diets: Diet[]; items: Classifiable[]; settings: Settings; codes: Codes | null; versions: Record<string, string> }) {
+export function ShopEditor({ delivery, zones, payments, diets, items, settings, codes, live, versions }: { delivery: Delivery | null; zones: Zone[]; payments: Payment[]; diets: Diet[]; items: Classifiable[]; settings: Settings; codes: Codes | null; live: boolean; versions: Record<string, string> }) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const { draft, base, version, dirty, setDraft, discard, saved } = useDraft(settings, JSON.stringify(versions));
   const [saving, setSaving] = useState(false);
@@ -55,6 +58,7 @@ export function ShopEditor({ delivery, zones, payments, diets, items, settings, 
       ...(!same(draft.poke, base.poke) && { poke: draft.poke }),
       ...(draft.whatsapp !== base.whatsapp && { whatsapp: draft.whatsapp }),
       ...(!same(draft.messages, base.messages) && { messages: draft.messages }),
+      ...(!same(draft.notices, base.notices) && { notices: draft.notices }),
       ...(!same(draft.login, base.login) && { login: draft.login }),
     }, JSON.parse(version)));
     setSaving(false);
@@ -114,6 +118,25 @@ export function ShopEditor({ delivery, zones, payments, diets, items, settings, 
           {Object.entries(draft.messages).map(([key, text]) => (
             <MessageField key={key} name={key} value={text} error={errors[`messages.${key}`]} onChange={(value) => setDraft((d) => ({ ...d, messages: { ...d.messages, [key]: value } }))} />
           ))}
+        </section>
+
+        <section className={css.stack} aria-label="Avisos automáticos">
+          <Text as="h2" size="lg" weight="medium">Avisos automáticos</Text>
+          <Text size="sm" tone="muted">Só os recebe quem encomendou na loja depois de ligares o aviso. Tens 30 segundos para anular, e cada um sai uma única vez.</Text>
+          {!live && <Banner color="warning" title="O WhatsApp não está ligado." description="Os avisos ficam simulados e nada é enviado." />}
+          {(Object.keys(noticeTemplates) as NoticeKind[]).map((kind) => {
+            const { title, setting } = noticeTemplates[kind];
+            return (
+              <div key={kind} className={css.tight}>
+                <Switch label={title} description={noticeHints[kind]} checked={draft.notices[setting]} aria-invalid={!!errors.notices || undefined}
+                  onChange={(e) => setDraft((d) => ({ ...d, notices: { ...d.notices, [setting]: e.target.checked } }))} />
+                <Text size="sm" tone="muted">Exemplo:</Text>
+                <div className={css.preview}>{renderNotice(kind, noticeParams(kind, exampleOrder, phone ?? "+351911111111"))}</div>
+              </div>
+            );
+          })}
+          {errors.notices && <Text className={css.error} role="alert">{errors.notices}</Text>}
+          <Text size="sm" tone="muted">Estes textos são aprovados pela Meta e só mudam com uma nova aprovação. Por isso não se editam aqui.</Text>
         </section>
 
         <section className={css.stack} aria-label="Como se faz o pedido">
