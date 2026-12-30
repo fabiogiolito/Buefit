@@ -6,7 +6,7 @@ import { lisbonNow } from "@/lib/dates";
 import { requireUser } from "@/server/auth";
 import { AvailabilityEditor } from "./availability-editor";
 
-export const metadata: Metadata = { title: "Disponibilidade" };
+export const metadata: Metadata = { title: "Dias de entrega" };
 
 export default async function Page() {
   await requireUser();

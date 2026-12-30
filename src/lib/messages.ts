@@ -1,10 +1,13 @@
-/* Modelos de mensagem do WhatsApp: variáveis e validação. O preenchimento é fillTemplate(), em format.ts. */
+/* Modelos de mensagem do WhatsApp: variáveis, validação e preenchimento. */
+import { dueCents, type OrderMoney } from "./credits.ts";
+import { formatDate } from "./dates.ts";
+import { fillTemplate, formatEuro, orderNumber } from "./format.ts";
 
 const common: Record<string, string> = {
   numero: "#K7QF2M",
   nome: "Maria",
   link: "https://buefit.com/pedido/exemplo",
-  data: "terça-feira, 29 de dezembro",
+  data: "segunda-feira, 4 de janeiro",
   total: "42,00 €",
 };
 
@@ -12,12 +15,27 @@ const common: Record<string, string> = {
 export const messageVariables = (key: string): Record<string, string> => key === "order"
   ? { ...common, dia: common.data, zona: "Lisboa", itens: "- 5x Frango com arroz (M)\n- 1x Sopa de legumes" }
   : key === "login" ? { nome: common.nome, link: "https://buefit.com/login#EXEM-PLOE-XEMP-LOEX-EMPL-OEXE", codigo: "EXEM-PLOE-XEMP-LOEX-EMPL-OEXE" }
-  : key === "reminder" ? { ...common, quando: "amanhã" } : common; // {quando}: ver whenText(), em dates.ts
+  : key === "reminder" ? { ...common, quando: "amanhã" } // {quando}: ver whenText(), em dates.ts
+  : key === "confirmedPaid" ? { numero: common.numero, nome: common.nome, link: common.link, data: common.data } : common; // sem {total}: não há nada a pagar
 
-export const requiredVariables: Record<string, string[]> = { order: ["numero", "link"], login: ["link"] };
+export const requiredVariables: Record<string, string[]> = { order: ["numero", "link"], confirmed: ["numero", "data"], confirmedPaid: ["numero", "data"], login: ["link"] };
 
 /* Sem nome, o cumprimento fica "Olá!" em vez de "Olá !". */
 export const greeting = (template: string, name: string) => (name ? template : template.replace(/ ?\{nome\}/g, ""));
+
+/* Preenche um modelo para um cliente. `nome` chega completo e fica só o primeiro. */
+export function fillMessage(template: string, values: Record<string, string>): string {
+  const [nome] = (values.nome ?? "").trim().split(/\s+/);
+  return fillTemplate(greeting(template, nome), { ...values, nome });
+}
+
+/* A confirmação de um pedido, com o que está gravado agora. É a única função que a escreve. */
+export function confirmationMessage(order: OrderMoney & { reference: string; token: string; name: string; deliveryDate: string }, messages: { confirmed: string; confirmedPaid: string }, siteUrl: string): string {
+  const due = dueCents(order);
+  return fillMessage(due ? messages.confirmed : messages.confirmedPaid, {
+    numero: orderNumber(order.reference), nome: order.name, link: `${siteUrl}/pedido/${order.token}`, data: formatDate(order.deliveryDate), ...(due > 0 && { total: formatEuro(due) }),
+  });
+}
 
 function distance(a: string, b: string): number {
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);

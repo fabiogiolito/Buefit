@@ -12,3 +12,7 @@ export function suggestItems(typed: string, used: string[], toBuy: string[], max
   const listed = new Set(toBuy.map(plain));
   return used.filter((text) => !listed.has(plain(text)) && words.every((word) => plain(text).includes(word))).slice(0, max);
 }
+
+/* Se já há um texto igual ao nome ou começado por ele: 'Arroz 5 kg' para 'Arroz', mas não 'Arrozinho'. */
+export const isListed = (name: string, texts: string[]) =>
+  texts.map(plain).some((text) => text.startsWith(plain(name)) && !/^[\p{L}\p{N}]/u.test(text.slice(plain(name).length)));

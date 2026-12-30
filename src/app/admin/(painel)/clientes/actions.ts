@@ -10,8 +10,8 @@ import { createCustomer, eraseCustomer, findOrCreateCustomer, mergeCustomers, up
 import { paymentMethods, zones } from "@/db/schema";
 import { creditSources, type CreditSource } from "@/lib/credits";
 import { isDate, lisbonNow } from "@/lib/dates";
-import { fillTemplate, formatEuro, parseEuro, whatsappUrl } from "@/lib/format";
-import { greeting } from "@/lib/messages";
+import { formatEuro, parseEuro, whatsappUrl } from "@/lib/format";
+import { fillMessage } from "@/lib/messages";
 import { normalizePhone } from "@/lib/phone";
 import { siteUrl } from "@/lib/site-url";
 import { ActionError, attempt, conflict, readId, readInt, type Result } from "@/server/admin";
@@ -63,9 +63,8 @@ async function newEntryLink(tx: Tx, customerId: number, had: boolean): Promise<E
   const made = await setCustomerCode(tx, customerId, had, true);
   if (!made) throw new ActionError("Alguém mexeu neste link entretanto. Recarrega a página.");
   const link = `${siteUrl}/login#${made.code}`;
-  const name = made.name?.trim().split(/\s+/)[0] ?? "";
-  const template = greeting((await readSettings(tx)).messages.login, name);
-  return { code: made.code, link, whatsapp: whatsappUrl(made.phone, fillTemplate(template, { nome: name, link, codigo: made.code })) };
+  const { messages } = await readSettings(tx);
+  return { code: made.code, link, whatsapp: whatsappUrl(made.phone, fillMessage(messages.login, { nome: made.name ?? "", link, codigo: made.code })) };
 }
 
 /* Um cliente novo nasce logo com link. Se o número já tiver ficha, `entry` é null e nada muda. */

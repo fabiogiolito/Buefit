@@ -1,21 +1,15 @@
 "use client";
 
 import { useTransition } from "react";
-import { Button, Dropdown, ListDivider, ListItem, toast, type ToastOptions } from "uizg";
+import { Button, Dropdown, ListDivider, ListItem } from "uizg";
 import type { StatusResult } from "@/db/orders";
 import { orderNumber } from "@/lib/format";
 import { nextStep, orderStatuses, statusLabels, type OrderStatus } from "@/lib/orders";
-import { creditMessage, isConfirmed } from "@/lib/credits";
+import { isConfirmed } from "@/lib/credits";
 import { restore, setStatus } from "./actions";
+import { announce, announceConflict, changeDetails, openApproval } from "./approval";
 import { confirmCredits, type CreditOrder } from "./confirm-credits";
 import { attempt } from "../attempt";
-
-/* Só a última mudança se anula pela notificação: várias empilhadas tapavam a lista no telemóvel. */
-let lastToast = "";
-const announce = (options: ToastOptions) => {
-  if (lastToast) toast.dismiss(lastToast);
-  lastToast = toast(options);
-};
 
 type Props = {
   order: CreditOrder;
@@ -34,19 +28,12 @@ export function StatusActions({ order, onVersion, className }: Props) {
   const run = (action: () => Promise<StatusResult>) => startTransition(async () => {
     const result = await attempt(action);
     if (!result) return;
-    if (!result.ok) {
-      announce({
-        title: `${number} já tinha sido alterado`,
-        description: result.current ? `Está agora como “${statusLabels[result.current]}”. Nada foi mudado.` : "O pedido não foi encontrado.",
-        color: "warning",
-      });
-      return;
-    }
+    if (!result.ok) return announceConflict(number, result);
     const { from, to } = result;
     onVersion?.(result.previousVersion, result.version);
     announce({
       title: `${number}: ${statusLabels[to]}`,
-      description: [creditMessage(result.credits), to === "aprovado" && result.paymentStatus === "por_combinar" && "Falta registar o método de pagamento."].filter(Boolean).join(" ") || undefined,
+      description: changeDetails(result),
       color: "success",
       duration: 8000,
       actions: (dismiss) => <Button size="sm" onClick={() => { dismiss(); run(() => setStatus(id, to, from)); }}>Anular</Button>,
@@ -54,7 +41,10 @@ export function StatusActions({ order, onVersion, className }: Props) {
   });
   // Um segundo toque enquanto o primeiro não acabou não faz nada.
   const change = async (to: OrderStatus) => {
-    if (!pending && (!isConfirmed(to) || await confirmCredits(order))) run(() => setStatus(id, status, to));
+    if (pending) return;
+    // Aprovar é numa janela à parte, com o dia de entrega e a mensagem.
+    if (!isConfirmed(status) && (to === "aprovado" || to === "em_preparacao")) return openApproval({ id, reference: order.reference, to, onVersion });
+    if (to !== "entregue" || await confirmCredits(order)) run(() => setStatus(id, status, to));
   };
 
   if (status === "arquivado") {

@@ -2,14 +2,12 @@
 
 import { useRef, useState } from "react";
 import { Button, Choice, EmptyState, Field, Input, NumberInput, Text, toast } from "uizg";
-import { formatRange, lisbonNow } from "@/lib/dates";
+import { formatRange, lisbonNow, WEEKDAYS } from "@/lib/dates";
 import { cutoffSentence, exceptionRuns, type DeliveryPlan, type DeliveryRules, type ExceptionRun } from "@/lib/delivery";
 import css from "../../components/admin.module.css";
 import { SaveBar, toastError, useDraft, useErrorFocus } from "../../components/save";
 import { removeSpecialDays, saveRules, type RulesForm } from "../actions";
 import { plural, SpecialDaysDrawer, useAvailability } from "../availability";
-
-const WEEKDAYS = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
 
 export function AvailabilityEditor({ plan, now }: { plan: DeliveryPlan; now: string }) {
   const { draft, base, dirty, setDraft, discard, saved } = useDraft<RulesForm>(plan.rules, JSON.stringify(plan.rules));
@@ -44,7 +42,7 @@ export function AvailabilityEditor({ plan, now }: { plan: DeliveryPlan; now: str
   return (
     <div className={css.page}>
       <div className={css.header}>
-        <Text size="title" as="h1">Disponibilidade</Text>
+        <Text size="title" as="h1">Dias de entrega</Text>
         <Button href="/admin/agenda" icon="arrowLeft">Semana</Button>
       </div>
 

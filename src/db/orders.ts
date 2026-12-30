@@ -1,6 +1,6 @@
 /* Ler, calcular e gravar pedidos no admin. Recebe sempre a ligação ou a transação, e corre também em
    scripts e testes: a sessão verifica-se em quem chama (páginas e server actions). */
-import { and, asc, count, desc, eq, gte, inArray, lt, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { dueCents, isConfirmed, paidAtOn, paidByCredits, type CreditChange } from "../lib/credits.ts";
 import { parseRef, resolveItem, shopData, type CartRef } from "../lib/cart.ts";
 import { isDate, lisbonNow } from "../lib/dates.ts";
@@ -160,17 +160,26 @@ export const viewLine = ({ id, ref, legacy, kind, name, description, categoryNam
 export type KnownCustomer = { name: string | null; zoneId: number | null; address: string | null; balanceCents: number };
 export type Preview = { lines: ViewLine[]; amounts: OrderAmounts; errors: DraftErrors; customer: KnownCustomer | null; savedDate: string | null; menus: (Week & Period)[] };
 
+/* Os menus de que vêm estes pratos, para avisar de um dia fora das datas deles. */
+const menusOf = async (db: Source, menuItemIds: number[]): Promise<(Week & Period)[]> => menuItemIds.length
+  ? db.selectDistinct({ year: t.weeklyMenus.year, week: t.weeklyMenus.week, startsOn: t.weeklyMenus.startsOn, endsOn: t.weeklyMenus.endsOn })
+    .from(t.weeklyMenuItems).innerJoin(t.weeklyMenus, eq(t.weeklyMenus.id, t.weeklyMenuItems.menuId)).where(inArray(t.weeklyMenuItems.id, menuItemIds))
+  : [];
+
+/* O que a janela de aprovar acrescenta ao pedido: de onde veio e os menus dos pratos. */
+export async function approvalDetails(db: Source, id: number) {
+  const [row] = await db.select({ key: t.orders.idempotencyKey }).from(t.orders).where(eq(t.orders.id, id));
+  const items = await db.select({ menuItemId: t.orderItems.menuItemId }).from(t.orderItems).where(eq(t.orderItems.orderId, id));
+  return { fromShop: !!row?.key, menus: await menusOf(db, items.flatMap((i) => i.menuItemId ?? [])) };
+}
+
 /* Totais e avisos ao mexer no formulário; não grava nada. */
 export async function previewDraft(db: Source, orderId: number | null, draft: OrderDraft): Promise<Preview> {
   const [row] = orderId ? await db.select().from(t.orders).where(eq(t.orders.id, orderId)) : [];
   const { errors, lines, amounts, phone } = await resolveDraft(db, draft, row ? await loadSaved(db, row) : null);
   // Só interessa quando o número é outro: a ficha a que o pedido vai ficar ligado.
   const customer = phone && phone !== row?.customerPhone ? await customerByPhone(db, phone) : undefined;
-  const menuItemIds = lines.flatMap((l) => l.menuItemId ?? []);
-  const menus = menuItemIds.length
-    ? await db.selectDistinct({ year: t.weeklyMenus.year, week: t.weeklyMenus.week, startsOn: t.weeklyMenus.startsOn, endsOn: t.weeklyMenus.endsOn })
-      .from(t.weeklyMenuItems).innerJoin(t.weeklyMenus, eq(t.weeklyMenus.id, t.weeklyMenuItems.menuId)).where(inArray(t.weeklyMenuItems.id, menuItemIds))
-    : [];
+  const menus = await menusOf(db, lines.flatMap((l) => l.menuItemId ?? []));
   return { errors, lines: lines.map(viewLine), menus, amounts,
     customer: customer ? { name: customer.name, zoneId: customer.lastZoneId, address: customer.lastAddress, balanceCents: (await balanceOf(db, customer.id)).totalCents } : null,
     savedDate: row && row.status !== "arquivado" ? row.deliveryDate : null };
@@ -267,20 +276,26 @@ export async function updateOrder(tx: Tx, id: number, version: string, draft: Or
 /* `previousVersion` deixa o formulário aberto acompanhar a mudança sem dar por conflito,
    mas só se tinha exatamente essa versão. */
 export type StatusResult =
-  | { ok: true; from: OrderStatus; to: OrderStatus; paymentStatus: PaymentStatus; credits: CreditChange; previousVersion: string; version: string }
-  | { ok: false; current: OrderStatus | null };
+  | { ok: true; from: OrderStatus; to: OrderStatus; paymentStatus: PaymentStatus; credits: CreditChange; day?: DayChange; previousVersion: string; version: string }
+  | { ok: false; current: OrderStatus | null; dayChanged?: true };
+export type DayChange = { from: string; to: string };
 
 /* Muda o estado só se ainda for `from`. Anular é a mesma função ao contrário.
-   Ao confirmar descontam-se os créditos pedidos; ao arquivar ou voltar atrás devolvem-se. */
-export async function changeStatus(db: Source, id: number, from: OrderStatus, to: OrderStatus, userId: number | null): Promise<StatusResult> {
+   Ao confirmar descontam-se os créditos pedidos; ao arquivar ou voltar atrás devolvem-se.
+   `day` muda também o dia de entrega, só se ainda for `day.from`; quem chama já tem lockDeliveryDate() do dia novo. */
+export async function changeStatus(db: Source, id: number, from: OrderStatus, to: OrderStatus, userId: number | null, day?: DayChange): Promise<StatusResult> {
   return db.transaction(async (tx) => {
     await lockCustomers(tx, "partilhado"); // antes da linha do pedido
     const [before] = await tx.select().from(t.orders).where(eq(t.orders.id, id)).for("update");
     if (!before || before.status !== from || from === to) return { ok: false, current: before?.status ?? null };
+    if (day && before.deliveryDate !== day.from) return { ok: false, current: before.status, dayChanged: true };
     const { columns, credits } = await settleOrder(tx, before, { status: to, useCredits: before.useCredits, totalCents: before.totalCents }, !isConfirmed(from) && isConfirmed(to), userId);
-    const [after] = await tx.update(t.orders).set({ status: to, ...columns }).where(and(eq(t.orders.id, id), eq(t.orders.status, from))).returning();
+    const [after] = await tx.update(t.orders).set({
+      status: to, ...columns,
+      ...(day && day.to !== day.from && { deliveryDate: day.to, routePosition: null, reminderSentAt: null, reminderUserId: null }), // são de cada dia
+    }).where(and(eq(t.orders.id, id), eq(t.orders.status, from))).returning();
     await tx.insert(t.orderStatusHistory).values({ orderId: id, fromStatus: from, toStatus: to, userId });
-    return { ok: true, from, to, paymentStatus: after.paymentStatus, credits, previousVersion: versionOf(before), version: versionOf(after) };
+    return { ok: true, from, to, paymentStatus: after.paymentStatus, credits, ...(day && { day }), previousVersion: versionOf(before), version: versionOf(after) };
   });
 }
 
@@ -457,11 +472,4 @@ export async function kitchenOrders(db: Source, date: string) {
       ...line, components: line.components.map((c) => ({ ...c, part: parts[kinds.get(c.pokeOptionId ?? 0) ?? "ingrediente"] })),
     })),
   }));
-}
-
-/* Próximo dia com pedidos, a contar de hoje; hoje se não houver nenhum. */
-export async function nextKitchenDay(db: Source, today: string) {
-  const [row] = await db.select({ date: orders.deliveryDate, orders: count() }).from(orders)
-    .where(and(gte(orders.deliveryDate, today), ne(orders.status, "arquivado"))).groupBy(orders.deliveryDate).orderBy(asc(orders.deliveryDate)).limit(1);
-  return row?.date ?? today;
 }

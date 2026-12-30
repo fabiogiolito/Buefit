@@ -6,26 +6,45 @@ import { db } from "@/db";
 import { setUseCredits } from "@/db/credits";
 import { importLegacy } from "@/db/legacy-import";
 import {
-  changeStatus, createOrder, getOrder, parseDraft, previewDraft, restoreOrder, savePayment, toId, updateOrder, viewLine,
-  type DraftErrors, type OrderView, type PaymentPatch, type StatusResult,
+  approvalDetails, changeStatus, createOrder, getOrder, parseDraft, previewDraft, restoreOrder, savePayment, toId, updateOrder, viewLine,
+  type DayChange, type DraftErrors, type OrderView, type PaymentPatch, type StatusResult,
 } from "@/db/orders";
 import { paymentMethods, weeklyMenuItems, weeklyMenus } from "@/db/schema";
 import type { CreditChange } from "@/lib/credits";
-import { isDate } from "@/lib/dates";
+import { isDate, isDay } from "@/lib/dates";
 import { dayWarning, orderStatuses, paymentStatuses, type MenuItem, type OrderStatus } from "@/lib/orders";
 import { menuDayWarning } from "@/lib/menu";
 import { requireUser } from "@/server/auth";
 import { getDeliveryDays, lockDeliveryDate } from "@/server/delivery";
+import { orderMessage, type OrderMessage } from "./message";
 
 /* refresh() volta a ler a página aberta, também quando outra pessoa já tinha mudado o pedido. */
 
-export async function setStatus(id: number, from: OrderStatus, to: OrderStatus): Promise<StatusResult> {
+/* `day` muda também o dia de entrega. Um pedido que fica confirmado traz a mensagem para o cliente; null se não houver a quem a enviar. */
+export async function setStatus(id: number, from: OrderStatus, to: OrderStatus, day?: DayChange): Promise<StatusResult & { message?: OrderMessage | null }> {
   const user = await requireUser();
   if (!toId(id) || !orderStatuses.includes(from) || !orderStatuses.includes(to)) return { ok: false, current: null };
-  const result = await changeStatus(db, id, from, to, user.id);
+  if (day !== undefined && !(isDay(day?.from) && isDay(day.to))) return { ok: false, current: null };
+  const result = !day ? await changeStatus(db, id, from, to, user.id) : await db.transaction(async (tx) => {
+    await lockDeliveryDate(tx, day.to); // a loja espera, para contar bem os lugares
+    return changeStatus(tx, id, from, to, user.id, { from: day.from, to: day.to });
+  });
   refresh();
-  return result;
+  if (!result.ok) return result;
+  const order = await getOrder(db, id);
+  return { ...result, message: order && await orderMessage(order) };
 }
+
+/* O que a janela de aprovar mostra, lido na hora em que se abre. */
+export async function approvalInfo(id: number) {
+  await requireUser();
+  const order = toId(id) && await getOrder(db, id);
+  if (!order) return null;
+  const { reference, status, deliveryDate, erased, name, phone, phoneVerified, useCredits, totalCents, creditCents, receivedCents, balanceCents } = order;
+  const [details, days, message] = await Promise.all([approvalDetails(db, id), getDeliveryDays(), orderMessage(order)]);
+  return { id, reference, status, deliveryDate, erased, name, phone, phoneVerified, useCredits, totalCents, creditCents, receivedCents, balanceCents, ...details, days, message };
+}
+export type ApprovalInfo = NonNullable<Awaited<ReturnType<typeof approvalInfo>>>;
 
 export async function restore(id: number): Promise<StatusResult> {
   const user = await requireUser();

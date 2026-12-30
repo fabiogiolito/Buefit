@@ -6,7 +6,7 @@ import { shoppingItems as items, users } from "./schema.ts";
 
 /* Por comprar: os mais recentes primeiro. Comprados: o último a ser riscado primeiro. */
 export async function readShopping(db: Db | Tx) {
-  const list = await db.select({ id: items.id, text: items.text, done: sql<boolean>`${items.doneAt} is not null`, doneBy: users.name })
+  const list = await db.select({ id: items.id, text: items.text, deliveryDate: items.deliveryDate, done: sql<boolean>`${items.doneAt} is not null`, doneBy: users.name })
     .from(items).leftJoin(users, eq(users.id, items.doneBy)).where(isNull(items.clearedAt)).orderBy(sql`${items.doneAt} desc nulls first`, desc(items.id));
   /* Textos já usados, para sugerir: uma vez cada um, os mais recentes primeiro. */
   const used = await db.select({ text: sql<string>`(array_agg(${items.text} order by ${items.id} desc))[1]` })
@@ -15,7 +15,7 @@ export async function readShopping(db: Db | Tx) {
 }
 
 /* Ao contrário, para as linhas coladas aparecerem pela ordem em que foram escritas. */
-export const addShopping = (db: Db | Tx, texts: string[]) => db.insert(items).values(texts.toReversed().map((text) => ({ text })));
+export const addShopping = (db: Db | Tx, texts: string[], deliveryDate: string | null) => db.insert(items).values(texts.toReversed().map((text) => ({ text, deliveryDate })));
 
 /* Riscar o que já está riscado mantém quem riscou primeiro. Repor um item que outra pessoa limpou volta a pô-lo na lista. */
 export async function setShoppingDone(db: Db | Tx, id: number, done: boolean, userId: number) {
@@ -23,9 +23,12 @@ export async function setShoppingDone(db: Db | Tx, id: number, done: boolean, us
   else await db.update(items).set({ doneAt: null, doneBy: null, clearedAt: null }).where(eq(items.id, id));
 }
 
-/* false: o texto já não é o que a pessoa tinha à frente, ou o item foi apagado. */
-export async function editShopping(db: Db | Tx, id: number, text: string, previous: string): Promise<boolean> {
-  return (await db.update(items).set({ text }).where(and(eq(items.id, id), eq(items.text, previous))).returning({ id: items.id })).length > 0;
+export type ShoppingEdit = { text: string; deliveryDate: string | null };
+
+/* false: o texto ou o dia já não são os que a pessoa tinha à frente, ou o item foi apagado. */
+export async function editShopping(db: Db | Tx, id: number, next: ShoppingEdit, previous: ShoppingEdit): Promise<boolean> {
+  return (await db.update(items).set({ text: next.text, deliveryDate: next.deliveryDate })
+    .where(and(eq(items.id, id), eq(items.text, previous.text), sql`${items.deliveryDate} is not distinct from ${previous.deliveryDate}`)).returning({ id: items.id })).length > 0;
 }
 
 export const removeShopping = (db: Db | Tx, id: number) => db.delete(items).where(eq(items.id, id));

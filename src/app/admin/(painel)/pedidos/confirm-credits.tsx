@@ -13,14 +13,20 @@ export const onApproval = (o: CreditOrder) => settle(o, { active: o.useCredits, 
 export const phoneWarning = (o: Pick<CreditOrder, "phone" | "phoneVerified">) =>
   o.phoneVerified ? "O cliente estava identificado quando encomendou." : `Confirma que a mensagem veio do WhatsApp deste número: ${formatPhone(o.phone ?? "")}.`;
 
-/* Pergunta antes de confirmar um pedido que vai descontar créditos: é a proteção contra quem encomenda com o número de outra pessoa.
-   Sem nada a descontar, segue sem perguntar. */
+/* O saldo, o que fica por cobrar e o aviso sobre o número. */
+export const creditDetails = (o: CreditOrder) => {
+  const { dueCents } = onApproval(o);
+  return `Saldo: ${formatEuro(o.balanceCents)}. ${dueCents ? `Ficam ${formatEuro(dueCents)} por cobrar.` : "Não fica nada por cobrar."} ${phoneWarning(o)}`;
+};
+
+/* Pergunta antes de entregar um pedido por aprovar que vai descontar créditos: é a proteção contra quem encomenda com o número de outra pessoa.
+   Sem nada a descontar, segue sem perguntar. Ao aprovar, a pergunta faz parte da janela (approval.tsx). */
 export async function confirmCredits(o: CreditOrder): Promise<boolean> {
-  const { creditCents, dueCents } = onApproval(o);
+  const { creditCents } = onApproval(o);
   if (isConfirmed(o.status) || !creditCents) return true;
   return confirm({
     title: `Descontar ${formatEuro(creditCents)} de créditos em ${orderNumber(o.reference)}?`,
-    description: `Saldo: ${formatEuro(o.balanceCents)}. ${dueCents ? `Ficam ${formatEuro(dueCents)} por cobrar.` : "Não fica nada por cobrar."} ${phoneWarning(o)}`,
+    description: creditDetails(o),
     confirmLabel: "Confirmar e descontar", cancelLabel: "Cancelar",
   });
 }

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { Fragment, useRef, useState, type RefObject } from "react";
 import { Badge, Button, confirm, EmptyState, Field, Input, NumberInput, Radio, Segmented, Select, Text, Textarea, toast } from "uizg";
 import { isPending, type DietInfo } from "@/lib/catalog";
@@ -21,12 +20,15 @@ type Payment = { id: number; name: string; state: ItemState };
 type Diet = { key: string; name: string; type: "alergeneo" | "dieta"; state: ItemState };
 type Settings = Required<ShopForm>;
 type Codes = { asked: number; failed: number; lastError: string | null }; // últimas 24 horas
+type Delivery = { weekdays: string; capacity: number; cutoff: string; next: string[] }; // textos já prontos
 type Editing = { kind: "zona" | "pagamento" | "dieta" | "rever"; id: string | null };
 
 const external = { target: "_blank", rel: "noopener" };
 const typeNames = { alergeneo: "Alergéneos", dieta: "Dietas especiais" };
 const messageNames: Record<string, { label: string; hint: string }> = {
   order: { label: "Mensagem do pedido", hint: "O cliente envia-a ao terminar a encomenda." },
+  confirmed: { label: "Mensagem de confirmação", hint: "Aparece pronta a enviar ao aprovar um pedido que ainda falta pagar." },
+  confirmedPaid: { label: "Mensagem de confirmação, sem nada a pagar", hint: "Igual, para um pedido já pago ou coberto por créditos." },
   reminder: { label: "Mensagem de lembrete", hint: "A equipa envia-a antes da entrega." },
   login: { label: "Mensagem do link de entrada", hint: "A equipa envia-a ao cliente, a partir da ficha dele." },
 };
@@ -35,7 +37,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const codesText = ({ asked, failed, lastError }: Codes) => !asked ? "Nenhum código pedido nas últimas 24 horas."
   : `Últimas 24 horas: ${asked} ${asked === 1 ? "código pedido" : "códigos pedidos"}, ${failed} ${failed === 1 ? "falhou" : "falharam"}.${lastError ? ` Último erro: ${lastError}.` : ""}`;
 
-export function ShopEditor({ zones, payments, diets, items, settings, codes, versions }: { zones: Zone[]; payments: Payment[]; diets: Diet[]; items: Classifiable[]; settings: Settings; codes: Codes | null; versions: Record<string, string> }) {
+export function ShopEditor({ delivery, zones, payments, diets, items, settings, codes, versions }: { delivery: Delivery | null; zones: Zone[]; payments: Payment[]; diets: Diet[]; items: Classifiable[]; settings: Settings; codes: Codes | null; versions: Record<string, string> }) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const { draft, base, version, dirty, setDraft, discard, saved } = useDraft(settings, JSON.stringify(versions));
   const [saving, setSaving] = useState(false);
@@ -72,6 +74,18 @@ export function ShopEditor({ zones, payments, diets, items, settings, codes, ver
   return (
     <div className={css.page}>
       <Text size="title" as="h1">Loja</Text>
+
+      <section className={css.stack} aria-label="Dias de entrega">
+        <div className={css.header}><Text as="h2" size="lg" weight="medium">Dias de entrega</Text><Button size="sm" icon="calendarDays" href="/admin/agenda/disponibilidade">Mudar dias de entrega</Button></div>
+        {delivery ? (
+          <div className={css.tight}>
+            <Text weight="medium">{delivery.weekdays}</Text>
+            <Text>Até {delivery.capacity === 1 ? "1 encomenda" : `${delivery.capacity} encomendas`} por dia</Text>
+            <Text>{delivery.cutoff}</Text>
+            <Text>{delivery.next.length ? `Próximas entregas: ${delivery.next.join("; ")}.` : "Sem entregas nos próximos dois meses."}</Text>
+          </div>
+        ) : <Text className={css.error}>Sem dias de entrega. Ninguém consegue encomendar.</Text>}
+      </section>
 
       <section className={css.stack} aria-label="Zonas de entrega">
         <div className={css.header}><Text as="h2" size="lg" weight="medium">Zonas de entrega</Text><Button ref={newZone} size="sm" icon="plus" onClick={() => setEditing({ kind: "zona", id: null })}>Nova zona</Button></div>
@@ -153,7 +167,6 @@ export function ShopEditor({ zones, payments, diets, items, settings, codes, ver
           onEdit={(id) => setEditing({ kind: "pagamento", id })} items={payments.map((p) => ({ id: String(p.id), name: p.name, state: p.state }))} />
       </section>
 
-      <Text tone="muted">Os dias de entrega e a capacidade definem-se em <Link href="/admin/agenda/disponibilidade">Disponibilidade</Link>, na Agenda.</Text>
       <SaveBar dirty={dirty} saving={saving} onSave={save} onDiscard={() => { discard(); setErrors({}); }} />
 
       {editing?.kind === "zona" && <ZoneDrawer zone={zones.find((z) => String(z.id) === editing.id)} onClose={close} />}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addWeeks, formatRange, lisbonNow, weekStart, whenText } from "./dates.ts";
-import { cutoffFor, cutoffSentence, daysLosingDelivery, dayState, deliveryDays, exceptionRuns, firstDeliveryDate, type DeliveryException, type DeliveryRules } from "./delivery.ts";
+import { addWeeks, formatRange, isDay, lisbonNow, shortDay, weekdaysText, weekStart, whenText } from "./dates.ts";
+import { cutoffFor, cutoffSentence, daysLosingDelivery, dayState, deliveryDays, deliveryList, exceptionRuns, firstDeliveryDate, nextDelivery, type DeliveryException, type DeliveryRules } from "./delivery.ts";
 import { fillTemplate, whatsappUrl } from "./format.ts";
 import { templateError } from "./messages.ts";
 import type { OrderStatus } from "./orders.ts";
@@ -106,4 +106,29 @@ test("resumo dos itens, mapa e lembrete", () => {
   assert.match(templateError("order", "{numero} {link} {quando}")!, /não existe/);
   const text = fillTemplate("Olá {nome}! Pão & sopa #1 chegam {quando}? 100% + à porta", { nome: "Conceição", quando: "amanhã" });
   assert.equal(new URL(whatsappUrl("+351911832176", text)).searchParams.get("text"), "Olá Conceição! Pão & sopa #1 chegam amanhã? 100% + à porta");
+});
+
+test("escolher a entrega: feriado, dia extra, pedidos fora dos dias de entrega e a que abre por omissão", () => {
+  const today = "2027-01-04"; // segunda-feira
+  const plan = { rules: { ...rules, weekdays: [1, 3] }, exceptions: [{ date: "2027-01-06", closed: true, capacity: null }, { date: "2027-01-09", closed: false, capacity: 5 }] };
+  const order = (date: string, status: OrderStatus, meals = 2) => ({ date, status, meals });
+  const orders = [order("2027-01-04", "entregue"), order("2027-01-08", "criado", 3), order("2027-01-08", "entregue"), order("2027-01-01", "aprovado")];
+  const list = deliveryList(plan, orders, today);
+  assert.deepEqual(list.map((d) => d.date.slice(5)), ["01-04", "01-08", "01-09", "01-11", "01-13", "01-18", "01-20"]);
+  assert.deepEqual(list[1], { date: "2027-01-08", orders: 2, waiting: 1, meals: 5, delivers: false });
+  assert.equal(nextDelivery(list, today), "2027-01-08"); // hoje já está tudo entregue
+  assert.equal(nextDelivery(deliveryList(plan, [...orders, order(today, "aprovado")], today), today), today);
+  assert.equal(nextDelivery(deliveryList(plan, [], today), today), "2027-01-09"); // hoje sem pedidos
+
+  assert.deepEqual(deliveryList(plan, orders, today, "2027-01-01")[0], { date: "2027-01-01", orders: 1, waiting: 1, meals: 2, delivers: false });
+  for (const none of [null, { ...plan, rules: { ...rules, weekdays: [] }, exceptions: [] }]) {
+    assert.deepEqual(deliveryList(none, [], today), []);
+    assert.equal(nextDelivery([], today), today);
+  }
+});
+
+test("textos dos dias", () => {
+  assert.deepEqual(["2027-01-04", "2027-01-05", "2027-01-06", "2028-01-05"].map((d) => shortDay(d, "2027-01-04")), ["Hoje, segunda, 4 jan", "Amanhã, terça, 5 jan", "Quarta, 6 jan", "Quarta, 5 jan 2028"]);
+  assert.deepEqual([[1, 3], [2], [1, 3, 5], []].map(weekdaysText), ["Segunda e quarta", "Terça", "Segunda, quarta e sexta", ""]);
+  assert.deepEqual(["2027-01-05", "2027-02-30", "0002-01-05", null, ["2027-01-05"]].map(isDay), [true, false, false, false, false]);
 });

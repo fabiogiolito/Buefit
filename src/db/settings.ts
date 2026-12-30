@@ -12,11 +12,14 @@ export const defaultSettings = {
   /* Marcadores disponíveis: {numero} {nome} {link} {data} {total} — ver fillTemplate().
      {total} é o que falta cobrar ou, se não faltar nada, o total menos os créditos.
      A mensagem do pedido (order) aceita também {itens} {dia} {zona}; {dia} e {data} são o mesmo.
+     As de confirmação usam-se ao aprovar: `confirmed` se falta pagar alguma coisa, com {total}, e `confirmedPaid` se não, sem {total}.
      A de lembrete (reminder) aceita também {quando}: "hoje", "amanhã" ou "na quinta-feira, 14 de janeiro".
      É mostrada na página pública do pedido, por isso não tem morada nem telemóvel.
      A do link de entrada (login) só aceita {nome}, {link} e {codigo}. */
   messages: {
     order: "*Encomenda Bué FIT! {numero}*\n{link}",
+    confirmed: "Olá {nome}! O teu pedido {numero} está confirmado. Entregamos {data}. Total a pagar: {total}.\n{link}",
+    confirmedPaid: "Olá {nome}! O teu pedido {numero} está confirmado e não falta pagar nada. Entregamos {data}.\n{link}",
     reminder: "Olá {nome}! A tua encomenda Bué FIT! {numero} chega {quando}.",
     login: "Olá {nome}! Este é o teu link para entrares na loja Bué FIT!:\n{link}\nGuarda esta mensagem: o link serve sempre que precisares. Se te pedirem o código de cliente, é {codigo}",
   },

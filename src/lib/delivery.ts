@@ -90,6 +90,27 @@ export function deliveryDates(from: string, to: string, plan: DeliveryPlan): str
   return dates;
 }
 
+/* ---------- Escolher a entrega (cozinha e compras) ---------- */
+
+export type DeliverySummary = { date: string; orders: number; waiting: number; meals: number; delivers: boolean }; // waiting: por entregar
+const LIST_DATES = 6;
+const LIST_DAYS = 60;
+
+/* As próximas datas com entrega e os dias, de hoje em diante, que já têm pedidos, por ordem. `chosen` entra sempre, mesmo
+   que já tenha passado. Os pedidos chegam sem os arquivados. */
+export function deliveryList(plan: DeliveryPlan | null, orders: { date: string; status: OrderStatus; meals: number }[], today: string, chosen?: string | null): DeliverySummary[] {
+  const next = plan ? deliveryDates(today, addDays(today, LIST_DAYS), plan).slice(0, LIST_DATES) : [];
+  const dates = new Set([...next, ...orders.map((o) => o.date).filter((date) => date >= today), ...(chosen ? [chosen] : [])]);
+  const byDate = Map.groupBy(orders, (o) => o.date);
+  return [...dates].sort().map((date) => {
+    const list = byDate.get(date) ?? [];
+    return { date, orders: list.length, waiting: list.filter((o) => awaitsDelivery(o.status)).length, meals: list.reduce((sum, o) => sum + o.meals, 0), delivers: !!plan && delivers(date, plan) };
+  });
+}
+
+/* A entrega que abre por omissão. Hoje só conta enquanto houver pedidos por entregar. */
+export const nextDelivery = (list: DeliverySummary[], today: string) => list.find((d) => d.date > today || (d.date === today && d.waiting > 0))?.date ?? today;
+
 /* O instante em que se deixa de aceitar encomendas para um dia. */
 export function cutoffInstant(rules: DeliveryRules, date: string): Date {
   const cutoff = cutoffFor(rules, date);

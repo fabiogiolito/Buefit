@@ -10,6 +10,7 @@ import { formatEuro, orderNumber } from "@/lib/format";
 import type { Result } from "@/server/admin";
 import { run } from "../../components/save";
 import { setPayment } from "../../pedidos/actions";
+import { openApproval } from "../../pedidos/approval";
 import { WhatsAppButton } from "../../pedidos/badges";
 import { confirmCredits, onApproval } from "../../pedidos/confirm-credits";
 import { changeDelivered, collect, forgetReminder } from "../actions";
@@ -116,6 +117,7 @@ export function DeliveryCard({ delivery: d, methods, large, place, onChanged }: 
         </div>
       )}
       <div className={styles.steps}>
+        {d.status === "recebido" && <Button size={size} variant="fill" color="primary" aria-disabled={pending} onClick={() => pending || openApproval({ id: d.id, reference: d.reference, to: "aprovado" })}>Aprovar<span className="visually-hidden"> {number}</span></Button>}
         <ToggleButton size={size} variant={delivered ? "fill" : "outline"} color="primary" icon="check" pressed={delivered} aria-disabled={pending} onPressedChange={deliver}>
           {pending && busy === "entregue" ? "A gravar…" : "Entregue"}<span className="visually-hidden"> {number}</span>
         </ToggleButton>

@@ -1,4 +1,5 @@
 /* Soma o que há para produzir num dia de entrega. Os pedidos arquivados nunca contam. */
+import { isConfirmed } from "./credits.ts";
 import { combinationKey, itemTitle, type OrderStatus } from "./orders.ts";
 import type { CategoryKind } from "./pricing.ts";
 
@@ -77,3 +78,33 @@ export function kitchenTotals(orders: KitchenOrder[]) {
   };
 }
 export type KitchenTotals = ReturnType<typeof kitchenTotals>;
+
+/* ---------- Compras ---------- */
+
+/* O que há para produzir, com os confirmados à parte dos que faltam confirmar. São doses: o sistema não sabe os quilos. */
+export type ProductionLine = { name: string; confirmed: number; bySize: Record<string, number>; waiting: number }; // bySize: só os confirmados
+export type Production = { confirmed: number; waiting: number; groups: { name: string; lines: ProductionLine[] }[] };
+
+const productionGroups = (t: KitchenTotals) => [
+  { name: "Pratos da semana", rows: t.weekly },
+  ...t.others,
+  { name: "Ingredientes das marmitas", rows: t.ingredients },
+  ...t.pokeParts.map((p) => ({ name: `Pokes: ${p.name.toLowerCase()}`, rows: p.rows })),
+];
+
+export function productionLines(orders: KitchenOrder[]): Production {
+  const [confirmed, waiting] = [true, false].map((yes) => kitchenTotals(orders.filter((o) => isConfirmed(o.status) === yes)));
+  const groups = new Map<string, Map<string, ProductionLine>>();
+  for (const [totals, key] of [[confirmed, "confirmed"], [waiting, "waiting"]] as const) for (const { name, rows } of productionGroups(totals)) {
+    const lines = groups.get(name) ?? new Map<string, ProductionLine>();
+    groups.set(name, lines);
+    for (const row of rows) {
+      const line = lines.get(row.name) ?? { name: row.name, confirmed: 0, bySize: {}, waiting: 0 };
+      lines.set(row.name, { ...line, [key]: row.total, ...(key === "confirmed" && { bySize: row.bySize }) });
+    }
+  }
+  return {
+    confirmed: confirmed.orders, waiting: waiting.orders,
+    groups: [...groups].filter(([, lines]) => lines.size).map(([name, lines]) => ({ name, lines: [...lines.values()].sort((a, b) => a.name.localeCompare(b.name, "pt")) })),
+  };
+}

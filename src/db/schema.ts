@@ -432,6 +432,7 @@ export const orderItemComponents = pgTable("order_item_components", {
 export const shoppingItems = pgTable("shopping_items", {
   id: id(),
   text: text().notNull(),
+  deliveryDate: date(), // a entrega a que se destina; null = 'Sem dia'
   doneAt: at(), // riscado como comprado
   doneBy: integer().references(() => users.id), // quem riscou
   clearedAt: at(), // saiu da lista em "Limpar comprados"; a linha fica para sugerir o texto

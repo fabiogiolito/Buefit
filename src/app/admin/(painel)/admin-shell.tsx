@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { AppShell, Button, Confirmer, List, ListItem, ListSection, SideNav, Text, Toaster, type IconName } from "uizg";
 import { logout } from "../actions";
+import { Approver } from "./pedidos/approval";
 
 const sections: { title: string; items: { slug: string; label: string; icon: IconName }[] }[] = [
   { title: "Operação", items: [
@@ -60,6 +61,7 @@ export function AdminShell({ user, children }: { user: { name: string; email: st
       {/* Em cima, para não tapar os botões de estado, que no telemóvel ficam em baixo */}
       <Toaster position="top-center" />
       <Confirmer />
+      <Approver />
     </div>
   );
 }

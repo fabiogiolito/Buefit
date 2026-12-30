@@ -6,9 +6,9 @@ import { dayOrders, readAllZones, readPlan } from "@/db/agenda";
 import { dueCents, messageTotal } from "@/lib/credits";
 import { addDays, formatDate, formatTime, isDate, isoWeek, lisbonNow, whenText } from "@/lib/dates";
 import { awaitsDelivery, dayState } from "@/lib/delivery";
-import { fillTemplate, formatEuro, orderNumber, whatsappUrl } from "@/lib/format";
+import { formatEuro, orderNumber, whatsappUrl } from "@/lib/format";
 import { weekKey } from "@/lib/menu";
-import { greeting } from "@/lib/messages";
+import { fillMessage } from "@/lib/messages";
 import { inRoute, itemsSummary, mapUrl } from "@/lib/route";
 import { siteUrl } from "@/lib/site-url";
 import { requireUser } from "@/server/auth";
@@ -32,8 +32,8 @@ export default async function Page({ params, searchParams }: Props) {
   const deliveries = orders.map((o): Delivery => {
     const name = o.name.trim();
     const day = formatDate(date);
-    const message = fillTemplate(greeting(messages.reminder, name), {
-      numero: orderNumber(o.reference), nome: name.split(/\s+/)[0], link: `${siteUrl}/pedido/${o.token}`, data: day, total: formatEuro(messageTotal(o)), quando: whenText(date, today),
+    const message = fillMessage(messages.reminder, {
+      numero: orderNumber(o.reference), nome: name, link: `${siteUrl}/pedido/${o.token}`, data: day, total: formatEuro(messageTotal(o)), quando: whenText(date, today),
     });
     const sent = o.reminderSentAt && lisbonNow(o.reminderSentAt).date;
     return {

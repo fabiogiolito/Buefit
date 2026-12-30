@@ -4,7 +4,6 @@
 .cozinha-nav fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .cozinha-nav legend { padding: 0; margin-bottom: var(--space-2); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); }
 .cozinha-nav .choice { min-height: var(--control-height); align-items: center; }
-.cozinha-day { display: flex; flex-wrap: wrap; align-items: end; gap: var(--inline-gap); }
 .cozinha-date { margin: 0; display: grid; gap: var(--space-1); font-size: var(--font-size-lg); }
 .cozinha-date strong::first-letter { text-transform: uppercase; }
 .cozinha-date strong { display: block; }
