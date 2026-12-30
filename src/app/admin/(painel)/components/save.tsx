@@ -82,7 +82,7 @@ export function useErrorFocus<E extends HTMLElement>(errors: Record<string, stri
   return ref;
 }
 
-export function SaveBar({ dirty, saving, onSave, onDiscard, children }: { dirty: boolean; saving: boolean; onSave: () => void; onDiscard: () => void; children?: ReactNode }) {
+export function SaveBar({ dirty, saving, saveLabel = "Gravar", onSave, onDiscard, children }: { dirty: boolean; saving: boolean; saveLabel?: string; onSave: () => void; onDiscard: () => void; children?: ReactNode }) {
   useLeaveGuard(dirty, onDiscard);
   if (!dirty) return null;
   return (
@@ -90,7 +90,7 @@ export function SaveBar({ dirty, saving, onSave, onDiscard, children }: { dirty:
       <Text weight="medium" role="status">Alterações por gravar</Text>
       <Button variant="ghost" disabled={saving} onClick={onDiscard}>Descartar</Button>
       {children}
-      <Button variant="fill" color="primary" disabled={saving} aria-busy={saving} onClick={onSave}>{saving ? "A gravar…" : "Gravar"}</Button>
+      <Button variant="fill" color="primary" disabled={saving} aria-busy={saving} onClick={onSave}>{saving ? "A gravar…" : saveLabel}</Button>
     </div>
   );
 }

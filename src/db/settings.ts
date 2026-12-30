@@ -11,10 +11,11 @@ export const defaultSettings = {
   },
   /* Marcadores disponíveis: {numero} {nome} {link} {data} {total} — ver fillTemplate().
      A mensagem do pedido (order) aceita também {itens} {dia} {zona}; {dia} e {data} são o mesmo.
+     A de lembrete (reminder) aceita também {quando}: "hoje", "amanhã" ou "na quinta-feira, 14 de janeiro".
      É mostrada na página pública do pedido, por isso não tem morada nem telemóvel. */
   messages: {
     order: "*Encomenda Bué FIT! {numero}*\n{link}",
-    reminder: "Olá {nome}! A tua encomenda Bué FIT! {numero} chega {data}.",
+    reminder: "Olá {nome}! A tua encomenda Bué FIT! {numero} chega {quando}.",
   },
   poke: {
     includedIngredients: 5,

@@ -40,8 +40,8 @@
     {
       "idx": 5,
       "version": "7",
-      "when": 1798591620892,
-      "tag": "0005_validade_dos_menus",
+      "when": 1798591680534,
+      "tag": "0005_lembrete_utilizador",
       "breakpoints": true
     }
   ]

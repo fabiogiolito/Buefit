@@ -1,0 +1,75 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Banner, Button, Text } from "uizg";
+import { db } from "@/db";
+import { dayOrders, readAllZones, readPlan } from "@/db/agenda";
+import { addDays, formatDate, formatTime, isDate, isoWeek, lisbonNow, whenText } from "@/lib/dates";
+import { awaitsDelivery, dayState } from "@/lib/delivery";
+import { fillTemplate, formatEuro, orderNumber, whatsappUrl } from "@/lib/format";
+import { weekKey } from "@/lib/menu";
+import { inRoute, itemsSummary, mapUrl } from "@/lib/route";
+import { siteUrl } from "@/lib/site-url";
+import { requireUser } from "@/server/auth";
+import { getPaymentMethods, readSettings } from "@/server/settings";
+import "../../print.css";
+import styles from "../agenda.module.css";
+import { DayRoute, type Delivery } from "./day-route";
+
+export const metadata: Metadata = { title: "Entregas do dia" };
+
+type Props = { params: Promise<{ dia: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
+
+export default async function Page({ params, searchParams }: Props) {
+  await requireUser();
+  const { dia: date } = await params;
+  if (!isDate(date) || !date.startsWith("20")) notFound(); // o estado 404 vem de src/proxy.ts
+  const view = (await searchParams).vista === "estafeta" ? "estafeta" : "preparar";
+  const [orders, plan, zones, methods, { messages }] = await Promise.all([dayOrders(db, date), readPlan(db, date, date), readAllZones(db), getPaymentMethods(), readSettings(db)]);
+  const today = lisbonNow().date;
+
+  const deliveries = orders.map((o): Delivery => {
+    const name = o.name.trim();
+    const day = formatDate(date);
+    // Sem nome, o cumprimento fica "Olá!" em vez de "Olá !".
+    const message = fillTemplate(name ? messages.reminder : messages.reminder.replace(/ ?\{nome\}/g, ""), {
+      numero: orderNumber(o.id), nome: name.split(/\s+/)[0], link: `${siteUrl}/pedido/${o.token}`, data: day, total: formatEuro(o.totalCents), quando: whenText(date, today),
+    });
+    const sent = o.reminderSentAt && lisbonNow(o.reminderSentAt).date;
+    return {
+      id: o.id, status: o.status, name: name || "Sem nome", phone: o.phone, zoneId: o.zoneId, zoneName: o.zoneName, routePosition: o.routePosition,
+      address: o.address.trim(), notes: o.notes, internalNotes: o.internalNotes, summary: itemsSummary(o.items),
+      totalCents: o.totalCents, paymentStatus: o.paymentStatus, hasMethod: o.paymentMethodId !== null, methodName: o.methodName, paidOn: o.paidAt && lisbonNow(o.paidAt).date,
+      mapUrl: o.address.trim() ? mapUrl(o.address.trim(), o.zoneName) : null,
+      reminderUrl: o.phone && date >= today && inRoute(o.status) && awaitsDelivery(o.status) ? whatsappUrl(o.phone, message) : null,
+      reminder: o.reminderSentAt && `Lembrete enviado ${sent === today ? "" : sent === addDays(today, -1) ? "ontem " : `a ${sent!.slice(8)}/${sent!.slice(5, 7)} `}às ${formatTime(o.reminderSentAt)}${o.reminderBy ? ` por ${o.reminderBy}` : ""}`,
+    };
+  });
+
+  const state = plan && dayState(date, plan, orders.length);
+  const stranded = date >= today && state?.closed ? orders.filter((o) => awaitsDelivery(o.status)).length : 0;
+  const href = (to: string) => `/admin/agenda/${to}${view === "estafeta" ? "?vista=estafeta" : ""}`;
+  const relative = date === today ? "Hoje, " : date === addDays(today, 1) ? "Amanhã, " : "";
+
+  return (
+    <div className={`${styles.page} print-page`}>
+      <div className={`${styles.week} ${styles.screen}`}>
+        <div className={styles.dayTitle}>
+          <Text size="title" as="h1">{relative}{formatDate(date)}{date.slice(0, 4) !== today.slice(0, 4) && ` de ${date.slice(0, 4)}`}</Text>
+        </div>
+        <nav aria-label="Dias" className={styles.nav}>
+          <Button icon="chevronLeft" aria-label="Dia anterior" href={href(addDays(date, -1))} />
+          <Button href={`/admin/agenda?semana=${weekKey(isoWeek(date))}`}>Semana</Button>
+          <Button icon="chevronRight" aria-label="Dia seguinte" href={href(addDays(date, 1))} />
+        </nav>
+      </div>
+      {stranded > 0 && (
+        <div className={styles.screen}>
+          <Banner color="warning" title={`Este dia está sem entregas${state?.note ? ` (${state.note})` : ""} e tem ${stranded === 1 ? "1 pedido" : `${stranded} pedidos`}`}
+            description="Combina com cada cliente e muda a data no pedido, ou volta a abrir o dia na semana." />
+        </div>
+      )}
+      <DayRoute key={date} date={date} view={view} deliveries={deliveries.filter((d) => inRoute(d.status))} created={deliveries.filter((d) => d.status === "criado")}
+        zones={zones} methods={methods.map(({ id, name }) => ({ id, name }))} />
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
 {
-  "id": "a9864770-cb47-4650-baaf-d6392d34d917",
+  "id": "41bb9625-925b-4916-9ed3-6cf515fea4af",
   "prevId": "458131e6-800a-4b40-9338-7c390d72c228",
   "version": "7",
   "dialect": "postgresql",
@@ -1623,6 +1623,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "reminder_user_id": {
+          "name": "reminder_user_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1724,6 +1730,19 @@
           "tableTo": "payment_methods",
           "columnsFrom": [
             "payment_method_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "orders_reminder_user_id_users_id_fk": {
+          "name": "orders_reminder_user_id_users_id_fk",
+          "tableFrom": "orders",
+          "tableTo": "users",
+          "columnsFrom": [
+            "reminder_user_id"
           ],
           "columnsTo": [
             "id"
@@ -2578,18 +2597,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "starts_on": {
-          "name": "starts_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ends_on": {
-          "name": "ends_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
         "status": {
           "name": "status",
           "type": "text",
@@ -2655,10 +2662,6 @@
         "weekly_menus_week": {
           "name": "weekly_menus_week",
           "value": "\"weekly_menus\".\"week\" between 1 and 53"
-        },
-        "weekly_menus_period": {
-          "name": "weekly_menus_period",
-          "value": "\"weekly_menus\".\"ends_on\" >= \"weekly_menus\".\"starts_on\""
         }
       },
       "isRLSEnabled": false
