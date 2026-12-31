@@ -19,7 +19,7 @@ export function ShopAccess({ id, lastLoginAt, accessCodeAt, sessions }: Props) {
   useLayoutEffect(() => () => setEntry(null), []); // o Next guarda a página escondida: ao voltar, o código já não está
 
   const act = async <T,>(question: { title: string; description: string; confirmLabel: string } | null, work: () => Promise<Result<T>>, done: (data: T) => void) => {
-    if (busy || (question && !(await confirm({ ...question, cancelLabel: "Cancelar", danger: true })))) return;
+    if (busy || (question && !(await confirm({ ...question, danger: true })))) return;
     setBusy(true);
     const result = await run(work);
     setBusy(false);

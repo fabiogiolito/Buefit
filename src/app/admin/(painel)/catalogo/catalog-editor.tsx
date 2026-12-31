@@ -53,12 +53,10 @@ export function CatalogEditor({ meals, pokes, categories, diets }: { meals: Cata
         <Button ref={newCategory} icon="plus" onClick={() => setEditing({ id: null })}>Nova categoria</Button>
       </div>
       <Text tone="muted">As sopas e os sumos mudam todas as semanas: estão no <Link href="/admin/menu">menu da semana</Link>.</Text>
-      <div style={{ overflowX: "auto" }}>
-        <Tabs aria-label="Catálogo" value={tab} onChange={(tab) => go({ tab, list: "", search: "" }, true)} items={[
-          { value: "marmitas", label: "Marmitas" }, { value: "pokes", label: "Pokes" },
-          ...shown.map((c) => ({ value: String(c.id), label: c.name })), { value: "categorias", label: "Categorias" },
-        ]} />
-      </div>
+      <Tabs aria-label="Catálogo" value={tab} onChange={(tab) => go({ tab, list: "", search: "" }, true)} items={[
+        { value: "marmitas", label: "Marmitas" }, { value: "pokes", label: "Pokes" },
+        ...shown.map((c) => ({ value: String(c.id), label: c.name })), { value: "categorias", label: "Categorias" },
+      ]} />
       {category && <CategoryNote category={category} onEdit={() => setEditing({ id: category.id })} />}
       {lists.length > 1 && <Segmented aria-label="Lista" block value={list.key} onChange={(key) => go({ list: key, search: "" }, true)} items={lists.map((l) => ({ value: l.key, label: l.title }))} />}
       {list ? <ListPanel key={list.key} list={list} diets={diets} filters={filters} go={go} /> : (

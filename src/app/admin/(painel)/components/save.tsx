@@ -128,7 +128,7 @@ export function EditDrawer({ title, dirty, saveLabel = "Gravar", onSave, onClose
     setTimeout(onClose, 50);
   };
   const close = async () => {
-    if (phase.current !== "open" || saving) return;
+    if (phase.current !== "open") return;
     if (!dirty) return finish();
     phase.current = "asking";
     setOpen(false);
@@ -146,7 +146,7 @@ export function EditDrawer({ title, dirty, saveLabel = "Gravar", onSave, onClose
   };
 
   return (
-    <Drawer open={open} onClose={close} title={title} hideClose className={css.drawer} footer={
+    <Drawer open={open} preventClose={saving} onClose={close} title={title} hideClose className={css.drawer} footer={
       <>
         <Button variant="ghost" onClick={close} disabled={saving}>Cancelar</Button>
         <Button type="submit" form={formId} variant="fill" color="primary" disabled={saving} aria-busy={saving}>{saving ? "A gravar…" : saveLabel}</Button>

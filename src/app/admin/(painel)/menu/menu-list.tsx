@@ -116,9 +116,9 @@ function CreateDialog({ menus, choices, proposed, today, plan, initialCopy, onCl
     setFields(result.fields ?? {});
   };
   return (
-    <Modal open={open} onClose={close} hideClose title="Novo menu" description="Fica em rascunho até o publicares." footer={
+    <Modal open={open} preventClose={saving} onClose={close} hideClose title="Novo menu" description="Fica em rascunho até o publicares." footer={
       <>
-        <Button variant="ghost" onClick={close}>Cancelar</Button>
+        <Button variant="ghost" disabled={saving} onClick={close}>Cancelar</Button>
         <Button variant="fill" color="primary" disabled={saving} aria-busy={saving} onClick={create}>{saving ? "A criar…" : "Criar rascunho"}</Button>
       </>
     }>

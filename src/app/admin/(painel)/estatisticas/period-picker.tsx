@@ -22,7 +22,7 @@ export function PeriodPicker({ period, today }: { period: Period; today: string 
     <nav aria-label="Período" className={css.period}>
       {options.map((o) => <Button key={o.key} size="sm" href={statsHref(o.period)} variant={o === current ? "fill" : "default"} color={o === current ? "primary" : undefined} active={o === current}>{o.label}</Button>)}
       <DateRangePicker
-        key={`${period.from}${period.to}`} size="sm" aria-label="Período personalizado" locale="pt-PT" weekStartsOn={1} months={1} placeholder="Escolher datas"
+        key={`${period.from}${period.to}`} size="sm" aria-label="Período personalizado" today={toDate(today)} months={1} placeholder="Escolher datas"
         format={{ day: "2-digit", month: "2-digit", year: "numeric" }}
         value={{ start: toDate(period.from), end: toDate(period.to) }} onChange={({ start, end }) => pick({ from: toText(start), to: toText(end) })}
       />

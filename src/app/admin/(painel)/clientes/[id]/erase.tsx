@@ -14,7 +14,7 @@ const WORD = "APAGAR";
 type OrderRef = { id: number; reference: string };
 const Orders = ({ orders }: { orders: OrderRef[] }) => <>{orders.map(({ id, reference }, i) => <span key={id}>{i > 0 && ", "}<Link href={`/admin/pedidos/${id}`} style={{ textDecoration: "underline" }}>{orderNumber(reference)}</Link></span>)}</>;
 
-/* Não usa confirm() com requireText porque a etiqueta desse campo está fixa em inglês no uizg. */
+/* Não usa confirm() com requireText: a janela fica aberta enquanto apaga, mostra o erro do servidor e, com pedidos por entregar, só explica. */
 export function EraseCustomer({ id, name, balanceCents, undelivered, unpaid }: { id: number; balanceCents: number; name: string; undelivered: OrderRef[]; unpaid: OrderRef[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -39,7 +39,7 @@ export function EraseCustomer({ id, name, balanceCents, undelivered, unpaid }: {
   return (
     <Card title="Apagar dados pessoais" description="A pedido do cliente (RGPD). Os números das estatísticas não mudam.">
       <Button color="danger" icon="trash" onClick={() => setOpen(true)}>Apagar dados pessoais</Button>
-      <Modal open={open} onClose={close} hideClose title={blocked ? "Ainda não é possível apagar" : `Apagar os dados de ${name}?`} footer={
+      <Modal open={open} preventClose={busy} onClose={close} hideClose title={blocked ? "Ainda não é possível apagar" : `Apagar os dados de ${name}?`} footer={
         <>
           <Button variant="ghost" onClick={close}>{blocked ? "Fechar" : "Cancelar"}</Button>
           {!blocked && <Button type="submit" form="apagar" variant="fill" color="danger" aria-disabled={busy}>{busy ? "A apagar…" : "Apagar para sempre"}</Button>}

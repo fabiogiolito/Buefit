@@ -56,7 +56,7 @@ export function MenuEditor({ menu, others, plan, now, items, sections, diets, su
       const ok = await confirm({
         title: "Mudar os dias de entrega deste menu?",
         description: `Já tem ${plural(menu.orderDates.length, "pedido", "pedidos")}, que não ${menu.orderDates.length === 1 ? "muda" : "mudam"}. ${outside ? `${plural(outside, "fica", "ficam")} com a entrega fora das datas novas.` : "As entregas continuam todas dentro das datas novas."}`,
-        confirmLabel: "Mudar as datas", cancelLabel: "Cancelar",
+        confirmLabel: "Mudar as datas",
       });
       if (!ok) return;
     }
@@ -93,7 +93,7 @@ export function MenuEditor({ menu, others, plan, now, items, sections, diets, su
           {warnings.map((text) => ` ${text}`)}
         </>
       ),
-      confirmLabel: "Publicar", cancelLabel: "Cancelar",
+      confirmLabel: "Publicar",
     });
     if (ok) save(true);
   };
@@ -101,7 +101,7 @@ export function MenuEditor({ menu, others, plan, now, items, sections, diets, su
     const ok = await confirm({
       title: "Voltar a rascunho?", description: state === "no-site" ? `Este menu sai já do site, que ${live ? `volta a mostrar ${live.label}` : "fica sem menu da semana até publicares outro"}.`
         : state === "agendado" ? "Deixa de estar marcado para entrar no site." : "Este menu já não está no site, por isso nada muda para os clientes.",
-      confirmLabel: "Voltar a rascunho", cancelLabel: "Cancelar",
+      confirmLabel: "Voltar a rascunho",
     });
     if (!ok) return;
     const result = await run(() => unpublishMenu(menu.id));
@@ -228,7 +228,7 @@ function DishRow({ dish, number, meals, diets, errors, suggestions, repeated, ch
       {grip}
       <div className={`${css.grow} ${css.tight}`}>
         <div className={css.row} style={{ alignItems: "start" }}>
-          {/* O Autocomplete deita fora o texto livre ao perder o foco: lê-se cada letra aqui, e o prato é sempre o que está escrito. */}
+          {/* O Autocomplete só entrega o texto livre ao sair do campo: lê-se cada letra aqui, para o Gravar e os nomes repetidos aparecerem logo. */}
           <div className={css.grow} style={{ flexBasis: 220 }}
             onInput={(e) => change({ name: (e.target as HTMLInputElement).value })}
             onFocusCapture={() => { start.current = { name: dish.name, diets: dish.diets }; }}

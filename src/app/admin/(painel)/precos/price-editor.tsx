@@ -102,7 +102,7 @@ function TierTable({ table, title, hidden, errors, setRows }: { table: DraftTabl
   const set = (key: string, patch: Partial<Row>) => setRows((rows) => rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const remove = async (row: Row) => {
     const name = row.quantity === null ? "esta linha" : `o pacote de ${row.quantity}`;
-    if ((row.quantity !== null || row.priceCents !== null) && !(await confirm({ title: `Tirar ${name}?`, description: "Sai da tabela quando gravares. Para o usar mais tarde, desliga-o em vez de o tirar.", confirmLabel: "Tirar", cancelLabel: "Cancelar" }))) return;
+    if ((row.quantity !== null || row.priceCents !== null) && !(await confirm({ title: `Tirar ${name}?`, description: "Sai da tabela quando gravares. Para o usar mais tarde, desliga-o em vez de o tirar.", confirmLabel: "Tirar" }))) return;
     setRows((rows) => rows.filter((r) => r.key !== row.key));
     if (row.quantity !== null) toastUndo(`${title}: pacote de ${row.quantity} tirado. Falta gravar.`, () => setRows((rows) => sortRows([...rows.filter((r) => r.key !== row.key), row])));
   };

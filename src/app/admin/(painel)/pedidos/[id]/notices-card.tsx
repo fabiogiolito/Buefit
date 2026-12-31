@@ -32,7 +32,7 @@ export function NoticesCard({ order }: { order: OrderView }) {
   const resend = async (notice: Notice) => {
     if (pending) return;
     if (notice.uncertain && !(await confirm({
-      title: "Enviar outra vez?", description: "A mensagem anterior pode ter chegado. Se chegou, o cliente recebe-a duas vezes.", confirmLabel: "Enviar outra vez", cancelLabel: "Cancelar",
+      title: "Enviar outra vez?", description: "A mensagem anterior pode ter chegado. Se chegou, o cliente recebe-a duas vezes.", confirmLabel: "Enviar outra vez",
     }))) return;
     startTransition(async () => {
       const queued = await attempt(() => resendNotice(notice.id));

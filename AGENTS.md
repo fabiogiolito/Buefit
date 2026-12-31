@@ -144,7 +144,10 @@ Ao desativar alguém ou mudar uma palavra-passe, apagar também as `sessions` de
 
 - Procurar primeiro no uizg (https://uizengarden.vercel.app/, lista em `node_modules/uizg/src/components/index.ts`). O uizg não se edita aqui: se faltar algo, dizê-lo no resumo da task.
 - Estilos com os tokens CSS (`var(--space-4)`, `var(--color-text-muted)`…). O tema está em `src/app/theme.css`: só tema claro, títulos em `var(--font-heading)`, contraste AA, botões em pílula e contornos com `var(--border-width)` (2px; linhas divisórias em 1px). Ver em `/dev/tema`.
-- Alguns componentes do uizg têm textos em inglês fixos (`PasswordInput`, recolher do `SideNav`…). Verificar as etiquetas e passar as nossas quando houver prop.
+- Os textos dos componentes do uizg vêm em português com `Portuguese` (`src/app/portuguese.tsx`), à volta da loja, do `/login` e do admin. Uma página pública nova que use componentes com textos (janelas, avisos, telemóvel, quantidades…) tem de o ter. A homepage não o carrega: dá só os textos do carrossel. Passar etiquetas à mão só quando dizem mais do que as do uizg.
+- `src/app/uizg.css` só tem as folhas dos componentes que o site usa. Ao usar um componente novo, `npm test` falha e mostra a lista a copiar.
+- `data-touch="auto"` no `<html>` dá 44px a campos e botões em ecrãs táteis; os botões `sm` ficam com o mesmo aspeto e uma área de toque de 44px, por isso dois na vertical precisam de espaço entre eles.
+- Reordenar é com `SortableList` e `handle`, que também funciona com o dedo, e sempre com outra forma que não arrastar (`moveButtons` ou o menu do item).
 - Páginas para imprimir: classe `print-page` e `(painel)/print.css`, que tira a moldura do admin.
 - Listas vazias usam `EmptyState` (`sm` dentro de cartões e secções), com ícone, título, frase e o passo seguinte. Distinguir "ainda não há nada", que cria o primeiro, de "nada corresponde", que diz o que se procurou (`describeFilters()`) e limpa os filtros (`ClearFilters`). Antes de abrir uma gaveta a partir dele, passar o foco para o botão do cabeçalho.
 - Listas com filtros usam `FilterBar`, com o estado no URL. Os campos vêm de uma função no `query.ts` da secção, usada pela barra e pela página.

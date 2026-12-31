@@ -46,12 +46,12 @@ function UserRow({ user, isMe, isLast, onSecret }: { user: User; isMe: boolean; 
     else toast({ title: done, color: "success" });
   });
   const reset = async () => {
-    if (await confirm({ title: `Repor a palavra-passe de ${user.name}?`, description: "A atual deixa de funcionar e as sessões abertas terminam.", confirmLabel: "Repor", cancelLabel: "Cancelar" }))
+    if (await confirm({ title: `Repor a palavra-passe de ${user.name}?`, description: "A atual deixa de funcionar e as sessões abertas terminam.", confirmLabel: "Repor" }))
       run(() => resetPassword(user.id), "");
   };
   const deactivate = async () => {
     const description = isMe ? "É a tua conta: sais já do admin e só outra pessoa a pode reativar." : "Deixa de poder entrar e as sessões abertas terminam já.";
-    if (await confirm({ title: `Desativar ${user.name}?`, description, confirmLabel: "Desativar", cancelLabel: "Cancelar", danger: true }))
+    if (await confirm({ title: `Desativar ${user.name}?`, description, confirmLabel: "Desativar", danger: true }))
       run(() => setActive(user.id, false), `${user.name} já não tem acesso`);
   };
   const hint = `ultimo-${user.id}`;

@@ -27,6 +27,6 @@ export async function confirmCredits(o: CreditOrder): Promise<boolean> {
   return confirm({
     title: `Descontar ${formatEuro(creditCents)} de créditos em ${orderNumber(o.reference)}?`,
     description: creditDetails(o),
-    confirmLabel: "Confirmar e descontar", cancelLabel: "Cancelar",
+    confirmLabel: "Confirmar e descontar",
   });
 }

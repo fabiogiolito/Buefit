@@ -148,7 +148,7 @@ export function ItemDrawer({ open, onClose, options, onAdd }: { open: boolean; o
       title="Adicionar item"
       footer={
         <div className={styles.addBar}>
-          <Quantity value={quantity} onChange={setQuantity} label="Quantidade" />
+          <Quantity value={quantity} onChange={setQuantity} />
           <Button onClick={close}>Fechar</Button>
           <Button variant="fill" color="primary" icon="plus" disabled={!chosen} onClick={add} style={{ flexGrow: 1 }}>
             {chosen ? `Adicionar · ${formatEuro(chosen.unitPriceCents * quantity)}` : "Adicionar"}
@@ -214,13 +214,6 @@ export function ItemDrawer({ open, onClose, options, onAdd }: { open: boolean; o
   );
 }
 
-/* O NumberInput do uizg tem os botões com nome em inglês e fora do teclado; estes são os nossos. */
-export function Quantity({ value, onChange, label }: { value: number; onChange: (value: number) => void; label: string }) {
-  return (
-    <div className={styles.stepper} role="group" aria-label={label}>
-      <Button icon="minus" aria-label={`Menos um: ${label}`} disabled={value <= 1} onClick={() => onChange(value - 1)} />
-      <NumberInput hideStepper aria-label={label} min={1} max={MAX_QUANTITY} value={value} onValueChange={(v) => v && onChange(v)} />
-      <Button icon="plus" aria-label={`Mais um: ${label}`} disabled={value >= MAX_QUANTITY} onClick={() => onChange(value + 1)} />
-    </div>
-  );
-}
+export const Quantity = ({ value, onChange, item }: { value: number; onChange: (value: number) => void; item?: string }) => (
+  <NumberInput focusableStepper itemLabel={item} aria-label={item ? undefined : "Quantidade"} min={1} max={MAX_QUANTITY} value={value} onValueChange={(v) => v && onChange(v)} className={styles.quantity} />
+);
