@@ -4,12 +4,13 @@
 .customer p { margin: 0; display: flex; flex-wrap: wrap; gap: 0 var(--space-2); }
 .customer p span { color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 /* Na loja, o carrinho está fixo à direita: o topo acaba antes dele */
-@media (min-width: 981px) { .header:has(~ .shop) { padding-inline-end: calc(380px + var(--space-6)); } }
+/* Ao mudar de página, o Next deixa a anterior escondida com style="display: none": essa não conta. */
+@media (min-width: 981px) { .header:has(~ .shop:not([style*="none"])) { padding-inline-end: calc(380px + var(--space-6)); } }
 /* Em telemóvel, quem está identificado tem uma linha só sua */
 @media (max-width: 560px) {
   .header { flex-wrap: wrap; row-gap: var(--space-1); }
   .customer:has(> p) { flex: 1 0 100%; justify-content: space-between; }
-  .header:has(~ .shop) .customer:has(> p) { margin-inline-end: calc(var(--space-4) - 76px); }
+  .header:has(~ .shop:not([style*="none"])) .customer:has(> p) { margin-inline-end: calc(var(--space-4) - 76px); }
 }
 .shop { --panel: 380px; padding-inline-end: var(--panel); }
 .main { padding: var(--space-4) clamp(var(--space-4), 4vw, var(--space-12)) var(--space-12); max-width: 1240px; }
@@ -155,7 +156,7 @@
 .cartFoot .totals .grand { align-items: baseline; margin-top: var(--space-2); padding-top: var(--space-3); font-size: 24px; line-height: 1.2; }
 /* O que é só informação, à parte do que se escolhe e se paga */
 .cartInfo { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom)); background: var(--color-surface); border-top: 1px solid var(--color-border); font-size: var(--font-size-sm); line-height: 1.45; color: var(--color-text-muted); }
-.cartInfo :is(p, dl, dd) { margin: 0; }
+.cartInfo :is(dl, dd) { margin: 0; }
 .cartInfo dl { display: grid; gap: var(--space-1); }
 .cartInfo dl div { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: baseline; }
 .cartInfo dd { color: var(--color-text); }
@@ -194,7 +195,7 @@
 @media (max-width: 980px) {
   .shop { --panel: 0px; }
   .side { display: none; }
-  .header:has(~ .shop) { padding-inline-end: 76px; }
+  .header:has(~ .shop:not([style*="none"])) { padding-inline-end: 76px; }
   .fab { position: fixed; top: var(--space-4); right: var(--space-4); z-index: 6; display: grid; place-items: center; width: 52px; height: 52px; border: 0; border-radius: 50%; background: var(--color-primary); color: var(--color-primary-contrast); font-size: 22px; box-shadow: var(--shadow); cursor: pointer; }
   .fab:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   .fabCount { position: absolute; top: -4px; right: -4px; min-width: 22px; height: 22px; padding: 0 5px; display: grid; place-items: center; border-radius: var(--radius-full); border: var(--border-width) solid var(--color-primary); background: var(--color-bg); color: var(--color-text); font: 700 var(--font-size-xs) var(--font-primary); }
@@ -215,13 +216,22 @@
 }
 
 /* ---------- Finalizar e página do pedido ---------- */
-.checkout { max-width: 1040px; margin: 0 auto; padding: var(--space-4) clamp(var(--space-4), 4vw, var(--space-12)) var(--space-12); }
+/* O cabeçalho e o conteúdo têm as mesmas margens. */
+.checkout, .header:has(~ .checkout:not([style*="none"])) { padding-inline: max(clamp(var(--space-4), 4vw, var(--space-12)), calc((100% - 1344px) / 2)); }
+.checkout { padding-block: var(--space-4) var(--space-12); }
+.header:has(~ .checkout:not([style*="none"])) .customer { margin-inline-end: calc(var(--space-3) * -1); } /* o botão tem margem própria: alinha-se o texto */
 .checkout h1 { font-size: 30px; margin: var(--space-2) 0 var(--space-6); }
 .box { display: grid; gap: var(--space-4); padding: var(--space-4); background: var(--color-raised); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-lg); }
 .box h2 { font-size: 20px; margin: 0; }
 .error { color: var(--color-danger); font-size: var(--font-size-sm); }
 .login { display: grid; justify-items: start; gap: var(--space-3); }
 .login > :global(.field), .codeField { width: 100%; }
+/* O campo e o botão na mesma linha; a etiqueta por cima e a ajuda por baixo, a toda a largura. */
+.codeField { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-2); }
+.codeField > :global(.field) { display: contents; }
+.codeField :global(:is(.field__label, .field__hint)) { grid-column: 1 / -1; }
+.codeField :global(.field__hint) { grid-row: 3; }
+.codeField > :global(.button) { grid-area: 2 / 2; }
 .confirmed p { margin: 0; border-radius: var(--radius); }
 .confirmed p:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .confirmed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3); }

@@ -51,7 +51,7 @@ export const sections: FieldSection[] = [
     { path: "shop.tagline", label: "Frase do topo", max: 60 }, { path: "shop.weekLead", label: "Menu da semana: introdução", max: 120 },
     { path: "shop.dessertsLead", label: "Sobremesas: introdução", max: 120 }, { path: "shop.packsLead", label: "Pacotes: introdução", max: 160, long: true },
     { path: "shop.packsNote", label: "Pacotes: nota", max: 200, long: true }, { path: "shop.emptyCart", label: "Carrinho vazio", max: 80 },
-    { path: "shop.confirmNote", label: "Nota antes de enviar", max: 160, long: true },
+    { path: "shop.confirmNote", label: "Nota antes de enviar", hint: "Por baixo do botão de confirmar o pedido.", max: 160, long: true },
   ] },
 ];
 

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
-import { Banner, Button, Choice, Confirmer, Field, Input, PhoneInput, Text, Textarea } from "uizg";
+import { Banner, Button, Choice, Confirmer, Divider, Field, Input, PhoneInput, Text, Textarea } from "uizg";
 import { settle } from "@/lib/credits";
 import { isWeekly, menuDaysText, resolveCart, type ShopData, type ShopZone } from "@/lib/cart";
 import { fullDate } from "@/lib/dates";
@@ -252,7 +252,10 @@ function CheckoutForm(props: Props) {
 
           <section className={styles.box}>
             <h2>Os teus dados</h2>
-            {!me && <CodeLogin optional whatsapp={whatsapp} onEntered={() => { entering.current = true; }} />}
+            {!me && <>
+              <CodeLogin optional whatsapp={whatsapp} onEntered={() => { entering.current = true; }} />
+              <Divider spacing="sm">ou preencha manualmente</Divider>
+            </>}
             <div data-field="phone">
               {me ? (
                 <div className={styles.confirmed}>

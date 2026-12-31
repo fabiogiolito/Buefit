@@ -16,7 +16,10 @@ export function Summary({ current, zone, totalCents }: { current: Cart; zone: Sh
   const table = useId();
   return (
     <section className={`${styles.box} ${css.summary}`}>
-      <h2>A tua encomenda</h2>
+      <div className={css.head}>
+        <h2>A tua encomenda</h2>
+        <Button href="/encomendar" size="sm" icon="pencil" aria-label="Alterar a encomenda">Alterar</Button>
+      </div>
       <button type="button" className={css.toggle} aria-expanded={open} aria-controls={table} onClick={() => setOpen(!open)}>
         <span>{current.count} {current.count === 1 ? "item" : "itens"}</span><b>{formatEuro(totalCents)}</b><Icon name="chevronDown" />
       </button>
@@ -49,7 +52,6 @@ export function Summary({ current, zone, totalCents }: { current: Cart; zone: Sh
           ))}
         </tfoot>
       </table>
-      <div><Button href="/encomendar" variant="ghost" icon="arrowLeft">Alterar a encomenda</Button></div>
     </section>
   );
 }

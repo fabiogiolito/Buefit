@@ -94,7 +94,7 @@ export type CartPanelProps = {
   current: Cart;
   shop: ShopData;
   zones: ShopZone[];
-  texts: { emptyCart: string; confirmNote: string };
+  texts: { emptyCart: string };
   whatsapp: string;
   payments: string[];
   unlocked: { cents: number; hideDiscount: boolean } | null;
@@ -180,7 +180,6 @@ export function CartPanel({ current, shop, zones, texts, whatsapp, payments, unl
       </div>
 
       <div className={styles.cartInfo}>
-        <p>{texts.confirmNote}</p>
         <dl>
           {whatsapp && <div><dt>WhatsApp</dt><dd><CopyButton size="sm" variant="ghost" value={whatsapp} copiedLabel="Número copiado" aria-label={`Copiar o número ${whatsapp}`}>{whatsapp}</CopyButton></dd></div>}
           {payments.length > 0 && <div><dt>Pagamento</dt><dd>{payments.join(" · ")}</dd></div>}

@@ -66,14 +66,12 @@ export function CodeLogin({ whatsapp, optional, initial = "", onEntered }: Props
   return (
     <div ref={root} className={styles.login}>
       <div className={styles.codeField} onKeyDown={(e) => { if (isEnter(e)) enter(code); }}>
-        <Field label={optional ? "Código de cliente (opcional)" : "Código de cliente"} error={!!message} hint={message ?? (optional ? "Preenchemos o resto por ti." : "Está na mensagem que te enviámos. Também podes colar o link inteiro.")}>
+        <Field label={optional ? "Código de cliente (opcional)" : "Código de cliente"} error={!!message} hint={message ?? (optional ? undefined : "Está na mensagem que te enviámos. Também podes colar o link inteiro.")}>
           <Input autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={2000} value={code} onChange={(e) => { setCode(e.target.value); if (!wait) setFailure(null); }} />
         </Field>
-      </div>
-      <div className={styles.actions}>
         <Button aria-disabled={busy || wait > 0} onClick={() => enter(code)}>{busy ? "A confirmar…" : "Usar código"}</Button>
-        {failure?.contact && whatsapp && <Button variant="outline" icon="messageCircle" href={whatsappUrl(whatsapp)} {...{ target: "_blank", rel: "noreferrer" }}>Falar no WhatsApp</Button>}
       </div>
+      {failure?.contact && whatsapp && <Button variant="outline" icon="messageCircle" href={whatsappUrl(whatsapp)} {...{ target: "_blank", rel: "noreferrer" }}>Falar no WhatsApp</Button>}
       {/* A contagem só se anuncia ao começar e ao acabar. */}
       <p className="visually-hidden" role="status">{busy ? "A confirmar o código…" : until && !wait ? "Já podes tentar outra vez." : ""}</p>
     </div>
