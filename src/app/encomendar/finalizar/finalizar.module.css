@@ -1,9 +1,10 @@
 /* A grelha segue a ordem do HTML: primeiro o resumo, depois o formulário. */
-.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--space-8); align-items: start; }
+.columns { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(380px, 1fr); gap: var(--space-8); align-items: start; }
 .form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
 .submit { display: grid; gap: var(--space-3); }
 
 /* Resumo */
+.head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .toggle { display: none; }
 .table { width: 100%; border-collapse: collapse; line-height: 1.4; }
 .table td, .table th { padding: var(--space-2) 0; text-align: start; vertical-align: top; font-weight: inherit; }

@@ -683,7 +683,8 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     for (const address of ["Casa", "Trabalho"]) await save(keep.id, address);
     for (const address of ["Praia", "casa"]) await save(remove.id, address);
     await db.transaction((tx) => mergeCustomers(tx, keep.id, remove.id));
-    assert.deepEqual([await saved(keep.id), await saved(remove.id)], [[["Casa", true], ["Trabalho", false], ["Praia", false]], []]);
+    const [home, ...others] = await saved(keep.id);
+    assert.deepEqual([home, others.sort(), await saved(remove.id)], [["Casa", true], [["Praia", false], ["Trabalho", false]], []]); // criadas no mesmo milissegundo, a ordem delas varia
     assert.deepEqual(await db.transaction((tx) => eraseCustomer(tx, keep.id)), { ok: true });
     assert.equal(await db.$count(t.customerAddresses, eq(t.customerAddresses.customerId, keep.id)), 0);
   });
