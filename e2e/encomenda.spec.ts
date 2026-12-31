@@ -117,9 +117,14 @@ test("3. cozinha, agenda, estatísticas e CSV com as quantidades certas", async 
   const main = page.getByRole("main");
   await main.getByRole("button", { name: /^Marcar entregue/ }).click();
   await expect.poll(async () => (await orderByToken(order.token)).status).toBe("entregue");
+  await expect(main.getByText("Entregue, mas por pagar")).toBeVisible();
+  await main.getByRole("button", { name: "Registar pagamento" }).click();
   await main.getByLabel("Método").selectOption({ index: 1 });
-  await main.getByText("Pago", { exact: true }).click();
+  await main.getByRole("form", { name: "Alterar o pagamento" }).getByText("Pago", { exact: true }).click();
+  expect(await query("select 1 from orders where id = $1 and payment_status = 'pago'", [order.id])).toHaveLength(0); // só ao gravar
+  await main.getByRole("button", { name: "Gravar pagamento" }).click();
   await expect.poll(async () => (await query("select 1 from orders where id = $1 and payment_status = 'pago' and paid_at is not null and payment_method_id is not null", [order.id])).length).toBe(1);
+  await expect(main.getByText("Pedido concluído")).toBeVisible();
 
   const period = `de=${order.deliveryDate}&ate=${order.deliveryDate}`;
   const [{ total }] = await query<{ total: number }>("select sum(total_cents)::int as total from orders where delivery_date = $1 and status not in ('criado', 'arquivado')", [order.deliveryDate]);

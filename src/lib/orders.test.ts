@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { kitchenTotals, productionLines, type KitchenOrder } from "./kitchen.ts";
-import { approvalDays, approvalWarning, dayWarning, missedDiscount, orderAmounts, placesText, timeAgo } from "./orders.ts";
+import { approvalDays, approvalWarning, dayWarning, missedDiscount, orderAmounts, orderSteps, placesText, timeAgo, type HistoryEntry, type OrderStatus } from "./orders.ts";
 import type { PriceGroup } from "./pricing.ts";
 
 const weekM: PriceGroup = { categoryId: 1, sizeId: 1, kind: "semanal", label: "Menu da semana M", tiers: [{ quantity: 1, priceCents: 760 }, { quantity: 10, priceCents: 7400 }] };
@@ -123,4 +123,46 @@ test("para produzir: confirmados e por confirmar na mesma linha, sem os arquivad
       { name: "Sopas", lines: [{ name: "Legumes", confirmed: 0, bySize: {}, waiting: 2 }] },
     ],
   });
+});
+
+/* Cada mudança acontece um minuto depois da anterior; o histórico vem do mais recente para o mais antigo. */
+const historyOf = (...changes: [OrderStatus | null, OrderStatus, string | null][]): HistoryEntry[] =>
+  changes.map(([from, to, by], i) => ({ from, to, by, at: new Date(Date.UTC(2027, 0, 4, 10, i)) })).reverse();
+/* 'concluida 0 Loja': o estado da etapa, o minuto e quem. */
+const stepsText = (status: OrderStatus, history: HistoryEntry[]) =>
+  orderSteps(status, history).map((s) => [s.state, s.at?.getUTCMinutes(), s.at && (s.by ?? "Loja")].filter((x) => x != null).join(" "));
+
+test("etapas: caminho normal", () => {
+  const all = historyOf([null, "criado", null], ["criado", "recebido", "Ana"], ["recebido", "aprovado", "Rui"], ["aprovado", "em_preparacao", "Ana"], ["em_preparacao", "entregue", "Rui"]);
+  assert.deepEqual(stepsText("criado", all.slice(4)), ["atual 0 Loja", "por_fazer", "por_fazer", "por_fazer", "por_fazer"]);
+  assert.deepEqual(stepsText("aprovado", all.slice(2)), ["concluida 0 Loja", "concluida 1 Ana", "atual 2 Rui", "por_fazer", "por_fazer"]);
+  assert.deepEqual(stepsText("entregue", all), ["concluida 0 Loja", "concluida 1 Ana", "concluida 2 Rui", "concluida 3 Ana", "atual 4 Rui"]);
+});
+
+test("etapas: as saltadas não têm data", () => {
+  assert.deepEqual(stepsText("em_preparacao", historyOf([null, "criado", null], ["criado", "em_preparacao", "Ana"])), ["concluida 0 Loja", "saltada", "saltada", "atual 1 Ana", "por_fazer"]);
+});
+
+test("etapas: voltar atrás apaga as seguintes, e conta a última vez que se avançou", () => {
+  const back = [[null, "criado", null], ["criado", "recebido", "Ana"], ["recebido", "aprovado", "Rui"], ["aprovado", "recebido", "Rui"]] as Parameters<typeof historyOf>;
+  assert.deepEqual(stepsText("recebido", historyOf(...back)), ["concluida 0 Loja", "atual 1 Ana", "por_fazer", "por_fazer", "por_fazer"]);
+  assert.deepEqual(stepsText("aprovado", historyOf(...back, ["recebido", "aprovado", "Eva"])), ["concluida 0 Loja", "concluida 1 Ana", "atual 4 Eva", "por_fazer", "por_fazer"]);
+  // Voltar a uma que se tinha saltado: foi nesse momento que lá chegou.
+  assert.deepEqual(stepsText("recebido", historyOf([null, "criado", null], ["criado", "aprovado", "Ana"], ["aprovado", "recebido", "Rui"])), ["concluida 0 Loja", "atual 2 Rui", "por_fazer", "por_fazer", "por_fazer"]);
+});
+
+test("etapas: arquivado mostra até onde chegou, e repor não muda as datas", () => {
+  const all = historyOf([null, "criado", null], ["criado", "recebido", "Ana"], ["recebido", "arquivado", "Rui"], ["arquivado", "recebido", "Rui"]);
+  assert.deepEqual(stepsText("arquivado", all.slice(1)), ["concluida 0 Loja", "concluida 1 Ana", "por_fazer", "por_fazer", "por_fazer"]);
+  assert.deepEqual(stepsText("recebido", all), ["concluida 0 Loja", "atual 1 Ana", "por_fazer", "por_fazer", "por_fazer"]);
+});
+
+test("etapas: um pedido criado à mão já nasce recebido", () => {
+  assert.deepEqual(stepsText("recebido", historyOf([null, "recebido", "Ana"])), ["concluida 0 Ana", "atual 0 Ana", "por_fazer", "por_fazer", "por_fazer"]);
+});
+
+test("etapas: com o histórico incompleto, o que não se sabe fica sem data", () => {
+  assert.deepEqual(stepsText("em_preparacao", historyOf(["aprovado", "em_preparacao", "Ana"])), ["concluida", "concluida", "concluida", "atual 0 Ana", "por_fazer"]);
+  assert.deepEqual(stepsText("entregue", []), ["concluida", "concluida", "concluida", "concluida", "atual"]);
+  assert.deepEqual(stepsText("arquivado", []), ["concluida", "concluida", "por_fazer", "por_fazer", "por_fazer"]);
 });

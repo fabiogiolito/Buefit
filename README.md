@@ -22,8 +22,13 @@ O pedido entra em **Pedidos** no momento em que o cliente o confirma, antes de a
 3. **Iniciar preparação** quando a cozinha começa.
 4. **Marcar entregue** no fim. Na Agenda, o botão é **Entregue**.
 
+No topo de cada pedido vês as cinco etapas, com a data e quem as fez. Por baixo está o próximo passo e o botão para o fazer. No telemóvel, o botão está na barra do fundo.
+
+- O pedido abre só para ver. Para mudar itens, morada, dia ou notas: **Editar pedido** e, no fim, **Gravar alterações**. **Cancelar** deixa tudo como estava.
 - Enganaste-te? Carrega em **Anular** no aviso que aparece. Para ir para outro estado ou **Arquivar**, usa os três pontos ao lado do botão. Um pedido arquivado volta com **Repor**.
-- O pagamento regista-se no pedido: **Por combinar**, **A cobrar** ou **Pago**, e o método. O que o cliente escolheu ao encomendar já vem selecionado; a escolha dele não quer dizer que pagou.
+- O pagamento regista-se no pedido: **Registar pagamento**, escolhe **Por combinar**, **A cobrar** ou **Pago** e o método, e carrega em **Gravar pagamento**. O método que o cliente escolheu ao encomendar já vem selecionado; a escolha dele não quer dizer que pagou.
+- Para usar ou deixar de usar os créditos do cliente: **Alterar créditos** e **Gravar créditos**.
+- O **Histórico** completo está no fim da página, recolhido.
 - "Número por confirmar" quer dizer que o cliente não entrou na loja. Confirma pelo WhatsApp que é mesmo ele.
 - Um pedido que fica em "Criado" foi feito no site mas a mensagem não chegou. Fala com o cliente.
 
@@ -104,7 +109,7 @@ Escolhe o período em **Estatísticas**. Um pedido conta a partir de "Recebido",
 | O que aconteceu | O que fazer |
 |---|---|
 | "Há uma versão nova. Recarrega a página." | Grava o que tens a meio e carrega em **Recarregar** |
-| "Este pedido mudou entretanto" | Outra pessoa gravou primeiro. Copia o que escreveste, recarrega e repete |
+| "Este pedido mudou entretanto" | Outra pessoa gravou primeiro. Copia o que escreveste, recarrega, carrega em **Editar pedido** e repete |
 | Não grava | Confirma a internet e recarrega. Se continuar, tira uma fotografia ao ecrã e pede ajuda |
 | O site está sem menu | Publica um em **Menu da semana**. O aviso diz quando entra o próximo |
 | Ninguém consegue escolher o dia | Vê em **Agenda** se os dias estão cheios ou fechados |

@@ -15,15 +15,16 @@ type Props = {
   order: CreditOrder;
   /* Avisa o formulário aberto da nova versão do pedido. */
   onVersion?: (previous: string, version: string) => void;
+  /* O passo seguinte, quando não é o normal do estado. */
+  next?: { to: OrderStatus; label: string };
   className?: string;
 };
 
 /* O passo seguinte num toque, e um menu para ir para qualquer outro estado ou arquivar. */
-export function StatusActions({ order, onVersion, className }: Props) {
+export function StatusActions({ order, onVersion, next = nextStep[order.status], className }: Props) {
   const [pending, startTransition] = useTransition();
   const { id, status } = order;
   const number = orderNumber(order.reference);
-  const next = nextStep[status];
 
   const run = (action: () => Promise<StatusResult>) => startTransition(async () => {
     const result = await attempt(action);

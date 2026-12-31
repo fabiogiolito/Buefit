@@ -144,8 +144,8 @@ export async function save(id: number, version: string, input: unknown): Promise
     await lockDeliveryDate(tx, draft.deliveryDate);
     return updateOrder(tx, id, version, draft, user.id);
   });
-  if (!result.ok) return result;
   refresh();
+  if (!result.ok) return result;
   const order = await getOrder(db, id);
   return order ? { ok: true, order, credits: result.credits } : { ok: false, reason: "missing" };
 }

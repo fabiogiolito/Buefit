@@ -2,8 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { Price } from "@/app/encomendar/price";
-import { Banner, Button, Card, Checkbox, EmptyState, Field, Input, Select, Text, Textarea, toast } from "uizg";
+import { Banner, Button, Card, Checkbox, EmptyState, Field, Input, Select, Text, Textarea, confirm, toast } from "uizg";
 import type { DraftErrors, KnownCustomer, OrderDraft, OrderView, ViewLine } from "@/db/orders";
 import { creditMessage, isConfirmed, settle } from "@/lib/credits";
 import { euroInput, formatEuro, orderNumber } from "@/lib/format";
@@ -11,6 +10,7 @@ import { itemTitle, missedDiscount, type OrderAmounts } from "@/lib/orders";
 import { formatPhone } from "@/lib/phone";
 import { create, preview, save, type LegacyRead } from "./actions";
 import { attempt } from "../attempt";
+import { AmountRows, ErasedCustomer, LinePrice, LineText } from "./order-parts";
 import { ItemDrawer, Quantity } from "./item-drawer";
 import type { FormOptions } from "./options";
 import { LegacyImport } from "./legacy-import";
@@ -33,12 +33,12 @@ const draftOf = (fields: Fields, lines: ViewLine[]): OrderDraft =>
   ({ ...fields, zoneId: Number(fields.zoneId) || null, items: lines.map(({ id, ref, legacy, quantity }) => ({ id, ref, legacy, quantity })) });
 
 type Props = { options: FormOptions } & (
-  | { order: OrderView; fresh: OrderView; version: string; onSaved: (order: OrderView) => void; token?: undefined }
-  | { order: null; token: string; fresh?: undefined; version?: undefined; onSaved?: undefined }
+  | { order: OrderView; fresh: OrderView; version: string; onSaved: (order: OrderView) => void; onClose: () => void; token?: undefined }
+  | { order: null; token: string; fresh?: undefined; version?: undefined; onSaved?: undefined; onClose?: undefined }
 );
 
-/* O mesmo formulário edita um pedido (order) e cria um à mão (token). */
-export function OrderForm({ options, order, fresh, version, onSaved, token }: Props) {
+/* O mesmo formulário edita um pedido (order) e cria um à mão (token). `onClose` volta à leitura, depois de gravar ou de cancelar. */
+export function OrderForm({ options, order, fresh, version, onSaved, onClose, token }: Props) {
   const router = useRouter();
   const form = useRef<HTMLFormElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -139,6 +139,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
     if (!result) return;
     if (result.ok) {
       onSaved(result.order);
+      onClose();
       toast({ title: `${orderNumber(order.reference)} gravado`, description: [
         result.credits && creditMessage(result.credits),
         result.order.deliveryDate !== order.deliveryDate && (result.order.status === "aprovado" || result.order.status === "em_preparacao") && "O dia mudou. Envia ao cliente a mensagem com o dia novo.",
@@ -146,6 +147,11 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
     } else if (result.reason === "invalid") showErrors(result.errors);
     else setConflict(true);
   });
+  const cancel = async () => {
+    if (saving) return;
+    if (dirty && !await confirm({ title: "Descartar as alterações?", description: "O que mudaste neste pedido não fica gravado.", confirmLabel: "Descartar", cancelLabel: "Continuar a editar", danger: true })) return;
+    onClose?.();
+  };
 
   /* Gravar um pedido só mantém ou devolve créditos. Num pedido novo mostra-se o que se vai descontar ao aprovar. */
   const { totalCents } = amounts;
@@ -176,11 +182,8 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
             const change = (quantity: number) => setLines(lines.map((l, j) => (j === i ? { ...l, quantity } : l)));
             return (
               <li key={line.id ?? `novo-${i}`} className={styles.line}>
-                <div>
-                  <Text weight="medium">{itemTitle(line)}{line.sizeName && ` · ${line.sizeName}`}</Text>
-                  <Text size="sm" tone="muted">{line.kind === "poke" ? line.description : line.categoryName} · <Price cents={line.unitPriceCents} mine={line.unitPriceCents - line.customerDiscountCents} /> cada</Text>
-                </div>
-                <Text numeric weight="medium" style={{ textAlign: "end" }}><Price cents={line.unitPriceCents * line.quantity} mine={(line.unitPriceCents - line.customerDiscountCents) * line.quantity} /></Text>
+                <LineText line={line} />
+                <LinePrice line={line} />
                 <div className={styles.lineControls}>
                   <Quantity value={line.quantity} onChange={change} item={title} />
                   <Button variant="ghost" icon="trash" aria-label={`Remover ${title}`} onClick={() => setLines(lines.filter((_, j) => j !== i))} />
@@ -193,7 +196,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
 
       <Card title="Cliente e entrega">
         <div className={styles.stack}>
-          {order?.erased ? <Banner title="Cliente apagado" description="O nome, o telemóvel, a morada e as notas deste pedido foram apagados." /> : (
+          {order?.erased ? <ErasedCustomer /> : (
             <div className={styles.pair}>
               <Field label="Telemóvel" hint={errors.phone} error={!!errors.phone}><Input type="tel" autoComplete="off" {...text("phone")} onChange={(e) => set({ phone: e.target.value, useCredits: false, ...(!order && { applyDiscount: true }) })} /></Field>
               <Field label="Nome" hint={errors.name} error={!!errors.name}><Input autoComplete="off" maxLength={120} {...text("name")} /></Field>
@@ -254,16 +257,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
             <Input inputMode="decimal" autoComplete="off" placeholder="0,00" {...text("discount")} />
           </Field>
           <dl className={styles.totals} aria-busy={draft !== checked}>
-            <dt>Subtotal</dt><dd>{formatEuro(amounts.subtotalCents)}</dd>
-            {amounts.customerDiscountPercent > 0 && <><dt>Desconto do cliente ({amounts.customerDiscountPercent}%)</dt><dd>{formatEuro(-amounts.customerDiscountCents)}</dd></>}
-            <dt>Desconto de pacotes{amounts.packs.length > 0 && <Text size="sm" tone="muted">{amounts.packs.map((p) => `${p.label}: ${p.packs.join(" + ")}`).join(" · ")}</Text>}</dt>
-            <dd>{formatEuro(-amounts.packDiscountCents)}</dd>
-            <dt>Desconto manual</dt><dd>{formatEuro(-amounts.manualDiscountCents)}</dd>
-            <dt>Taxa de entrega</dt><dd>{formatEuro(amounts.feeCents)}</dd>
-            <dt className={styles.grand}>Total</dt><dd className={styles.grand}>{formatEuro(totalCents)}</dd>
-            {money.creditCents > 0 && <><dt>{order ? "Créditos" : "Créditos, ao aprovar"}</dt><dd>{formatEuro(-money.creditCents)}</dd></>}
-            {receivedCents > 0 && <><dt>Já recebido</dt><dd>{formatEuro(-receivedCents)}</dd></>}
-            {(money.creditCents > 0 || receivedCents > 0) && <><dt>Falta cobrar</dt><dd>{formatEuro(money.dueCents)}</dd></>}
+            <AmountRows amounts={amounts} creditCents={money.creditCents} receivedCents={receivedCents} dueCents={money.dueCents} creditsLabel={order ? undefined : "Créditos, ao aprovar"} />
           </dl>
           <span className="visually-hidden" role="status">Total {formatEuro(amounts.totalCents)}</span>
           {totalChanged && money.creditCents < creditCents && <Banner title={`Ao gravar, ${formatEuro(creditCents - money.creditCents)} de créditos voltam ao saldo do cliente`} />}
@@ -282,7 +276,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
       )}
       <div className={styles.formFooter}>
         <Button type="submit" variant="fill" color="primary" size="lg" aria-disabled={saving}>{saving ? "A gravar…" : order ? "Gravar alterações" : "Criar pedido"}</Button>
-        {order && dirty && <Button variant="ghost" size="lg" onClick={load}>Desfazer alterações</Button>}
+        {order && <Button size="lg" aria-disabled={saving} onClick={cancel}>Cancelar</Button>}
         {order && dirty && <Text size="sm" tone="muted">Alterações por gravar</Text>}
       </div>
       <ItemDrawer open={drawer} onClose={() => setDrawer(false)} options={options} onAdd={(line) => setLines((all) => [...all, { ...line, id: null, customerDiscountCents: 0 }])} />

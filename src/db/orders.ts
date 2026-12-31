@@ -358,15 +358,16 @@ export async function getOrder(db: Source, id: number) {
   const [row] = await db.select().from(t.orders).where(eq(t.orders.id, id));
   if (!row) return null;
   const { lines } = await loadSaved(db, row);
+  const [customer] = row.customerId ? await db.select({ companyName: t.customers.companyName }).from(t.customers).where(eq(t.customers.id, row.customerId)) : [];
   const history = await db.select({ id: t.orderStatusHistory.id, from: t.orderStatusHistory.fromStatus, to: t.orderStatusHistory.toStatus, at: t.orderStatusHistory.createdAt, by: t.users.name })
     .from(t.orderStatusHistory).leftJoin(t.users, eq(t.users.id, t.orderStatusHistory.userId))
     .where(eq(t.orderStatusHistory.orderId, id)).orderBy(desc(t.orderStatusHistory.id));
   return {
     id: row.id, reference: row.reference, token: row.token, version: versionOf(row), status: row.status, createdAt: row.createdAt,
     paymentStatus: row.paymentStatus, paymentMethodId: row.paymentMethodId, paidOn: row.paidAt && lisbonNow(row.paidAt).date,
-    erased: row.customerId === null, name: row.customerName ?? "", phone: row.customerPhone ?? "", phoneVerified: row.phoneVerified,
+    erased: row.customerId === null, customerId: row.customerId, companyName: customer?.companyName ?? null, name: row.customerName ?? "", phone: row.customerPhone ?? "", phoneVerified: row.phoneVerified,
     zoneId: row.zoneId, zoneName: row.zoneName, address: row.address, notes: row.notes ?? "", internalNotes: row.internalNotes ?? "",
-    deliveryDate: row.deliveryDate, lines: lines.map(viewLine),
+    deliveryDate: row.deliveryDate, dispatchedAt: row.dispatchedAt, lines: lines.map(viewLine),
     amounts: {
       subtotalCents: row.subtotalCents, customerDiscountPercent: row.customerDiscountPercent, customerDiscountCents: row.customerDiscountCents, packDiscountCents: packCents(row), manualDiscountCents: row.manualDiscountCents,
       feeCents: row.deliveryFeeCents, totalCents: row.totalCents, packs: row.packs,

@@ -25,6 +25,41 @@ export const nextStep: Partial<Record<OrderStatus, { to: OrderStatus; label: str
   em_preparacao: { to: "entregue", label: "Marcar entregue" },
 };
 
+/* ---------- Etapas ---------- */
+
+export type StepStatus = Exclude<OrderStatus, "arquivado">;
+const stepStatuses = orderStatuses.filter((s): s is StepStatus => s !== "arquivado");
+export type HistoryEntry = { from: OrderStatus | null; to: OrderStatus; at: Date; by: string | null };
+/* `at` a null numa etapa concluída: passou por lá, mas o histórico não diz quando. */
+export type OrderStep = { status: StepStatus; state: "concluida" | "atual" | "saltada" | "por_fazer"; at: Date | null; by: string | null };
+
+/* O caminho do pedido, do estado e do histórico (do mais recente para o mais antigo, como em getOrder()).
+   Conta a última vez que se avançou para cada etapa: voltar atrás apaga as seguintes e não muda a data daquela a que se volta, e repor um
+   arquivado também não. Só é saltada a etapa por cima da qual o histórico mostra que se passou. Num pedido arquivado nenhuma é a atual:
+   a última concluída é até onde chegou, que é também para onde "Repor" o devolve. */
+export function orderSteps(status: OrderStatus, history: HistoryEntry[]): OrderStep[] {
+  const passed = new Map<number, HistoryEntry | "saltada">();
+  for (const entry of history.toReversed()) {
+    if (entry.to === "arquivado") continue;
+    const to = stepStatuses.indexOf(entry.to);
+    // Um pedido registado à mão já nasce recebido: foi criado nesse momento, pela mesma pessoa.
+    if (entry.from === null) passed.set(0, entry);
+    const from = entry.from === "arquivado" ? to : entry.from === null ? 0 : stepStatuses.indexOf(entry.from);
+    for (const step of passed.keys()) if (step > to) passed.delete(step);
+    for (let step = from + 1; step < to; step++) passed.set(step, "saltada");
+    if (to > from || (passed.get(to) ?? "saltada") === "saltada") passed.set(to, entry);
+  }
+  const archived = status === "arquivado";
+  const last = archived ? history.find((h) => h.to === "arquivado")?.from ?? "recebido" : status;
+  const reached = stepStatuses.findIndex((s) => s === last);
+  return stepStatuses.map((step, i) => {
+    const entry = i <= reached ? passed.get(i) : undefined;
+    if (entry === "saltada" && i < reached) return { status: step, state: "saltada", at: null, by: null };
+    const done = entry && entry !== "saltada" ? { at: entry.at, by: entry.by } : { at: null, by: null };
+    return { status: step, state: i > reached ? "por_fazer" : i === reached && !archived ? "atual" : "concluida", ...done };
+  });
+}
+
 /* ---------- Itens ---------- */
 
 /* Um prato na gaveta de itens. Os itens novos resolvem-se com resolveItem(), de cart.ts, como na loja. */
