@@ -36,6 +36,7 @@
   /* Forma */
   --radius: 10px;
   --border-width: 2px;
+  --radius-padding-factor: 0; /* os cantos não alargam o espaço lateral de cartões e etiquetas */
   --button-shadow: 0 0 #0000; /* o contorno já chega; "none" não se pode juntar ao anel de foco */
   --input-shadow: 0 0 #0000;
   --shadow-sm: 0 1px 2px rgb(59 66 41 / 0.08);
@@ -60,7 +61,7 @@ h1, h2, h3, .text--display, .text--title, .text-pair--title .text-pair__title {
 /* Botões em pílula. É metade da altura do maior, e não 9999px, para um botão com várias linhas não virar um ovo. */
 .button { border-radius: calc(var(--control-height-lg) / 2); }
 .button--icon-only { flex: none; } /* redondo também quando falta espaço */
-.button-group, .segmented, .toolbar { --radius: calc(var(--control-height-lg) / 2); }
+.button-group, .segmented, .toolbar { --control-radius: calc(var(--control-height-lg) / 2); }
 
 /* Os 2px são para contornos. As linhas dentro de tabelas, listas e gavetas ficam finas. */
 .table__cell, .table__head-cell, .table__foot-cell, .data-list__label, .data-list__value,

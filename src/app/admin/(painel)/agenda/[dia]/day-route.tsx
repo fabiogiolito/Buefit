@@ -201,28 +201,20 @@ function Movers({ name, first, last, onMove }: { name: string; first: boolean; l
 /* useSortable e não SortableList, que anuncia os movimentos em inglês. */
 function SortableOrders({ orders, onReorder, children }: { orders: Delivery[]; onReorder: (ids: number[], id: number) => void; children: (d: Delivery) => React.ReactNode }) {
   const ids = orders.map((o) => o.id);
-  const { dragging, containerProps, itemProps } = useSortable<HTMLOListElement>({
+  const { dragging, containerProps, handleProps } = useSortable<HTMLOListElement>({
     ids: ids.map(String), orientation: "vertical", onReorder: (next, id) => onReorder(next.map(Number), Number(id)),
     focusTarget: (item) => (item.contains(document.activeElement) ? (document.activeElement as HTMLElement) : item.querySelector<HTMLElement>("[data-handle]")),
   });
   return (
     <ol className={styles.orders} {...containerProps}>
       {orders.map((order, i) => {
-        const { draggable, onDragStart, onDragEnd, "aria-keyshortcuts": shortcuts, ...target } = itemProps(String(order.id), orderNumber(order.reference));
         const name = `${orderNumber(order.reference)}, ${order.name}`;
         return (
-          <li key={order.id} {...target} className={styles.sortable} data-dragging={dragging === String(order.id) || undefined}>
+          <li key={order.id} data-id={order.id} className={styles.sortable} data-dragging={dragging === String(order.id) || undefined}>
             {orders.length > 1 && (
               <div className={styles.side}>
                 <Movers name={name} first={i === 0} last={i === orders.length - 1} onMove={(by) => onReorder(swap(ids, i, by), order.id)} />
-                <Button variant="ghost" icon="gripVertical" className={styles.handle} data-handle="" aria-label={`Reordenar ${name}: arrasta ou usa Alt e as setas`}
-                  draggable={draggable} aria-keyshortcuts={shortcuts} onDragEnd={onDragEnd}
-                  onDragStart={(e) => {
-                    const li = e.currentTarget.closest("li")!;
-                    const box = li.getBoundingClientRect();
-                    e.dataTransfer.setDragImage(li, e.clientX - box.left, e.clientY - box.top); // o cartão inteiro, não só a pega
-                    onDragStart(e);
-                  }} />
+                <Button {...handleProps(String(order.id), name)} variant="ghost" icon="gripVertical" className={styles.handle} data-handle="" aria-label={`Reordenar ${name}: arrasta ou usa Alt e as setas`} />
               </div>
             )}
             {children(order)}

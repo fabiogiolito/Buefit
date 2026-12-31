@@ -29,7 +29,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
-    "uizg": "github:fabiogiolito/uizg-nextjs#379b28fc275dda1c4f56e269f27d21ec5f13c3aa"
+    "uizg": "github:fabiogiolito/uizg-nextjs#f0e1a915fbcc24feb9f7217dc2e000eedb7ab4d4"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
