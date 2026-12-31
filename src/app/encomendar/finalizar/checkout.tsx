@@ -254,7 +254,7 @@ function CheckoutForm(props: Props) {
             <h2>Os teus dados</h2>
             {!me && <>
               <CodeLogin optional whatsapp={whatsapp} onEntered={() => { entering.current = true; }} />
-              <Divider spacing="sm">ou preencha manualmente</Divider>
+              <Divider spacing="sm">ou preenche manualmente</Divider>
             </>}
             <div data-field="phone">
               {me ? (
