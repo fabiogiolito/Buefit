@@ -186,3 +186,64 @@ test("13. as restrições desativam os ingredientes incompatíveis", async ({ pa
   await page.getByRole("dialog").getByText("Sem glúten").click();
   await expect(couscous).toBeDisabled();
 });
+
+test("15. um pedido abre em leitura, e só se edita depois de Editar pedido", async ({ page }) => {
+  const order = await placeOrder(page, "Ver Primeiro");
+  await login(page);
+  await page.goto(`/admin/pedidos/${order.id}`);
+  const main = page.getByRole("main");
+  const fields = main.locator("input, select, textarea, [role=switch], [role=radio]").filter({ visible: true });
+  const edit = main.getByRole("button", { name: "Editar pedido" });
+  const address = main.getByLabel("Morada", { exact: true });
+  const cancel = main.getByRole("button", { name: "Cancelar", exact: true });
+  const saved = async () => (await query<{ address: string }>("select address from orders where id = $1", [order.id]))[0].address;
+  const steps = main.getByRole("region", { name: "Etapas do pedido" });
+
+  await expect(steps.getByRole("listitem")).toHaveCount(5);
+  await expect(steps.locator("[aria-current=step]")).toContainText("Criado");
+  await expect(main).toContainText("Rua das Flores 12");
+  await expect(fields).toHaveCount(0);
+  await expect(main.getByRole("button", { name: /^Marcar recebido/ })).toHaveCount(1);
+
+  // Sem alterações, cancelar não pergunta nada, e o foco volta ao botão.
+  await edit.click();
+  await expect(main.getByRole("heading", { name: "Editar o pedido" })).toBeFocused();
+  await cancel.click();
+  await expect(edit).toBeFocused();
+  await expect(fields).toHaveCount(0);
+
+  // Com alterações, pergunta.
+  await edit.click();
+  await address.fill("Rua Nova 1");
+  await cancel.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Continuar a editar" }).click();
+  await expect(address).toHaveValue("Rua Nova 1");
+  await cancel.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Descartar" }).click();
+  await expect(edit).toBeFocused();
+  await expect(main).toContainText("Rua das Flores 12");
+
+  // Mudar o estado a meio não perde o que está escrito nem dá conflito.
+  await edit.click();
+  await address.fill("Rua Nova 2");
+  await main.getByRole("button", { name: /^Marcar recebido/ }).click();
+  await expect(steps.locator("[aria-current=step]")).toContainText("Recebido");
+  await expect(address).toHaveValue("Rua Nova 2");
+  await main.getByRole("button", { name: "Gravar alterações" }).click();
+  await expect(edit).toBeFocused();
+  await expect(main).toContainText("Rua Nova 2");
+  await expect(fields).toHaveCount(0);
+  expect(await saved()).toBe("Rua Nova 2");
+
+  // Outra pessoa grava a meio: avisa, não grava por cima, e a leitura mostra o que ela pôs.
+  await edit.click();
+  await address.fill("Rua Nova 3");
+  await query("update orders set address = 'Rua da Outra Pessoa', updated_at = now() where id = $1", [order.id]);
+  await main.getByRole("button", { name: "Gravar alterações" }).click();
+  await expect(main.getByText("Este pedido mudou entretanto")).toBeVisible();
+  await expect(address).toHaveValue("Rua Nova 3");
+  await cancel.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Descartar" }).click();
+  await expect(main).toContainText("Rua da Outra Pessoa");
+  expect(await saved()).toBe("Rua da Outra Pessoa");
+});
