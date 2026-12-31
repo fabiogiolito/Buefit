@@ -41,10 +41,15 @@ async function fixture(tx: Tx) {
   const itemCents = tier.priceCents + product.extraCents;
   assert.ok(itemCents <= 500);
   const draft = (totalCents: number, phone = phones.ana) => ({ deliveryDate: day, name: "Nome", phone, zoneId: zone.id, address: "Rua 1", fee: euroInput(totalCents - itemCents), useCredits: true });
-  const order = async (totalCents: number, to?: OrderStatus, phone?: string) => {
-    const created = await createOrder(tx, parseDraft({ ...draft(totalCents, phone), items: [{ id: null, ref: { kind: "simples", productId: product.id }, quantity: 1 }] }), randomOrderToken(), user.id);
+  const byHand = (totalCents: number, token = randomOrderToken(), patch: object = {}) =>
+    createOrder(tx, parseDraft({ ...draft(totalCents), items: [{ id: null, ref: { kind: "simples", productId: product.id }, quantity: 1 }], ...patch }), token, user.id);
+  /* Como os da loja: por confirmar, a querer usar créditos e ainda sem nada descontado. */
+  const order = async (totalCents: number, to?: OrderStatus, phone = phones.ana) => {
+    const created = await byHand(totalCents, undefined, { phone, useCredits: false });
     assert.ok("id" in created, JSON.stringify(created));
-    if (to) await move(created.id, "recebido", to);
+    await move(created.id, "confirmado", "criado");
+    await setUseCredits(tx, created.id, true, user.id);
+    if (to) await move(created.id, "criado", to);
     return created.id;
   };
   const read = async (id: number) => (await getOrder(tx, id))!;
@@ -69,7 +74,7 @@ async function fixture(tx: Tx) {
     const o = await read(id);
     return [o.creditCents, o.tradeCreditCents, o.receivedCents, o.dueCents, o.paymentStatus];
   };
-  return { user, method, ana, bruno, order, read, edit, move, add, balance, money };
+  return { user, method, ana, bruno, byHand, order, read, edit, move, add, balance, money };
 }
 
 /* No fim de cada teste: o que está no pedido é a soma dos seus movimentos, por origem, e nenhum saldo é negativo. */
@@ -91,71 +96,110 @@ const scenario = (name: string, run: (tx: Tx, f: Awaited<ReturnType<typeof fixtu
   });
 });
 
-scenario("aprovar: cobertura parcial, total e sem saldo, também direto para entregue", async (tx, f) => {
+scenario("confirmar: desconta uma vez, com cobertura parcial, total e sem saldo, também direto para entregue", async (tx, f) => {
   await f.add(f.ana, 1000);
   await f.add(f.ana, 5000, "pago_antes");
   assert.equal(await anyCredits(tx), true);
 
   const first = await f.order(4000);
-  assert.deepEqual(await f.money(first), [0, 0, 0, 4000, "por_combinar"]); // nasce recebido e sem desconto
-  const approved = await f.move(first, "recebido", "aprovado");
-  assert.deepEqual(approved.credits, { beforeCents: 0, afterCents: 4000, dueCents: 0 });
+  assert.deepEqual(await f.money(first), [0, 0, 0, 4000, "por_combinar"]); // por confirmar, sem desconto
+  const confirmed = await f.move(first, "criado", "confirmado");
+  assert.deepEqual(confirmed.credits, { beforeCents: 0, afterCents: 4000, dueCents: 0 });
   assert.deepEqual(await f.money(first), [4000, 1000, 0, 0, "pago"]);
   assert.equal((await f.read(first)).paidOn, lisbonNow().date);
   assert.deepEqual(await f.balance(), [0, 2000]);
-  await f.move(first, "aprovado", "em_preparacao");
+  assert.deepEqual(await changeStatus(tx, first, "criado", "confirmado", f.user.id), { ok: false, current: "confirmado" }); // um segundo toque
+  await f.move(first, "confirmado", "em_preparacao");
   assert.equal((await listMovements(tx, f.ana)).length, 4); // avançar não desconta outra vez
 
   const second = await f.order(3000);
-  assert.deepEqual(await setDelivered(tx, second, true, f.user.id), { ok: true, credits: { beforeCents: 0, afterCents: 2000, dueCents: 1000 } });
+  assert.deepEqual(await setDelivered(tx, second, true, f.user.id), { ok: false, current: "criado" }); // por confirmar, não está na rota
+  assert.deepEqual((await f.move(second, "criado", "entregue")).credits, { beforeCents: 0, afterCents: 2000, dueCents: 1000 });
   assert.deepEqual(await setDelivered(tx, second, true, f.user.id), { ok: true });
   assert.deepEqual(await f.money(second), [2000, 0, 0, 1000, "por_combinar"]);
 
-  const third = await f.order(3000, "aprovado");
+  const third = await f.order(3000, "confirmado");
   assert.deepEqual(await f.money(third), [0, 0, 0, 3000, "por_combinar"]);
   await f.add(f.ana, 500);
-  assert.deepEqual(await f.money(await f.order(3000, "aprovado", phones.bruno)), [0, 0, 0, 3000, "por_combinar"]);
+  assert.deepEqual(await f.money(await f.order(3000, "confirmado", phones.bruno)), [0, 0, 0, 3000, "por_combinar"]);
   assert.deepEqual(await f.balance(), [500, 0]);
+});
+
+scenario("à mão: nasce confirmado e desconta ao gravar; repetir o envio não desconta outra vez", async (tx, f) => {
+  await f.add(f.ana, 1000);
+  await f.add(f.ana, 500, "pago_antes");
+  const token = randomOrderToken();
+  const created = await f.byHand(4000, token);
+  assert.ok("id" in created);
+  assert.deepEqual(created.credits, { beforeCents: 0, afterCents: 1500, dueCents: 2500 });
+  assert.deepEqual([await f.money(created.id), await f.balance()], [[1500, 1000, 0, 2500, "por_combinar"], [0, 0]]);
+
+  await f.add(f.ana, 3000);
+  assert.deepEqual(await f.byHand(4000, token), { id: created.id, reference: created.reference });
+  assert.deepEqual([await f.money(created.id), await f.balance()], [[1500, 1000, 0, 2500, "por_combinar"], [3000, 0]]);
+  assert.equal((await f.read(created.id)).history.length, 2);
+
+  const plain = await f.byHand(1000, undefined, { useCredits: false });
+  assert.ok("id" in plain && !("credits" in plain));
+  assert.deepEqual([await f.money(plain.id), await f.balance()], [[0, 0, 0, 1000, "por_combinar"], [3000, 0]]);
+
+  const covered = await f.byHand(3000);
+  assert.ok("id" in covered);
+  assert.deepEqual([await f.money(covered.id), await f.balance()], [[3000, 3000, 0, 0, "pago"], [0, 0]]);
+});
+
+scenario("cancelar a partir de cada estado devolve os créditos, e repor volta ao mesmo", async (tx, f) => {
+  await f.add(f.ana, 1000);
+  for (const status of ["criado", "confirmado", "em_preparacao", "entregue"] as const) {
+    const id = await f.order(4000, status === "criado" ? undefined : status);
+    const [before, balance] = [await f.money(id), await f.balance()];
+    await f.move(id, status, "cancelado");
+    assert.deepEqual([await f.money(id), await f.balance()], [[0, 0, 0, 4000, "por_combinar"], [1000, 0]], status);
+    const restored = await restoreOrder(tx, id, f.user.id);
+    assert.ok(restored.ok && restored.to === status);
+    assert.deepEqual([await f.money(id), await f.balance()], [before, balance], status);
+    await f.move(id, status, "cancelado");
+  }
 });
 
 scenario("um pedido já pago em dinheiro não desconta nada", async (tx, f) => {
   await f.add(f.ana, 9000);
   const id = await f.order(4000);
   await savePayment(tx, id, { status: "pago", methodId: f.method.id });
-  await f.move(id, "recebido", "aprovado");
+  await f.move(id, "criado", "confirmado");
   assert.deepEqual(await f.money(id), [0, 0, 4000, 0, "pago"]);
 });
 
-scenario("arquivar, repor e anular, com dinheiro recebido e com o saldo já gasto", async (tx, f) => {
+scenario("cancelar, repor e anular, com dinheiro recebido e com o saldo já gasto", async (tx, f) => {
   await f.add(f.ana, 600);
   await f.add(f.ana, 400, "pago_antes");
-  const id = await f.order(4000, "aprovado");
+  const id = await f.order(4000, "confirmado");
   await savePayment(tx, id, { status: "pago", methodId: f.method.id });
   assert.deepEqual(await f.money(id), [1000, 600, 3000, 0, "pago"]);
 
-  const archived = await f.move(id, "aprovado", "arquivado");
-  assert.deepEqual(archived.credits, { beforeCents: 1000, afterCents: 0, dueCents: 1000 });
+  const cancelled = await f.move(id, "confirmado", "cancelado");
+  assert.deepEqual(cancelled.credits, { beforeCents: 1000, afterCents: 0, dueCents: 1000 });
   assert.deepEqual(await f.money(id), [0, 0, 3000, 1000, "a_cobrar"]);
   assert.deepEqual(await f.balance(), [600, 400]); // cada parte à sua origem
 
   assert.ok((await restoreOrder(tx, id, f.user.id)).ok);
   assert.deepEqual(await f.money(id), [1000, 600, 3000, 0, "pago"]);
 
-  await f.move(id, "aprovado", "recebido"); // anular
+  await f.move(id, "confirmado", "criado"); // anular
   await f.add(f.ana, 600, "troca", "retirada");
-  await f.move(id, "recebido", "aprovado");
+  await f.move(id, "criado", "confirmado");
   assert.deepEqual(await f.money(id), [400, 0, 3000, 600, "a_cobrar"]);
   assert.deepEqual(await f.balance(), [0, 0]);
 });
 
-scenario("editar depois de aprovado: desce, sobe, usa mais e recusa o número de outro cliente", async (tx, f) => {
+scenario("editar depois de confirmado: desce, sobe, usa mais e recusa o número de outro cliente", async (tx, f) => {
   await f.add(f.ana, 1000);
   await f.add(f.ana, 4000, "pago_antes");
   const id = await f.order(4000);
-  assert.deepEqual(await f.edit(id, 4000, phones.bruno), { ok: true }); // antes de aprovar pode-se
+  assert.deepEqual(await f.edit(id, 4000, phones.bruno), { ok: true }); // antes de confirmar pode-se
   assert.equal((await f.read(id)).balanceCents, 0);
   await f.edit(id, 4000);
-  await f.move(id, "recebido", "aprovado");
+  await f.move(id, "criado", "confirmado");
 
   assert.deepEqual(await f.edit(id, 2500), { ok: true, credits: { beforeCents: 4000, afterCents: 2500, dueCents: 0 } });
   assert.deepEqual([await f.money(id), await f.balance()], [[2500, 1000, 0, 0, "pago"], [0, 2500]]);
@@ -183,7 +227,7 @@ scenario("editar depois de aprovado: desce, sobe, usa mais e recusa o número de
 });
 
 scenario("sem créditos, um pedido pago cujo total sobe fica por cobrar a diferença; se descer continua pago", async (tx, f) => {
-  const id = await f.order(4000, "aprovado");
+  const id = await f.order(4000, "confirmado");
   await savePayment(tx, id, { status: "pago", methodId: f.method.id });
   await f.edit(id, 3500);
   assert.deepEqual(await f.money(id), [0, 0, 4000, 0, "pago"]);
@@ -201,7 +245,7 @@ scenario("sem créditos, um pedido pago cujo total sobe fica por cobrar a difere
 
 scenario("cobrar o resto e desfazer; o que está todo pago com créditos não se marca por cobrar", async (tx, f) => {
   await f.add(f.ana, 1000);
-  const id = await f.order(4000, "aprovado");
+  const id = await f.order(4000, "confirmado");
   assert.deepEqual(await markPaid(tx, id, f.method.id), { ok: true, previous: { status: "por_combinar", hadMethod: false, receivedCents: 0 } });
   assert.deepEqual(await f.money(id), [1000, 1000, 3000, 0, "pago"]);
   await savePayment(tx, id, { status: "por_combinar", receivedCents: 0, methodId: null });
@@ -211,13 +255,13 @@ scenario("cobrar o resto e desfazer; o que está todo pago com créditos não se
   await setUseCredits(tx, id, true, f.user.id);
   assert.equal(await savePayment(tx, id, { status: "a_cobrar" }), null);
   const shown = (await dayOrders(tx, day)).find((o) => o.id === id)!;
-  assert.deepEqual([shown.creditCents, shown.receivedCents, shown.balanceCents], [4000, 0, 0]);
+  assert.deepEqual([shown.creditCents, shown.receivedCents], [4000, 0]);
 });
 
-scenario("listas: o saldo só acompanha os pedidos por aprovar que querem usar créditos", async (tx, f) => {
+scenario("listas: o saldo só acompanha os pedidos por confirmar que querem usar créditos", async (tx, f) => {
   await f.add(f.ana, 1000);
   const waiting = await f.order(4000);
-  const done = await f.order(500, "aprovado");
+  const done = await f.order(500, "confirmado");
   const listed = (await listOrders(tx, parseFilters({ de: day, ate: day }), day)).orders;
   assert.deepEqual([waiting, done].map((id) => listed.find((o) => o.id === id)!.balanceCents), [500, 0]);
   const found = await listCustomers(tx, { search: "creditos", sort: "ultima", ascending: false, only: null, credits: true, discount: false, zoneId: null, page: 1 }, day, 45);
@@ -261,8 +305,8 @@ scenario("juntar soma os saldos; apagar perde o saldo, não deixa rasto e a rece
 
   // Já não há a quem devolver: os créditos ficam, e só descem com o total.
   assert.equal(await setUseCredits(tx, id, false, f.user.id), null);
-  await f.move(id, "entregue", "arquivado");
-  await f.move(id, "arquivado", "entregue");
+  await f.move(id, "entregue", "cancelado");
+  await f.move(id, "cancelado", "entregue");
   assert.deepEqual(await f.money(id), [3000, 1000, 0, 0, "pago"]);
   await f.edit(id, 2500);
   assert.deepEqual(await f.money(id), [2500, 1000, 0, 0, "pago"]);
@@ -281,17 +325,18 @@ scenario("estatísticas: cobrado + pagos antes + a cobrar = receita em todas as 
     for (const s of sums) assert.deepEqual(s, sums[0]);
     return { sums: sums[0], methods: parts.methods.map((m) => [m.id, m.name, m.totalCents]) };
   };
-  const plain = await f.order(2000, "aprovado"); // sem saldo
+  const plain = await f.order(2000, "confirmado"); // sem saldo
   await savePayment(tx, plain, { status: "pago", methodId: f.method.id });
-  await f.order(1000, undefined, phones.bruno);
+  await f.order(1000, "confirmado", phones.bruno);
+  await f.order(7000, undefined, phones.bruno); // por confirmar, não conta
   const before = await all();
   assert.deepEqual(before.sums, [3000, 0, 2000, 0, 1000]);
   await f.add(f.ana, 1500);
   await f.add(f.ana, 4000, "pago_antes");
   assert.deepEqual(await all(), before); // atribuir não muda nada
 
-  await f.order(3000, "aprovado"); // 15 € de troca e 15 € pagos antes
-  const partial = await f.order(5000, "aprovado"); // 25 € pagos antes e 25 € por cobrar
+  await f.order(3000, "confirmado"); // 15 € de troca e 15 € pagos antes
+  const partial = await f.order(5000, "confirmado"); // 25 € pagos antes e 25 € por cobrar
   await savePayment(tx, partial, { status: "a_cobrar", methodId: f.method.id });
   const { sums, methods } = await all();
   assert.deepEqual(sums, [9500, 1500, 2000, 4000, 3500]);

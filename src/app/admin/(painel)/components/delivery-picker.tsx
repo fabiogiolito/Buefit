@@ -10,9 +10,9 @@ import css from "./delivery-picker.module.css";
 const [ALL, OTHER] = ["tudo", "outra"];
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/* 'Segunda, 4 jan · 12 pedidos · 48 marmitas' · 'Quarta, 6 jan · sem pedidos' */
+/* 'Segunda, 4 jan · 12 pedidos · 48 marmitas · 2 por confirmar' · 'Quarta, 6 jan · sem pedidos' */
 const label = (d: DeliverySummary, today: string) => [
-  shortDay(d.date, today), d.orders ? count(d.orders, "pedido", "pedidos") : "sem pedidos", d.meals > 0 && count(d.meals, "marmita", "marmitas"), !d.delivers && "sem entregas",
+  shortDay(d.date, today), d.orders ? count(d.orders, "pedido", "pedidos") : !d.unconfirmed && "sem pedidos", d.meals > 0 && count(d.meals, "marmita", "marmitas"), d.unconfirmed > 0 && `${d.unconfirmed} por confirmar`, !d.delivers && "sem entregas",
 ].filter(Boolean).join(" · ");
 
 type Props = {

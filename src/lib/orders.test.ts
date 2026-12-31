@@ -43,9 +43,9 @@ test("desconto do cliente, dos pacotes e manual somam-se, e nenhum passa do que 
   assert.deepEqual([amounts(10, 99999).totalCents, amounts(100, 500).totalCents, amounts(100, 500).manualDiscountCents], [400, 400, 0]);
 });
 
-test("avisa do desconto só num pedido por aprovar, por confirmar e sem desconto", () => {
+test("avisa do desconto só num pedido criado, sem o número confirmado e sem desconto", () => {
   const order = { status: "criado" as const, phoneVerified: false, discountPercent: 10, amounts: { customerDiscountPercent: 0 } };
-  assert.deepEqual([order, { ...order, status: "recebido" as const }, { ...order, status: "aprovado" as const }, { ...order, phoneVerified: true }, { ...order, phoneVerified: null }, { ...order, amounts: { customerDiscountPercent: 10 } }, { ...order, discountPercent: 0 }].map(missedDiscount), [10, 10, 0, 0, 0, 0, 0]);
+  assert.deepEqual([order, { ...order, status: "confirmado" as const }, { ...order, phoneVerified: true }, { ...order, phoneVerified: null }, { ...order, amounts: { customerDiscountPercent: 10 } }, { ...order, discountPercent: 0 }].map(missedDiscount), [10, 0, 0, 0, 0, 0]);
 });
 
 test("avisos do dia de entrega, sem contar o próprio pedido", () => {
@@ -59,7 +59,7 @@ test("avisos do dia de entrega, sem contar o próprio pedido", () => {
   for (const own of ["2026-12-28", "2026-12-29", "2026-12-30", "2027-01-01"]) assert.equal(dayWarning(own, days, own), null);
 });
 
-test("aprovar: dias a escolher, sem contar o próprio pedido", () => {
+test("confirmar: dias a escolher, sem contar o próprio pedido", () => {
   const day = (date: string, booked: number, capacity: number) => ({ date, booked, capacity, reason: null, available: true });
   const days = [day("2027-01-04", 20, 20), day("2027-01-05", 0, 0), day("2027-01-06", 19, 20), day("2027-01-11", 12, 20), day("2027-01-13", 0, 20), day("2027-01-18", 0, 20), day("2027-01-20", 0, 20)];
   const shown = (own: string) => approvalDays(days, own).map((d) => [d.date.slice(5), d.own, placesText(d)]);
@@ -92,10 +92,10 @@ test("cozinha: totais calculados à mão", () => {
   const order = (id: number, status: KitchenOrder["status"], items: KitchenOrder["items"], notes: string | null = null): KitchenOrder => ({ id, reference: `R${id}`, status, notes, internalNotes: null, items });
 
   const totals = kitchenTotals([
-    order(1, "recebido", [dish("Bacalhau", "M", 5), dish("Bacalhau", "L", 2), own("M", 3, [arroz, brocolos, frango])], "Alergia a amendoim"),
-    order(2, "aprovado", [own("M", 2, [frango, arroz, brocolos]), own("L", 1, [arroz, frango, frango]), poke(2, [manga, milho])]),
+    order(1, "criado", [dish("Bacalhau", "M", 5), dish("Bacalhau", "L", 2), own("M", 3, [arroz, brocolos, frango])], "Alergia a amendoim"),
+    order(2, "confirmado", [own("M", 2, [frango, arroz, brocolos]), own("L", 1, [arroz, frango, frango]), poke(2, [manga, milho])]),
     order(3, "entregue", [dish("Bacalhau", "M", 1), poke(1, [milho, manga]), { ...dish("Sopa", "M", 4), kind: "simples", categoryId: 5, categoryName: "Sopas", sizeName: null }]),
-    order(4, "arquivado", [dish("Bacalhau", "M", 100), poke(100, [manga])], "não conta"),
+    order(4, "cancelado", [dish("Bacalhau", "M", 100), poke(100, [manga])], "não conta"),
   ]);
 
   assert.equal(totals.orders, 3);
@@ -110,13 +110,13 @@ test("cozinha: totais calculados à mão", () => {
   assert.deepEqual(totals.notes.map((n) => n.id), [1]);
 });
 
-test("para produzir: confirmados e por confirmar na mesma linha, sem os arquivados", () => {
+test("para produzir: confirmados e por confirmar na mesma linha, sem os cancelados", () => {
   const rice = { ingredientId: 1, pokeOptionId: null, name: "Arroz", part: "Ingredientes" };
   const own = (sizeName: string, quantity: number) => ({ kind: "propria" as const, categoryId: 2, categoryName: "Personalizado", sizeName, name: "Marmita", description: "Arroz", quantity, components: [rice] });
   const soup = (name: string, quantity: number) => ({ kind: "simples" as const, categoryId: 5, categoryName: "Sopas", sizeName: null, name, description: null, quantity, components: [] });
   const order = (id: number, status: KitchenOrder["status"], items: KitchenOrder["items"]): KitchenOrder => ({ id, reference: `R${id}`, status, notes: null, internalNotes: null, items });
   assert.deepEqual(productionLines([
-    order(1, "aprovado", [own("M", 10)]), order(2, "entregue", [own("L", 8)]), order(3, "criado", [own("M", 1), soup("Legumes", 2)]), order(4, "recebido", [own("L", 3)]), order(5, "arquivado", [own("M", 99), soup("Nabo", 1)]),
+    order(1, "confirmado", [own("M", 10)]), order(2, "entregue", [own("L", 8)]), order(3, "criado", [own("M", 1), soup("Legumes", 2)]), order(4, "criado", [own("L", 3)]), order(5, "cancelado", [own("M", 99), soup("Nabo", 1)]),
   ]), {
     confirmed: 2, waiting: 2, groups: [
       { name: "Ingredientes das marmitas", lines: [{ name: "Arroz", confirmed: 18, bySize: { M: 10, L: 8 }, waiting: 4 }] },
@@ -132,37 +132,34 @@ const historyOf = (...changes: [OrderStatus | null, OrderStatus, string | null][
 const stepsText = (status: OrderStatus, history: HistoryEntry[]) =>
   orderSteps(status, history).map((s) => [s.state, s.at?.getUTCMinutes(), s.at && (s.by ?? "Loja")].filter((x) => x != null).join(" "));
 
-test("etapas: caminho normal", () => {
-  const all = historyOf([null, "criado", null], ["criado", "recebido", "Ana"], ["recebido", "aprovado", "Rui"], ["aprovado", "em_preparacao", "Ana"], ["em_preparacao", "entregue", "Rui"]);
-  assert.deepEqual(stepsText("criado", all.slice(4)), ["atual 0 Loja", "por_fazer", "por_fazer", "por_fazer", "por_fazer"]);
-  assert.deepEqual(stepsText("aprovado", all.slice(2)), ["concluida 0 Loja", "concluida 1 Ana", "atual 2 Rui", "por_fazer", "por_fazer"]);
-  assert.deepEqual(stepsText("entregue", all), ["concluida 0 Loja", "concluida 1 Ana", "concluida 2 Rui", "concluida 3 Ana", "atual 4 Rui"]);
+test("etapas: caminho normal, em quatro etapas", () => {
+  const all = historyOf([null, "criado", null], ["criado", "confirmado", "Ana"], ["confirmado", "em_preparacao", "Rui"], ["em_preparacao", "entregue", "Ana"]);
+  assert.deepEqual(orderSteps("criado", all.slice(3)).map((s) => s.status), ["criado", "confirmado", "em_preparacao", "entregue"]);
+  assert.deepEqual(stepsText("criado", all.slice(3)), ["atual 0 Loja", "por_fazer", "por_fazer", "por_fazer"]);
+  assert.deepEqual(stepsText("confirmado", all.slice(2)), ["concluida 0 Loja", "atual 1 Ana", "por_fazer", "por_fazer"]);
+  assert.deepEqual(stepsText("entregue", all), ["concluida 0 Loja", "concluida 1 Ana", "concluida 2 Rui", "atual 3 Ana"]);
 });
 
 test("etapas: as saltadas não têm data", () => {
-  assert.deepEqual(stepsText("em_preparacao", historyOf([null, "criado", null], ["criado", "em_preparacao", "Ana"])), ["concluida 0 Loja", "saltada", "saltada", "atual 1 Ana", "por_fazer"]);
+  assert.deepEqual(stepsText("entregue", historyOf([null, "criado", null], ["criado", "entregue", "Ana"])), ["concluida 0 Loja", "saltada", "saltada", "atual 1 Ana"]);
 });
 
 test("etapas: voltar atrás apaga as seguintes, e conta a última vez que se avançou", () => {
-  const back = [[null, "criado", null], ["criado", "recebido", "Ana"], ["recebido", "aprovado", "Rui"], ["aprovado", "recebido", "Rui"]] as Parameters<typeof historyOf>;
-  assert.deepEqual(stepsText("recebido", historyOf(...back)), ["concluida 0 Loja", "atual 1 Ana", "por_fazer", "por_fazer", "por_fazer"]);
-  assert.deepEqual(stepsText("aprovado", historyOf(...back, ["recebido", "aprovado", "Eva"])), ["concluida 0 Loja", "concluida 1 Ana", "atual 4 Eva", "por_fazer", "por_fazer"]);
+  const back = [[null, "criado", null], ["criado", "confirmado", "Ana"], ["confirmado", "em_preparacao", "Rui"], ["em_preparacao", "confirmado", "Rui"]] as Parameters<typeof historyOf>;
+  assert.deepEqual(stepsText("confirmado", historyOf(...back)), ["concluida 0 Loja", "atual 1 Ana", "por_fazer", "por_fazer"]);
+  assert.deepEqual(stepsText("em_preparacao", historyOf(...back, ["confirmado", "em_preparacao", "Eva"])), ["concluida 0 Loja", "concluida 1 Ana", "atual 4 Eva", "por_fazer"]);
   // Voltar a uma que se tinha saltado: foi nesse momento que lá chegou.
-  assert.deepEqual(stepsText("recebido", historyOf([null, "criado", null], ["criado", "aprovado", "Ana"], ["aprovado", "recebido", "Rui"])), ["concluida 0 Loja", "atual 2 Rui", "por_fazer", "por_fazer", "por_fazer"]);
+  assert.deepEqual(stepsText("confirmado", historyOf([null, "criado", null], ["criado", "em_preparacao", "Ana"], ["em_preparacao", "confirmado", "Rui"])), ["concluida 0 Loja", "atual 2 Rui", "por_fazer", "por_fazer"]);
 });
 
-test("etapas: arquivado mostra até onde chegou, e repor não muda as datas", () => {
-  const all = historyOf([null, "criado", null], ["criado", "recebido", "Ana"], ["recebido", "arquivado", "Rui"], ["arquivado", "recebido", "Rui"]);
-  assert.deepEqual(stepsText("arquivado", all.slice(1)), ["concluida 0 Loja", "concluida 1 Ana", "por_fazer", "por_fazer", "por_fazer"]);
-  assert.deepEqual(stepsText("recebido", all), ["concluida 0 Loja", "atual 1 Ana", "por_fazer", "por_fazer", "por_fazer"]);
-});
-
-test("etapas: um pedido criado à mão já nasce recebido", () => {
-  assert.deepEqual(stepsText("recebido", historyOf([null, "recebido", "Ana"])), ["concluida 0 Ana", "atual 0 Ana", "por_fazer", "por_fazer", "por_fazer"]);
+test("etapas: cancelado mostra até onde chegou, e repor não muda as datas", () => {
+  const all = historyOf([null, "criado", null], ["criado", "confirmado", "Ana"], ["confirmado", "cancelado", "Rui"], ["cancelado", "confirmado", "Rui"]);
+  assert.deepEqual(stepsText("cancelado", all.slice(1)), ["concluida 0 Loja", "concluida 1 Ana", "por_fazer", "por_fazer"]);
+  assert.deepEqual(stepsText("confirmado", all), ["concluida 0 Loja", "atual 1 Ana", "por_fazer", "por_fazer"]);
 });
 
 test("etapas: com o histórico incompleto, o que não se sabe fica sem data", () => {
-  assert.deepEqual(stepsText("em_preparacao", historyOf(["aprovado", "em_preparacao", "Ana"])), ["concluida", "concluida", "concluida", "atual 0 Ana", "por_fazer"]);
-  assert.deepEqual(stepsText("entregue", []), ["concluida", "concluida", "concluida", "concluida", "atual"]);
-  assert.deepEqual(stepsText("arquivado", []), ["concluida", "concluida", "por_fazer", "por_fazer", "por_fazer"]);
+  assert.deepEqual(stepsText("em_preparacao", historyOf(["confirmado", "em_preparacao", "Ana"])), ["concluida", "concluida", "atual 0 Ana", "por_fazer"]);
+  assert.deepEqual(stepsText("entregue", []), ["concluida", "concluida", "concluida", "atual"]);
+  assert.deepEqual(stepsText("cancelado", []), ["concluida", "por_fazer", "por_fazer", "por_fazer"]);
 });

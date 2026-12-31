@@ -2,12 +2,11 @@
    Recebe sempre a ligação ou a transação; a sessão verifica-se em quem chama. */
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { awaitsDelivery, daysLosingDelivery, deliveryList, type DeliveryPlan } from "../lib/delivery.ts";
-import type { CreditChange } from "../lib/credits.ts";
-import type { OrderStatus, PaymentStatus } from "../lib/orders.ts";
-import { inRoute, isMeal, routeGroups, routeStatuses } from "../lib/route.ts";
+import { isConfirmed, type CreditChange } from "../lib/credits.ts";
+import { confirmedStatuses, type OrderStatus, type PaymentStatus } from "../lib/orders.ts";
+import { isMeal, routeGroups } from "../lib/route.ts";
 import { addDays, lisbonNow } from "../lib/dates.ts";
 import type { Db, Tx } from "./index.ts";
-import { waitingBalance } from "./credits.ts";
 import { countNotified, dispatchNotices, queueNotice } from "./notices.ts";
 import { changeStatus, restoreOrder, savePayment } from "./orders.ts";
 import * as t from "./schema.ts";
@@ -34,7 +33,7 @@ export async function readPlan(db: Source, from: string, to?: string): Promise<D
 export async function ordersLosingDelivery(db: Source, before: DeliveryPlan, after: DeliveryPlan, today: string) {
   const rows = await db.select({ id: orders.id, reference: orders.reference, deliveryDate: orders.deliveryDate, status: orders.status, name: customerName, phone: orders.customerPhone, zoneName: orders.zoneName })
     .from(orders).leftJoin(customers, eq(customers.id, orders.customerId))
-    .where(and(gte(orders.deliveryDate, today), ne(orders.status, "arquivado"))).orderBy(asc(orders.id));
+    .where(and(gte(orders.deliveryDate, today), ne(orders.status, "cancelado"))).orderBy(asc(orders.id));
   return daysLosingDelivery(before, after, rows, today)
     .map((date) => ({ date, orders: rows.filter((o) => o.deliveryDate === date && awaitsDelivery(o.status)) }));
 }
@@ -42,11 +41,11 @@ export type AffectedDay = Awaited<ReturnType<typeof ordersLosingDelivery>>[numbe
 
 /* ---------- Ler ---------- */
 
-/* Pedidos não arquivados entre duas datas, com o número de marmitas de cada um. */
+/* Pedidos não cancelados entre duas datas, com o número de marmitas de cada um. */
 export async function weekOrders(db: Source, from: string, to: string) {
   const rows = await db.select({
     id: orders.id, date: orders.deliveryDate, status: orders.status, zoneId: orders.zoneId, zoneName: orders.zoneName, reminded: sql<boolean>`${orders.reminderSentAt} is not null`,
-  }).from(orders).where(and(gte(orders.deliveryDate, from), lte(orders.deliveryDate, to), ne(orders.status, "arquivado"))).orderBy(asc(orders.id));
+  }).from(orders).where(and(gte(orders.deliveryDate, from), lte(orders.deliveryDate, to), ne(orders.status, "cancelado"))).orderBy(asc(orders.id));
   const items = rows.length
     ? await db.select({ orderId: t.orderItems.orderId, kind: t.orderItems.kind, quantity: t.orderItems.quantity }).from(t.orderItems).where(inArray(t.orderItems.orderId, rows.map((r) => r.id)))
     : [];
@@ -69,13 +68,13 @@ export async function dayOrders(db: Source, date: string) {
   const rows = await db.select({
     id: orders.id, reference: orders.reference, token: orders.token, status: orders.status, name: customerName, phone: orders.customerPhone, phoneVerified: orders.phoneVerified,
     zoneId: orders.zoneId, zoneName: orders.zoneName, address: orders.address, notes: orders.notes, internalNotes: orders.internalNotes, routePosition: orders.routePosition,
-    totalCents: orders.totalCents, useCredits: orders.useCredits, creditCents: orders.creditCents, receivedCents: orders.receivedCents, balanceCents: waitingBalance,
+    totalCents: orders.totalCents, creditCents: orders.creditCents, receivedCents: orders.receivedCents,
     paymentStatus: orders.paymentStatus, paymentMethodId: orders.paymentMethodId, methodName: t.paymentMethods.name, paidAt: orders.paidAt,
     reminderSentAt: orders.reminderSentAt, reminderBy: users.name, dispatchedAt: orders.dispatchedAt,
     customerId: orders.customerId, noticesConsent: orders.noticesConsent, idempotencyKey: orders.idempotencyKey, deliveryDate: orders.deliveryDate,
   }).from(orders).leftJoin(customers, eq(customers.id, orders.customerId))
     .leftJoin(t.paymentMethods, eq(t.paymentMethods.id, orders.paymentMethodId)).leftJoin(users, eq(users.id, orders.reminderUserId))
-    .where(and(eq(orders.deliveryDate, date), ne(orders.status, "arquivado"))).orderBy(asc(orders.id));
+    .where(and(eq(orders.deliveryDate, date), ne(orders.status, "cancelado"))).orderBy(asc(orders.id));
   const items = rows.length
     ? await db.select({ orderId: t.orderItems.orderId, kind: t.orderItems.kind, categoryName: t.orderItems.categoryName, sizeName: t.orderItems.sizeName, quantity: t.orderItems.quantity })
       .from(t.orderItems).where(inArray(t.orderItems.orderId, rows.map((r) => r.id))).orderBy(asc(t.orderItems.position), asc(t.orderItems.id))
@@ -93,7 +92,7 @@ export const readAllZones = (db: Source) => db.select({ id: t.zones.id, name: t.
 export async function saveRoute(db: Source, date: string, ids: number[]) {
   await db.transaction(async (tx) => {
     const rows = await tx.select({ id: orders.id, zoneId: orders.zoneId, zoneName: orders.zoneName, routePosition: orders.routePosition }).from(orders)
-      .where(and(eq(orders.deliveryDate, date), inArray(orders.status, [...routeStatuses]))).orderBy(asc(orders.id)).for("update");
+      .where(and(eq(orders.deliveryDate, date), inArray(orders.status, confirmedStatuses))).orderBy(asc(orders.id)).for("update");
     const saved = new Map(rows.map((r) => [r.id, r.routePosition]));
     const current = routeGroups(rows, await readAllZones(tx)).flatMap((g) => g.orders.map((o) => o.id));
     const next = [...new Set([...ids.filter((id) => saved.has(id)), ...current])];
@@ -109,11 +108,11 @@ export type DeliveryChange = { ok: true; credits?: CreditChange } | { ok: false;
 export async function setDelivered(db: Source, id: number, delivered: boolean, userId: number): Promise<DeliveryChange> {
   const [row] = await db.select({ status: orders.status }).from(orders).where(eq(orders.id, id));
   const status = row?.status ?? null;
-  if (!status || !inRoute(status)) return { ok: false, current: status };
+  if (!status || !isConfirmed(status)) return { ok: false, current: status };
   if ((status === "entregue") === delivered) return { ok: true };
   const result = delivered ? await changeStatus(db, id, status, "entregue", userId) : await restoreOrder(db, id, userId, "entregue");
   // Dois toques ao mesmo tempo: o segundo encontra o trabalho feito.
-  if (!result.ok && result.current && inRoute(result.current) && (result.current === "entregue") === delivered) return { ok: true };
+  if (!result.ok && result.current && isConfirmed(result.current) && (result.current === "entregue") === delivered) return { ok: true };
   if (!result.ok) return result;
   const { credits } = result;
   return { ok: true, ...(credits.beforeCents !== credits.afterCents && { credits }) };
@@ -125,7 +124,7 @@ export type PreviousPayment = { status: PaymentStatus; hadMethod: boolean; recei
 export async function markPaid(db: Source, id: number, methodId: number | null): Promise<{ ok: true; previous: PreviousPayment | null } | { ok: false; reason: "estado" | "metodo" }> {
   return db.transaction(async (tx) => {
     const [row] = await tx.select().from(orders).where(eq(orders.id, id)).for("update");
-    if (!row || !inRoute(row.status)) return { ok: false, reason: "estado" };
+    if (!row || !isConfirmed(row.status)) return { ok: false, reason: "estado" };
     if (row.paymentStatus === "pago") return { ok: true, previous: null };
     if (!row.paymentMethodId) {
       const [method] = methodId ? await tx.select().from(t.paymentMethods).where(and(eq(t.paymentMethods.id, methodId), eq(t.paymentMethods.active, true))) : [];
@@ -144,7 +143,7 @@ export async function setDispatched(db: Source, ids: number[], date: string, on:
   if (!ids.length || date !== lisbonNow(now).date) return { ids: [], notices: 0, notified: 0 };
   return db.transaction(async (tx) => {
     const found = await tx.select({ id: orders.id }).from(orders).where(and(
-      inArray(orders.id, ids), eq(orders.deliveryDate, date), inArray(orders.status, routeStatuses.filter((s) => s !== "entregue")), on ? isNull(orders.dispatchedAt) : isNotNull(orders.dispatchedAt),
+      inArray(orders.id, ids), eq(orders.deliveryDate, date), inArray(orders.status, confirmedStatuses.filter((s) => s !== "entregue")), on ? isNull(orders.dispatchedAt) : isNotNull(orders.dispatchedAt),
     )).orderBy(asc(orders.id)).for("update");
     if (!found.length) return { ids: [], notices: 0, notified: 0 };
     const rows = await tx.update(orders).set({ dispatchedAt: on ? now : null, ...sameVersion }).where(inArray(orders.id, found.map((o) => o.id))).returning();
@@ -157,7 +156,7 @@ export async function setDispatched(db: Source, ids: number[], date: string, on:
 /* Regista quem abriu o lembrete e quando. false = o pedido já não espera por ele. */
 export async function markReminder(db: Source, id: number, userId: number, now = new Date()): Promise<boolean> {
   const rows = await db.update(orders).set({ reminderSentAt: now, reminderUserId: userId, ...sameVersion })
-    .where(and(eq(orders.id, id), isNotNull(orders.customerPhone), inArray(orders.status, routeStatuses.filter((s) => s !== "entregue")), gte(orders.deliveryDate, lisbonNow(now).date))).returning({ id: orders.id });
+    .where(and(eq(orders.id, id), isNotNull(orders.customerPhone), inArray(orders.status, confirmedStatuses.filter((s) => s !== "entregue")), gte(orders.deliveryDate, lisbonNow(now).date))).returning({ id: orders.id });
   return rows.length > 0;
 }
 

@@ -7,56 +7,55 @@ import { customerGroups, orderTotals, type CategoryKind, type PriceGroup } from 
 
 /* ---------- Estados ---------- */
 
-export const orderStatuses = ["criado", "recebido", "aprovado", "em_preparacao", "entregue", "arquivado"] as const;
+export const orderStatuses = ["criado", "confirmado", "em_preparacao", "entregue", "cancelado"] as const;
 export type OrderStatus = (typeof orderStatuses)[number];
+/* A partir daqui o pedido conta: cozinha, compras, rota, receita e créditos descontados. */
+export const confirmedStatuses = ["confirmado", "em_preparacao", "entregue"] as const satisfies OrderStatus[];
 export const paymentStatuses = ["por_combinar", "a_cobrar", "pago"] as const;
 export type PaymentStatus = (typeof paymentStatuses)[number];
 
 export const statusLabels: Record<OrderStatus, string> = {
-  criado: "Criado", recebido: "Recebido", aprovado: "Aprovado", em_preparacao: "Em preparação", entregue: "Entregue", arquivado: "Arquivado",
+  criado: "Criado", confirmado: "Confirmado", em_preparacao: "Em preparação", entregue: "Entregue", cancelado: "Cancelado",
 };
 export const paymentLabels: Record<PaymentStatus, string> = { por_combinar: "Por combinar", a_cobrar: "A cobrar na entrega", pago: "Pago" };
 
 /* O passo seguinte de cada estado, que é o botão principal do pedido. */
 export const nextStep: Partial<Record<OrderStatus, { to: OrderStatus; label: string }>> = {
-  criado: { to: "recebido", label: "Marcar recebido" },
-  recebido: { to: "aprovado", label: "Aprovar" },
-  aprovado: { to: "em_preparacao", label: "Iniciar preparação" },
+  criado: { to: "confirmado", label: "Confirmar" },
+  confirmado: { to: "em_preparacao", label: "Iniciar preparação" },
   em_preparacao: { to: "entregue", label: "Marcar entregue" },
 };
 
 /* ---------- Etapas ---------- */
 
-export type StepStatus = Exclude<OrderStatus, "arquivado">;
-const stepStatuses = orderStatuses.filter((s): s is StepStatus => s !== "arquivado");
+export type StepStatus = Exclude<OrderStatus, "cancelado">;
+const stepStatuses = orderStatuses.filter((s): s is StepStatus => s !== "cancelado");
 export type HistoryEntry = { from: OrderStatus | null; to: OrderStatus; at: Date; by: string | null };
 /* `at` a null numa etapa concluída: passou por lá, mas o histórico não diz quando. */
 export type OrderStep = { status: StepStatus; state: "concluida" | "atual" | "saltada" | "por_fazer"; at: Date | null; by: string | null };
 
 /* O caminho do pedido, do estado e do histórico (do mais recente para o mais antigo, como em getOrder()).
    Conta a última vez que se avançou para cada etapa: voltar atrás apaga as seguintes e não muda a data daquela a que se volta, e repor um
-   arquivado também não. Só é saltada a etapa por cima da qual o histórico mostra que se passou. Num pedido arquivado nenhuma é a atual:
+   cancelado também não. Só é saltada a etapa por cima da qual o histórico mostra que se passou. Num pedido cancelado nenhuma é a atual:
    a última concluída é até onde chegou, que é também para onde "Repor" o devolve. */
 export function orderSteps(status: OrderStatus, history: HistoryEntry[]): OrderStep[] {
   const passed = new Map<number, HistoryEntry | "saltada">();
   for (const entry of history.toReversed()) {
-    if (entry.to === "arquivado") continue;
+    if (entry.to === "cancelado") continue;
     const to = stepStatuses.indexOf(entry.to);
-    // Um pedido registado à mão já nasce recebido: foi criado nesse momento, pela mesma pessoa.
-    if (entry.from === null) passed.set(0, entry);
-    const from = entry.from === "arquivado" ? to : entry.from === null ? 0 : stepStatuses.indexOf(entry.from);
+    const from = entry.from === "cancelado" ? to : stepStatuses.findIndex((s) => s === entry.from); // -1 na criação
     for (const step of passed.keys()) if (step > to) passed.delete(step);
     for (let step = from + 1; step < to; step++) passed.set(step, "saltada");
     if (to > from || (passed.get(to) ?? "saltada") === "saltada") passed.set(to, entry);
   }
-  const archived = status === "arquivado";
-  const last = archived ? history.find((h) => h.to === "arquivado")?.from ?? "recebido" : status;
+  const cancelled = status === "cancelado";
+  const last = cancelled ? history.find((h) => h.to === "cancelado")?.from ?? "criado" : status;
   const reached = stepStatuses.findIndex((s) => s === last);
   return stepStatuses.map((step, i) => {
     const entry = i <= reached ? passed.get(i) : undefined;
     if (entry === "saltada" && i < reached) return { status: step, state: "saltada", at: null, by: null };
     const done = entry && entry !== "saltada" ? { at: entry.at, by: entry.by } : { at: null, by: null };
-    return { status: step, state: i > reached ? "por_fazer" : i === reached && !archived ? "atual" : "concluida", ...done };
+    return { status: step, state: i > reached ? "por_fazer" : i === reached && !cancelled ? "atual" : "concluida", ...done };
   });
 }
 
@@ -130,14 +129,14 @@ export function orderAmounts(input: {
   };
 }
 
-/* Um pedido por aprovar, feito sem identificação e sem desconto, de um número que hoje o tem: a percentagem, para avisar a equipa. 0 = nada a dizer. */
+/* Um pedido por confirmar, feito sem identificação e sem desconto, de um número que hoje o tem: a percentagem, para avisar a equipa. 0 = nada a dizer. */
 export const missedDiscount = (o: { status: OrderStatus; phoneVerified: boolean | null; discountPercent: number; amounts: Pick<OrderAmounts, "customerDiscountPercent"> }) =>
-  o.phoneVerified === false && (o.status === "criado" || o.status === "recebido") && !o.amounts.customerDiscountPercent ? o.discountPercent : 0;
+  o.phoneVerified === false && o.status === "criado" && !o.amounts.customerDiscountPercent ? o.discountPercent : 0;
 
 /* ---------- Entrega ---------- */
 
 /* Aviso ao escolher o dia; a equipa pode gravar na mesma. `savedDate` é o dia que o pedido já ocupa
-   (null se for novo ou arquivado): o próprio pedido não conta, nem se avisa da antecedência. */
+   (null se for novo ou cancelado): o próprio pedido não conta, nem se avisa da antecedência. */
 export function dayWarning(date: string, days: DeliveryDay[], savedDate: string | null): string | null {
   if (!days.length) return null;
   const own = date === savedDate;
@@ -150,7 +149,7 @@ export function dayWarning(date: string, days: DeliveryDay[], savedDate: string 
   return day.reason === "antecedencia" && !own ? "Este dia já não cumpre a antecedência da loja." : null;
 }
 
-/* As escolhas ao aprovar: o dia do pedido, primeiro, e as próximas entregas com capacidade. O próprio pedido não ocupa lugar.
+/* As escolhas ao confirmar: o dia do pedido, primeiro, e as próximas entregas com capacidade. O próprio pedido não ocupa lugar.
    `capacity` a null é um dia fora do que a loja mostra: já passou ou ainda não abriu. */
 export type ApprovalDay = { date: string; own: boolean; capacity: number | null; booked: number };
 const APPROVAL_DAYS = 4;
@@ -170,7 +169,7 @@ export function placesText({ capacity, booked }: ApprovalDay): string | null {
   return free > 0 ? `${free} ${free === 1 ? "lugar livre" : "lugares livres"}` : `Cheio, ${booked} de ${capacity}`;
 }
 
-/* dayWarning() não avisa quando o dia do próprio pedido já passou, porque o formulário o deixa ficar. Ao aprovar, avisa. */
+/* dayWarning() não avisa quando o dia do próprio pedido já passou, porque o formulário o deixa ficar. Ao confirmar, avisa. */
 export const approvalWarning = (date: string, days: DeliveryDay[], deliveryDate: string) =>
   dayWarning(date, days, deliveryDate) ?? (days.length && date < days[0].date ? "Este dia já passou." : null);
 

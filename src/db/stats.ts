@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import type { Period, Unit } from "../lib/period.ts";
 import type { Db, Tx } from "./index.ts";
 import { TIME_ZONE } from "../lib/dates.ts";
-import { measures, neverReceived, ONLY_CREDITS, num, revenueOrders, rows, type Measures } from "./revenue.ts";
+import { measures, unconfirmed, ONLY_CREDITS, num, revenueOrders, rows, type Measures } from "./revenue.ts";
 
 type Source = Db | Tx;
 
@@ -17,9 +17,9 @@ export const hasStarted = async (db: Source) =>
   (await rows<{ started: boolean }>(db, sql`select exists (${revenueOrders()}) or exists (select 1 from credit_movements where received_on is not null) as started`))[0].started;
 
 /* Fora de todas as somas. `paid` são os que já estão marcados como pagos, para a equipa confirmar. */
-export const neverReceivedTotals = async (db: Source, period: Period) =>
+export const unconfirmedTotals = async (db: Source, period: Period) =>
   (await rows<Measures & { paid: number }>(db, sql`
-    with o as (${revenueOrders(period, neverReceived)})
+    with o as (${revenueOrders(period, unconfirmed)})
     select ${measures}, ${num(sql`count(*) filter (where o.payment_status = 'pago')`)} as paid from o`))[0];
 
 /* ---------- Ao longo do tempo ---------- */

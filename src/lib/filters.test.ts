@@ -24,15 +24,15 @@ test("filtros: a frase do que se procurou", () => {
 });
 
 test("pedidos: ida e volta do endereço, com links antigos", () => {
-  for (const query of ["", "?vista=anteriores&estado=recebido&zona=2", "?de=2026-10-01&ate=2026-10-31&aviso=nunca-recebidos", "?vista=arquivados&q=ana&pagamento=pago"])
+  for (const query of ["", "?vista=anteriores&estado=confirmado&zona=2", "?de=2026-10-01&ate=2026-10-31&aviso=por-confirmar", "?vista=cancelados&q=ana&pagamento=pago"])
     assert.equal(listHref(parseFilters(params(query))), `/admin/pedidos${query}`);
   assert.equal(listHref(parseFilters(params("estado=nada&zona=x&de=ontem&aviso=1"))), "/admin/pedidos");
   assert.equal(listHref(parseFilters(params("vista=anteriores&q=ana&zona=2&ate=2026-10-31&pagina=3")), noOrderFilters), "/admin/pedidos?vista=anteriores");
   const shown = (query: string) => orderFields(parseFilters(params(query)), []).filter((f) => f.value !== null).map((f) => [f.key, f.text ?? f.value]);
   assert.deepEqual(shown("de=2026-10-01&ate=2026-10-15&zona=9"), [["zona", "9"], ["entrega", "1 a 15 de outubro"]]);
   assert.deepEqual(shown("ate=2026-10-15"), [["entrega", "até 15 de outubro"]]);
-  assert.deepEqual(shown("vista=arquivados&estado=recebido"), []); // a consulta também o ignora
-  assert.deepEqual(shown("vista=arquivados&estado=recebido&q=ana"), [["estado", "recebido"]]);
+  assert.deepEqual(shown("vista=cancelados&estado=confirmado"), []); // a consulta também o ignora
+  assert.deepEqual(shown("vista=cancelados&estado=confirmado&q=ana"), [["estado", "confirmado"]]);
 });
 
 test("clientes: ida e volta do endereço, com links antigos", () => {

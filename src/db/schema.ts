@@ -308,7 +308,7 @@ export const paymentMethods = pgTable("payment_methods", {
   archivedAt: archivedAt(),
 });
 
-export const orderStatus = pgEnum("order_status", ["criado", "recebido", "aprovado", "em_preparacao", "entregue", "arquivado"]);
+export const orderStatus = pgEnum("order_status", ["criado", "confirmado", "em_preparacao", "entregue", "cancelado"]);
 export const paymentStatus = pgEnum("payment_status", ["por_combinar", "a_cobrar", "pago"]);
 
 export type AppliedPack = { label: string; packs: number[]; quantity: number; savingCents: number };
@@ -340,7 +340,7 @@ export const orders = pgTable("orders", {
   manualDiscountCents: integer().notNull().default(0), // parte de discountCents que a equipa deu à mão
   deliveryFeeCents: integer().notNull(),
   totalCents: integer().notNull(),
-  useCredits: boolean().notNull().default(false), // o cliente pediu para pagar com créditos; só se descontam ao aprovar
+  useCredits: boolean().notNull().default(false), // o cliente pediu para pagar com créditos; só se descontam ao confirmar
   creditCents: integer().notNull().default(0), // descontado agora: −(soma dos movimentos do pedido). Só settleOrder() o calcula
   tradeCreditCents: integer().notNull().default(0), // parte de creditCents que veio de trocas; o resto foi pago antes
   receivedCents: integer().notNull().default(0), // dinheiro já registado como recebido

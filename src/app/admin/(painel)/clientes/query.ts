@@ -33,5 +33,5 @@ export const frequency = (everyDays: number | null) => {
   return days === 1 ? "todos os dias" : `a cada ${days} dias`;
 };
 export const ordersLabel = (n: number) => `${n} ${n === 1 ? "encomenda" : "encomendas"}`;
-export const waitingLabel = (n: number) => `${n} ${n === 1 ? "pedido" : "pedidos"} por receber`;
+export const waitingLabel = (n: number) => `${n} ${n === 1 ? "pedido" : "pedidos"} por confirmar`;
 export const inactiveLabel = (days: number) => `Sem comprar há ${days} dias`;

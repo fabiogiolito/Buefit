@@ -9,7 +9,7 @@ import { paymentLabels, statusLabels, type OrderStatus, type PaymentStatus } fro
 import { periodLabel, unitLabel, type Period } from "../lib/period.ts";
 import type { Db, Tx } from "./index.ts";
 import { num, ONLY_CREDITS, revenueOrders, rows, type Measures } from "./revenue.ts";
-import { neverReceivedTotals, periodTotals, totalsByMethod, totalsByTime, totalsByZone } from "./stats.ts";
+import { unconfirmedTotals, periodTotals, totalsByMethod, totalsByTime, totalsByZone } from "./stats.ts";
 
 type Source = Db | Tx;
 
@@ -64,7 +64,7 @@ async function totalsCsv(db: Source, period: Period) {
   const months = await totalsByTime(db, period, "mes");
   const methods = await totalsByMethod(db, period);
   const zones = await totalsByZone(db, period, period);
-  const waiting = await neverReceivedTotals(db, period);
+  const waiting = await unconfirmedTotals(db, period);
   return toCsv(
     ["Vista", "Linha", "Encomendas", "Marmitas", "Subtotal", "Descontos", "Taxas de entrega", "Cobrado", "A cobrar", "Receita", "Créditos de troca", "Créditos pagos antes", "Desconto do cliente"],
     [
@@ -73,7 +73,7 @@ async function totalsCsv(db: Source, period: Period) {
       ...months.map((m) => line("Mês", csvText(unitLabel("mes", m.start)), m)),
       ...methods.map((m) => line("Método", csvText(m.name), m)),
       ...zones.map((z) => line("Zona", csvText(z.name), z)),
-      line("Nunca recebidos", csvText("Criados e nunca recebidos"), waiting, false),
+      line("Por confirmar", csvText("Criados, por confirmar"), waiting, false),
     ],
   );
 }

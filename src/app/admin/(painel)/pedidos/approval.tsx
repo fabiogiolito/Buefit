@@ -8,7 +8,7 @@ import { formatDate, isDay, lisbonNow, shortDay } from "@/lib/dates";
 import { formatEuro, orderNumber } from "@/lib/format";
 import { SOON_TEXT } from "@/lib/notices";
 import { menuDayWarning } from "@/lib/menu";
-import { approvalDay, approvalDays, approvalWarning, placesText, statusLabels, type OrderStatus } from "@/lib/orders";
+import { approvalDay, approvalDays, approvalWarning, placesText, statusLabels } from "@/lib/orders";
 import css from "../components/admin.module.css";
 import { run, toastError } from "../components/save";
 import { MessageText, SecondMessage } from "./[id]/message-card";
@@ -31,12 +31,12 @@ export const announceConflict = (number: string, result: StatusResult & { ok: fa
 });
 type Changed = StatusResult & { ok: true };
 export const changeDetails = ({ to, paymentStatus, credits, notice }: Changed) =>
-  [notice && SOON_TEXT, creditMessage(credits), (to === "aprovado" || to === "em_preparacao") && paymentStatus === "por_combinar" && "Falta registar o pagamento."].filter(Boolean).join(" ") || undefined;
+  [notice && SOON_TEXT, creditMessage(credits), (to === "confirmado" || to === "em_preparacao") && paymentStatus === "por_combinar" && "Falta registar o pagamento."].filter(Boolean).join(" ") || undefined;
 
 /* ---------- Abrir de qualquer sítio, como o confirm() ---------- */
 
 type Request = {
-  id: number; reference: string; to: "aprovado" | "em_preparacao";
+  id: number; reference: string; to: "confirmado" | "em_preparacao";
   /* Avisa o formulário aberto da nova versão do pedido. Se o dia mudou não se chama: o formulário tem de o reler. */
   onVersion?: (previous: string, version: string) => void;
 };
@@ -46,11 +46,11 @@ const listeners = new Set<() => void>();
 const set = (next: State) => { state = next; listeners.forEach((l) => l()); };
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
-/* Aprovar passa sempre por aqui. Numa tarefa à parte, para um menu que se fecha devolver primeiro o foco. */
+/* Confirmar passa sempre por aqui. Numa tarefa à parte, para um menu que se fecha devolver primeiro o foco. */
 export const openApproval = (request: Request) => void setTimeout(() => { if (!state?.open) set({ request, turn: (state?.turn ?? 0) + 1, open: true }); });
 const close = () => state && set({ ...state, open: false });
 
-/* Uma só, em admin-shell.tsx: dentro da linha do pedido desaparecia com ela ao aprovar. */
+/* Uma só, em admin-shell.tsx: dentro da linha do pedido desaparecia com ela ao confirmar. */
 export function Approver() {
   const current = useSyncExternalStore(subscribe, () => state, () => null);
   return current && <Approval key={current.turn} request={current.request} open={current.open} />;
@@ -59,7 +59,6 @@ export function Approver() {
 /* ---------- A janela ---------- */
 
 const ask = <T,>(work: () => Promise<T>) => run(async () => ({ ok: true as const, data: await work() }));
-const waits = (status: OrderStatus) => status === "criado" || status === "recebido";
 
 /* Repõe o estado, os créditos e o dia. */
 async function undo({ id, onVersion }: Request, { from, to, day }: Changed) {
@@ -147,7 +146,7 @@ function Approval({ request, open }: { request: Request; open: boolean }) {
     const result = reply.data;
     if (!result.ok) {
       const now = await load();
-      if (now) setNotice(`${now.status !== info.status ? `O pedido passou entretanto a “${statusLabels[now.status]}”.` : `O dia de entrega mudou entretanto para ${formatDate(now.deliveryDate)}.`} Nada foi gravado.${waits(now.status) ? " Confirma outra vez." : ""}`);
+      if (now) setNotice(`${now.status !== info.status ? `O pedido passou entretanto a “${statusLabels[now.status]}”.` : `O dia de entrega mudou entretanto para ${formatDate(now.deliveryDate)}.`} Nada foi gravado.${now.status === "criado" ? " Confirma outra vez." : ""}`);
       title.current?.focus();
       return;
     }
@@ -178,7 +177,7 @@ function Approval({ request, open }: { request: Request; open: boolean }) {
     const message = stuck && info ? info.message : done.message;
     const notified = done.result.notice && !!message; // com o pedido já anulado por outra pessoa, o aviso não sai
     return (
-      <Modal open={open} preventClose={busy} returnFocus={pageHeading} onClose={dismiss} hideClose title={heading(stuck ? `Pedido ${number}` : `${to === "aprovado" ? "Pedido aprovado" : "Pedido em preparação"} para ${day}`)}
+      <Modal open={open} preventClose={busy} returnFocus={pageHeading} onClose={dismiss} hideClose title={heading(stuck ? `Pedido ${number}` : `${to === "confirmado" ? "Pedido confirmado" : "Pedido em preparação"} para ${day}`)}
         footer={<>{!stuck && <Button aria-disabled={busy} onClick={revert}>{busy ? "A anular…" : "Anular"}</Button>}<Button variant="fill" color="primary" aria-disabled={busy} onClick={dismiss}>Fechar</Button></>}>
         <div className={css.stack}>
           {failed}
@@ -193,21 +192,21 @@ function Approval({ request, open }: { request: Request; open: boolean }) {
   }
 
   const credits = info && onApproval(info);
-  const label = to === "aprovado" ? "Aprovar" : "Passar a em preparação";
-  const ready = info && waits(info.status);
+  const label = to === "confirmado" ? "Confirmar" : "Passar a em preparação";
+  const ready = info?.status === "criado";
   const today = info?.days[0]?.date ?? lisbonNow().date;
   const warnings = ready && isDay(date) ? [approvalWarning(date, info.days, info.deliveryDate), menuDayWarning(date, info.menus)].filter(Boolean) : [];
   const places = ready && other && isDay(date) ? placesText(approvalDay(date, info.days, info.deliveryDate)) : null;
   return (
-    <Modal open={open} preventClose={busy} returnFocus={pageHeading} onClose={dismiss} hideClose title={heading(`Aprovar ${number}`)} description={info ? info.erased ? "Cliente apagado" : info.name || "Sem nome" : undefined}
+    <Modal open={open} preventClose={busy} returnFocus={pageHeading} onClose={dismiss} hideClose title={heading(`Confirmar ${number}`)} description={info ? info.erased ? "Cliente apagado" : info.name || "Sem nome" : undefined}
       footer={
         <>
-          <Button variant="ghost" aria-disabled={busy} onClick={dismiss}>{info && !ready ? "Fechar" : "Cancelar"}</Button>
-          {ready && <Button type="submit" form="aprovar" variant="fill" color="primary" aria-disabled={busy}>{busy ? "A gravar…" : credits!.creditCents ? `${label} e descontar ${formatEuro(credits!.creditCents)}` : label}</Button>}
+          <Button variant="ghost" aria-disabled={busy} onClick={dismiss}>{info && !ready ? "Fechar" : "Voltar"}</Button>
+          {ready && <Button type="submit" form="confirmar" variant="fill" color="primary" aria-disabled={busy}>{busy ? "A gravar…" : credits!.creditCents ? `${label} e descontar` : label}</Button>}
           {!info && error && <Button onClick={() => start.current()}>Tentar de novo</Button>}
         </>
       }>
-      <form id="aprovar" noValidate className={css.stack} onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      <form id="confirmar" noValidate className={css.stack} onSubmit={(e) => { e.preventDefault(); submit(); }}>
         {failed}
         {!info && !error && <Text role="status" tone="muted">A carregar…</Text>}
         {(notice || (info && !ready)) && (
@@ -229,7 +228,7 @@ function Approval({ request, open }: { request: Request; open: boolean }) {
                 <Input type="date" value={date} onChange={(e) => { setDate(e.target.value); setDateError(false); }} />
               </Field>
             )}
-            <div role="status">{warnings.length > 0 && <Banner color="warning" title={warnings.join(" ")} description="Podes aprovar na mesma." />}</div>
+            <div role="status">{warnings.length > 0 && <Banner color="warning" title={warnings.join(" ")} description="Podes confirmar na mesma." />}</div>
             {info.missedPercent > 0 && (
               <Banner color="warning" title={`Este número tem ${info.missedPercent}% de desconto.`} description="O pedido foi feito sem confirmar o cliente."
                 actionsPosition="bottom" actions={<Button href={`/admin/pedidos/${id}`} onClick={dismiss}>Abrir o pedido</Button>} />

@@ -18,7 +18,7 @@
 .guide > :last-child { flex: none; }
 
 @container (min-width: 700px) {
-  .steps { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .step { grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-2); padding: 0 var(--space-3) 0 0; }
   .step:not(:last-child)::before { inset: 13px 4px auto 34px; border-inline-start: 0; border-top: 2px solid var(--color-primary); }
   .step:is([data-state="atual"], [data-state="seguinte"], [data-state="por_fazer"])::before { border-inline-start: 0; border-top: 2px dashed var(--color-border-strong); }

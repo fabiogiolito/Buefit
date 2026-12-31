@@ -16,7 +16,7 @@ export async function getDeliveryDays(source: Db | Tx = db) {
   const today = lisbonNow(now).date;
   const exceptions = await source.select().from(deliveryExceptions).where(gte(deliveryExceptions.date, today));
   const booked = await source.select({ date: orders.deliveryDate, total: count() }).from(orders)
-    .where(and(gte(orders.deliveryDate, today), ne(orders.status, "arquivado"))).groupBy(orders.deliveryDate);
+    .where(and(gte(orders.deliveryDate, today), ne(orders.status, "cancelado"))).groupBy(orders.deliveryDate);
   return deliveryDays({ rules: row.rules, now, exceptions, booked: Object.fromEntries(booked.map((b) => [b.date, b.total])) });
 }
 

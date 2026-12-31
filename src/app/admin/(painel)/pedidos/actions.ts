@@ -50,7 +50,7 @@ export async function resendNotice(id: number): Promise<boolean> {
   return queued;
 }
 
-/* O que a janela de aprovar mostra, lido na hora em que se abre. */
+/* O que a janela de confirmar mostra, lido na hora em que se abre. */
 export async function approvalInfo(id: number) {
   await requireUser();
   const order = toId(id) && await getOrder(db, id);
@@ -151,7 +151,7 @@ export async function save(id: number, version: string, input: unknown): Promise
   return order ? { ok: true, order, credits: result.credits } : { ok: false, reason: "missing" };
 }
 
-export async function create(token: string, input: unknown): Promise<{ id: number; reference: string } | { errors: DraftErrors }> {
+export async function create(token: string, input: unknown): ReturnType<typeof createOrder> {
   const user = await requireUser();
   if (typeof token !== "string" || !isOrderToken(token)) return { errors: { items: "Recarrega a página e tenta outra vez." } };
   const draft = parseDraft(input);

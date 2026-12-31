@@ -46,7 +46,7 @@ export function CreditsCard({ order, onVersion }: { order: OrderView; onVersion:
           </dl>
         ) : order.useCredits && (!next.creditCents ? <Text size="sm">{dueCents ? "O cliente quer usar créditos, mas não tem saldo." : "O cliente quer usar créditos, mas o pedido já está pago: não se desconta nada."}</Text> : (
           <>
-            <Text size="sm">O cliente quer usar créditos. Descontam-se ao aprovar.</Text>
+            <Text size="sm">O cliente quer usar créditos. Descontam-se ao confirmar.</Text>
             <dl className={styles.totals}>
               <dt>A descontar</dt><dd>{formatEuro(next.creditCents)}</dd>
               <dt>Fica por cobrar</dt><dd>{formatEuro(next.dueCents)}</dd>

@@ -15,7 +15,7 @@ import "../print.css";
 import "./cozinha.css";
 import { ClearFilters } from "../components/filter-bar";
 import { KitchenNav } from "./kitchen-nav";
-import { kitchenHref, parseStatuses, waitingStatuses } from "./query";
+import { kitchenHref, parseStatuses } from "./query";
 
 export const metadata: Metadata = { title: "Cozinha" };
 
@@ -29,7 +29,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const statuses = parseStatuses(String(params.estados ?? ""));
   const [all, sizeRows] = await Promise.all([kitchenOrders(db, date), db.select().from(mealSizes).orderBy(asc(mealSizes.position), asc(mealSizes.id))]);
   const totals = kitchenTotals(all.filter((o) => statuses.includes(o.status)));
-  const waiting = all.filter((o) => waitingStatuses.includes(o.status));
+  const waiting = all.filter((o) => o.status === "criado");
   const included = waiting.filter((o) => statuses.includes(o.status)).length;
   const left = waiting.length - included;
 
@@ -52,7 +52,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         <KitchenNav deliveries={deliveries} today={today} date={date} statuses={statuses} />
         {left > 0 && (
           <Banner color="warning" title={left === 1 ? "1 pedido por confirmar não está incluído" : `${left} pedidos por confirmar não estão incluídos`}
-            actions={<Button href={kitchenHref(date, [...waitingStatuses, ...statuses])}>Incluir</Button>} />
+            actions={<Button href={kitchenHref(date, ["criado", ...statuses])}>Incluir</Button>} />
         )}
       </div>
       <p className="cozinha-date"><strong>{formatDate(date)} de {date.slice(0, 4)}</strong> <span>Estados: {statuses.map((s) => statusLabels[s].toLowerCase()).join(", ")}</span>{included > 0 && <span>Inclui {included === 1 ? "1 pedido" : `${included} pedidos`} por confirmar</span>}</p>
@@ -60,7 +60,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       {!all.length ? <EmptyState icon="chefHat" title="Sem pedidos para este dia" description="Escolhe outra entrega para ver o que há para produzir." />
         : totals.orders === 0 ? (
         <EmptyState icon="chefHat" title="Nenhum pedido nos estados escolhidos" description={`Há ${all.length === 1 ? "1 pedido" : `${all.length} pedidos`} neste dia noutros estados.`}
-          actions={<div className="cozinha-screen"><ClearFilters label="Incluir todos os estados" focus="[data-delivery-picker] select" href={kitchenHref(date, orderStatuses.filter((s) => s !== "arquivado"))} /></div>} />
+          actions={<div className="cozinha-screen"><ClearFilters label="Incluir todos os estados" focus="[data-delivery-picker] select" href={kitchenHref(date, orderStatuses.filter((s) => s !== "cancelado"))} /></div>} />
       ) : (
         <>
           <section>

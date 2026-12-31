@@ -59,18 +59,18 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           {history.length > 0 && (
             <>
               <Card title="Pratos preferidos">
-                {customer.dishes.length ? <Favourites items={customer.dishes} /> : <EmptyState size="sm" icon="utensils" title="Ainda sem pratos preferidos" description="Contam os pedidos recebidos que não estejam arquivados." />}
+                {customer.dishes.length ? <Favourites items={customer.dishes} /> : <EmptyState size="sm" icon="utensils" title="Ainda sem pratos preferidos" description="Contam os pedidos confirmados." />}
               </Card>
               <Card title="Ingredientes mais escolhidos" description="Nas marmitas personalizadas e nos pokes.">
-                {customer.ingredients.length ? <Favourites items={customer.ingredients} /> : <EmptyState size="sm" icon="salad" title="Ainda sem ingredientes" description="Contam só as marmitas personalizadas e os pokes dos pedidos recebidos." />}
+                {customer.ingredients.length ? <Favourites items={customer.ingredients} /> : <EmptyState size="sm" icon="salad" title="Ainda sem ingredientes" description="Contam só as marmitas personalizadas e os pokes dos pedidos confirmados." />}
               </Card>
             </>
           )}
-          <Card title="Histórico" description={history.length ? "Os arquivados e os que nunca foram recebidos não entram nas somas." : undefined}>
-            {!history.length && <EmptyState size="sm" icon="clipboardList" title="Ainda sem pedidos" description="Os pratos preferidos e a frequência aparecem depois do primeiro pedido recebido." actions={<Button href="/admin/pedidos/novo" icon="plus">Novo pedido</Button>} />}
+          <Card title="Histórico" description={history.length ? "Os cancelados e os que estão por confirmar não entram nas somas." : undefined}>
+            {!history.length && <EmptyState size="sm" icon="clipboardList" title="Ainda sem pedidos" description="Os pratos preferidos e a frequência aparecem depois do primeiro pedido confirmado." actions={<Button href="/admin/pedidos/novo" icon="plus">Novo pedido</Button>} />}
             <ol className={css.history}>
               {history.map((order) => (
-                <li key={order.id} data-archived={order.status === "arquivado"}>
+                <li key={order.id} data-cancelled={order.status === "cancelado"}>
                   <div className={css.row}>
                     <Link href={`/admin/pedidos/${order.id}`}>{orderNumber(order.reference)}</Link>
                     <Text as="span">{formatDate(order.deliveryDate, "numeric")}</Text>
@@ -92,7 +92,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           <CustomerForm sessions={customer.sessions} hasCode={!!customer.accessCodeAt} id={customer.id} version={customer.version} oldPhones={customer.oldPhones.map(formatPhone)}
             saved={{ name: customer.name ?? "", phone: formatPhone(customer.phone), notes: customer.notes, companyName: customer.companyName ?? "", discountPercent: customer.discountPercent ? String(customer.discountPercent) : "" }} />
           <EraseCustomer id={customer.id} balanceCents={customer.balanceCents} name={customer.name || "este cliente"}
-            undelivered={history.filter((o) => o.status !== "arquivado" && o.status !== "entregue").map(({ id, reference }) => ({ id, reference }))}
+            undelivered={history.filter((o) => o.status !== "cancelado" && o.status !== "entregue").map(({ id, reference }) => ({ id, reference }))}
             unpaid={history.filter((o) => o.status === "entregue" && o.paymentStatus !== "pago").map(({ id, reference }) => ({ id, reference }))} />
         </div>
       </div>

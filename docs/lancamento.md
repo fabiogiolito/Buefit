@@ -136,7 +136,7 @@ O que se gravar aqui fica gravado em produção.
 
 - [ ] **T** Página inicial, loja e `/proposta.html`, no telemóvel e no computador.
 - [ ] **E** Um pedido real completo num iPhone e outro num Android, até à mensagem no WhatsApp.
-- [ ] **E** O pedido aparece no admin. Aprovar, entregar e, no fim, **Arquivar** os de teste.
+- [ ] **E** O pedido aparece no admin. Confirmar, entregar e, no fim, **Cancelar pedido** nos de teste.
 - [ ] **E** Um link antigo verdadeiro, do WhatsApp, mostra o mesmo que mostrava.
 - [ ] **T** Pré-visualização ao partilhar `buefit.com` no WhatsApp.
 - [ ] **T** Cabeçalhos, sitemap e admin fechado:
@@ -151,7 +151,7 @@ curl -sI https://buefit.com/pedido/errado | head -1              # 404
 ### 12. Primeira semana
 
 - [ ] **T** Todos os dias: erros em *Vercel → Logs*.
-- [ ] **E** Todos os dias: pedidos em "Criado" que ninguém marcou como recebidos.
+- [ ] **E** Todos os dias: pedidos em "Criado" que ninguém confirmou.
 - [ ] **T** No fim da semana: uso da base de dados na Neon e gastos na Vercel.
 - [ ] **T** Quando estiver estável: apagar `javascript/funcoes.js` e os testes que dependem dele.
 
@@ -205,4 +205,4 @@ Os dois de pedido têm o rodapé `Para deixar de receber avisos, responde PARAR.
 
 3. [ ] **F** Preencher as cinco variáveis `WHATSAPP_…` em produção e fazer um deploy.
 4. [ ] **T** Webhook na app da Meta: endereço `https://buefit.com/api/whatsapp`, a palavra de `WHATSAPP_VERIFY_TOKEN`, e subscrever `messages`.
-5. [ ] **E** Depois do lançamento: ligar os avisos em **Loja**, fazer um pedido real com o próprio número, aprová-lo e confirmar que o aviso passa a "Entregue". Se não passar, voltar a desligá-los.
+5. [ ] **E** Depois do lançamento: ligar os avisos em **Loja**, fazer um pedido real com o próprio número, confirmá-lo no admin e ver se o aviso passa a "Entregue". Se não passar, voltar a desligá-los.

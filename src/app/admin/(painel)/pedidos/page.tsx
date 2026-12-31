@@ -26,7 +26,7 @@ export const metadata: Metadata = { title: "Pedidos" };
 const empty = {
   proximos: { title: "Sem entregas de hoje em diante", description: "Os pedidos da loja aparecem aqui sozinhos. Também podes registar um à mão." },
   anteriores: { title: "Sem pedidos anteriores", description: "Os pedidos passam para aqui depois do dia de entrega." },
-  arquivados: { title: "Sem pedidos arquivados", description: "Os pedidos que arquivares ficam guardados aqui." },
+  cancelados: { title: "Sem pedidos cancelados", description: "Os pedidos que cancelares ficam guardados aqui." },
 };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -58,12 +58,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         <Text size="title" as="h1">Pedidos</Text>
         <Button href="/admin/pedidos/novo" icon="plus" variant="fill" color="primary">Novo pedido</Button>
       </div>
-      {alerts.neverReceived > 0 && notice("nunca-recebidos", plural(alerts.neverReceived, "pedido criado que nunca foi recebido", "pedidos criados que nunca foram recebidos"))}
+      {alerts.unconfirmed > 0 && notice("por-confirmar", plural(alerts.unconfirmed, "pedido por confirmar", "pedidos por confirmar"))}
       {alerts.leftOpen > 0 && notice("por-fechar", plural(alerts.leftOpen, "pedido com entrega passada por fechar", "pedidos com entrega passada por fechar"))}
       {alerts.failedNotices > 0 && notice("avisos-falhados", plural(alerts.failedNotices, "pedido com avisos que falharam", "pedidos com avisos que falharam"))}
       <OrderFilters filters={filters} zones={allZones} />
       <Text size="sm" tone="muted" role="status">
-        {(total > 0 || filters.page === 1) && `${plural(total, "pedido", "pedidos")}${filters.search && ` para “${filters.search}”, em todas as datas e arquivados`}`}
+        {(total > 0 || filters.page === 1) && `${plural(total, "pedido", "pedidos")}${filters.search && ` para “${filters.search}”, em todas as datas e com os cancelados`}`}
       </Text>
 
       {orders.length === 0 && (
@@ -99,9 +99,9 @@ function OrderRow({ order, now, asked }: { order: ListedOrder; now: Date; asked:
         <Link href={`/admin/pedidos/${order.id}`}><span className={styles.number}>{orderNumber(order.reference)}</span> {name}</Link>
         {order.companyName && <Text size="sm" tone="muted">{order.companyName}</Text>}
         <div className={styles.badges}><StatusBadge status={order.status} /><PaymentBadge status={order.paymentStatus} /><PhoneBadge verified={phoneVerified} asked={asked} />
-          {useCredits && !isConfirmed(status) && status !== "arquivado" && <Badge color="primary" variant="outline">Quer usar créditos</Badge>}
+          {useCredits && !isConfirmed(status) && status !== "cancelado" && <Badge color="primary" variant="outline">Quer usar créditos</Badge>}
         </div>
-        {order.status === "criado" && <Text size="sm" className={styles.waiting}>Criado {timeAgo(order.createdAt, now)}, por receber</Text>}
+        {order.status === "criado" && <Text size="sm" className={styles.waiting}>Criado {timeAgo(order.createdAt, now)}, por confirmar</Text>}
       </div>
       <ul className={styles.items}>
         {order.items.map((item, i) => (

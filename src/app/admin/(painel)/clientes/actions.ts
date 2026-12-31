@@ -236,7 +236,7 @@ export async function erase(id: number, typed: string): Promise<Result> {
   return attempt(async () => {
     if (typed !== "APAGAR") throw new ActionError("Escreve APAGAR para confirmar.", { typed: "Escreve APAGAR para confirmar." });
     const result = await db.transaction((tx) => eraseCustomer(tx, readId(id)));
-    if (!result.ok) throw new ActionError(result.reason === "missing" ? GONE : "Este cliente tem pedidos por entregar. Entrega-os ou arquiva-os primeiro.");
+    if (!result.ok) throw new ActionError(result.reason === "missing" ? GONE : "Este cliente tem pedidos por entregar. Entrega-os ou cancela-os primeiro.");
     return undefined;
   });
 }

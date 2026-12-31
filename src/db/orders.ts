@@ -19,7 +19,7 @@ import { customerByPhone, findOrCreateCustomer, lockCustomers } from "./customer
 import { type CustomerAddress, listAddresses, rememberAddress } from "./addresses.ts";
 import type { Db, Tx } from "./index.ts";
 import { failedNotice, orderNotices, queueNotice } from "./notices.ts";
-import { neverReceived } from "./revenue.ts";
+import { unconfirmed } from "./revenue.ts";
 import * as t from "./schema.ts";
 import { digitsOf, plain, plainSql } from "./search.ts";
 
@@ -181,7 +181,7 @@ const menusOf = async (db: Source, menuItemIds: number[]): Promise<(Week & Perio
     .from(t.weeklyMenuItems).innerJoin(t.weeklyMenus, eq(t.weeklyMenus.id, t.weeklyMenuItems.menuId)).where(inArray(t.weeklyMenuItems.id, menuItemIds))
   : [];
 
-/* O que a janela de aprovar acrescenta ao pedido: de onde veio e os menus dos pratos. */
+/* O que a janela de confirmar acrescenta ao pedido: de onde veio e os menus dos pratos. */
 export async function approvalDetails(db: Source, id: number) {
   const [row] = await db.select({ key: t.orders.idempotencyKey }).from(t.orders).where(eq(t.orders.id, id));
   const items = await db.select({ menuItemId: t.orderItems.menuItemId }).from(t.orderItems).where(eq(t.orderItems.orderId, id));
@@ -197,7 +197,7 @@ export async function previewDraft(db: Source, orderId: number | null, draft: Or
   const menus = await menusOf(db, lines.flatMap((l) => l.menuItemId ?? []));
   return { errors, lines: lines.map(viewLine), menus, amounts, discountPercent,
     customer: customer ? { name: customer.name, addresses: await listAddresses(db, customer.id), balanceCents: (await balanceOf(db, customer.id)).totalCents } : null,
-    savedDate: row && row.status !== "arquivado" ? row.deliveryDate : null };
+    savedDate: row && row.status !== "cancelado" ? row.deliveryDate : null };
 }
 
 /* ---------- Gravar ---------- */
@@ -232,23 +232,27 @@ export async function freeReference(db: Source, draw = randomReference): Promise
   }
 }
 
-/* `token` nasce na página do formulário, já com a referência, e é único: um toque duplo devolve o pedido já criado. */
-export async function createOrder(tx: Tx, draft: OrderDraft, token: string, userId: number): Promise<{ id: number; reference: string } | { errors: DraftErrors }> {
+/* Um pedido registado à mão nasce confirmado, porque o dia já foi combinado com o cliente, e desconta logo os créditos.
+   `token` nasce na página do formulário, já com a referência, e é único: um toque duplo devolve o pedido já criado e não desconta outra vez.
+   `credits` só vem quando houve créditos descontados. */
+export async function createOrder(tx: Tx, draft: OrderDraft, token: string, userId: number): Promise<{ id: number; reference: string; credits?: CreditChange } | { errors: DraftErrors }> {
   const { errors, lines, amounts, phone, zone } = await resolveDraft(tx, draft, null);
   if (Object.keys(errors).length || !phone || !zone) return { errors };
   const customer = await findOrCreateCustomer(tx, phone, draft.name);
   const [order] = await tx.insert(t.orders).values({
-    reference: tokenReference(token), token, status: "recebido", customerId: customer.id, customerName: draft.name, customerPhone: phone,
+    reference: tokenReference(token), token, status: "confirmado", customerId: customer.id, customerName: draft.name, customerPhone: phone,
     zoneId: zone.id, zoneName: zone.name, address: draft.address, notes: draft.notes || null, internalNotes: draft.internalNotes || null,
     deliveryDate: draft.deliveryDate, useCredits: draft.useCredits, ...amountColumns(amounts),
-  }).onConflictDoNothing({ target: t.orders.token }).returning({ id: t.orders.id, reference: t.orders.reference });
+  }).onConflictDoNothing({ target: t.orders.token }).returning();
   if (!order) return (await tx.select({ id: t.orders.id, reference: t.orders.reference }).from(t.orders).where(eq(t.orders.token, token)))[0];
 
   if (!customer.name) await tx.update(t.customers).set({ name: draft.name }).where(eq(t.customers.id, customer.id));
   await rememberAddress(tx, customer.id, { address: draft.address, zoneId: zone.id });
-  await tx.insert(t.orderStatusHistory).values({ orderId: order.id, toStatus: "recebido", userId });
+  await tx.insert(t.orderStatusHistory).values([{ orderId: order.id, toStatus: "criado", userId }, { orderId: order.id, fromStatus: "criado", toStatus: "confirmado", userId }]);
   for (const [i, line] of lines.entries()) await insertLine(tx, order.id, line, i);
-  return order;
+  const { columns, credits } = await settleOrder(tx, order, order, true, userId);
+  if (credits.afterCents) await tx.update(t.orders).set(columns).where(eq(t.orders.id, order.id));
+  return { id: order.id, reference: order.reference, ...(credits.afterCents && { credits }) };
 }
 
 /* `credits` só vem quando houve créditos devolvidos. */
@@ -301,7 +305,7 @@ export type StatusResult =
 export type DayChange = { from: string; to: string };
 
 /* Muda o estado só se ainda for `from`. Anular é a mesma função ao contrário.
-   Ao confirmar descontam-se os créditos pedidos; ao arquivar ou voltar atrás devolvem-se.
+   Ao confirmar descontam-se os créditos pedidos; ao cancelar ou voltar a criado devolvem-se.
    `day` muda também o dia de entrega, só se ainda for `day.from`; quem chama já tem lockDeliveryDate() do dia novo. */
 export async function changeStatus(db: Source, id: number, from: OrderStatus, to: OrderStatus, userId: number | null, day?: DayChange): Promise<StatusResult> {
   return db.transaction(async (tx) => {
@@ -315,18 +319,18 @@ export async function changeStatus(db: Source, id: number, from: OrderStatus, to
       ...(day && day.to !== day.from && { deliveryDate: day.to, ...dayColumns }), // são de cada dia
     }).where(and(eq(t.orders.id, id), eq(t.orders.status, from))).returning();
     await tx.insert(t.orderStatusHistory).values({ orderId: id, fromStatus: from, toStatus: to, userId });
-    // Repor um arquivado não é aprovar, e um pedido já entregue não precisa de confirmação.
-    const notice = !isConfirmed(from) && from !== "arquivado" && isConfirmed(to) && to !== "entregue" && await queueNotice(tx, after, "confirmado");
+    // Repor um cancelado não é confirmar, e um pedido já entregue não precisa de confirmação.
+    const notice = !isConfirmed(from) && from !== "cancelado" && isConfirmed(to) && to !== "entregue" && await queueNotice(tx, after, "confirmado");
     return { ok: true, from, to, paymentStatus: after.paymentStatus, credits, notice, ...(day && { day }), previousVersion: versionOf(before), version: versionOf(after) };
   });
 }
 
-/* Devolve um pedido arquivado (ou entregue) ao estado que tinha antes, lido do histórico. */
-export async function restoreOrder(db: Source, id: number, userId: number, status: "arquivado" | "entregue" = "arquivado"): Promise<StatusResult> {
+/* Devolve um pedido cancelado (ou entregue) ao estado que tinha antes, lido do histórico. */
+export async function restoreOrder(db: Source, id: number, userId: number, status: "cancelado" | "entregue" = "cancelado"): Promise<StatusResult> {
   const [last] = await db.select({ from: t.orderStatusHistory.fromStatus }).from(t.orderStatusHistory)
     .where(and(eq(t.orderStatusHistory.orderId, id), eq(t.orderStatusHistory.toStatus, status)))
     .orderBy(desc(t.orderStatusHistory.id)).limit(1);
-  return changeStatus(db, id, status, last?.from ?? "recebido", userId);
+  return changeStatus(db, id, status, last?.from ?? (status === "entregue" ? "confirmado" : "criado"), userId);
 }
 
 /* receivedCents só serve para desfazer uma cobrança: repõe o que já estava recebido antes dela. */
@@ -382,14 +386,14 @@ export type OrderView = NonNullable<Awaited<ReturnType<typeof getOrder>>>;
 
 export const PAGE_SIZE = 50;
 export type OrderFilters = {
-  view: "proximos" | "anteriores" | "arquivados";
+  view: "proximos" | "anteriores" | "cancelados";
   search: string;
   status: OrderStatus | null;
   payment: PaymentStatus | null;
   zoneId: number | null;
   from: string | null;
   to: string | null;
-  alert: "nunca-recebidos" | "por-fechar" | "avisos-falhados" | null;
+  alert: "por-confirmar" | "por-fechar" | "avisos-falhados" | null;
   page: number;
 };
 
@@ -399,13 +403,13 @@ export function parseFilters(params: Record<string, string | string[] | undefine
   const one = <T extends string>(key: string, options: readonly T[]) => options.find((o) => o === get(key)) ?? null;
   const day = (key: string) => (isDate(get(key)) && /^20/.test(get(key)) ? get(key) : null);
   return {
-    view: one("vista", ["proximos", "anteriores", "arquivados"]) ?? "proximos",
+    view: one("vista", ["proximos", "anteriores", "cancelados"]) ?? "proximos",
     search: get("q"),
-    status: one("estado", orderStatuses.filter((s) => s !== "arquivado")),
+    status: one("estado", orderStatuses.filter((s) => s !== "cancelado")),
     payment: one("pagamento", paymentStatuses),
     zoneId: toId(Number(get("zona"))),
     from: day("de"), to: day("ate"),
-    alert: one("aviso", ["nunca-recebidos", "por-fechar", "avisos-falhados"]),
+    alert: one("aviso", ["por-confirmar", "por-fechar", "avisos-falhados"]),
     page: Math.min(toId(Number(get("pagina"))) ?? 1, 1e6),
   };
 }
@@ -428,7 +432,7 @@ function searchCondition(search: string): SQL {
   return or(...found) ?? sql`false`;
 }
 
-const leftOpen = (today: string) => and(lt(orders.deliveryDate, today), notInArray(orders.status, ["entregue", "arquivado"]));
+const leftOpen = (today: string) => and(lt(orders.deliveryDate, today), notInArray(orders.status, ["entregue", "cancelado"]));
 
 export async function listOrders(db: Source, filters: OrderFilters, today: string) {
   const { search, alert, from, to, view } = filters;
@@ -440,19 +444,19 @@ export async function listOrders(db: Source, filters: OrderFilters, today: strin
   ];
   let newestFirst = false;
   if (search) {
-    where.push(searchCondition(search)); // em todos os pedidos, arquivados incluídos
+    where.push(searchCondition(search)); // em todos os pedidos, cancelados incluídos
     newestFirst = true;
   } else if (alert) {
-    where.push({ "por-fechar": leftOpen(today), "nunca-recebidos": neverReceived, "avisos-falhados": failedNotice(today) }[alert]);
-  } else if (view === "arquivados") {
-    where.push(eq(orders.status, "arquivado"));
+    where.push({ "por-fechar": leftOpen(today), "por-confirmar": unconfirmed, "avisos-falhados": failedNotice(today) }[alert]);
+  } else if (view === "cancelados") {
+    where.push(eq(orders.status, "cancelado"));
     newestFirst = true;
   } else {
-    where.push(ne(orders.status, "arquivado"));
+    where.push(ne(orders.status, "cancelado"));
     if (!from && !to) where.push(view === "anteriores" ? lt(orders.deliveryDate, today) : gte(orders.deliveryDate, today));
     newestFirst = view === "anteriores" && !from && !to;
   }
-  if (filters.status && (search || view !== "arquivados")) where.push(eq(orders.status, filters.status));
+  if (filters.status && (search || view !== "cancelados")) where.push(eq(orders.status, filters.status));
 
   const rows = await db.select({
     id: orders.id, reference: orders.reference, status: orders.status, paymentStatus: orders.paymentStatus, createdAt: orders.createdAt, deliveryDate: orders.deliveryDate,
@@ -477,7 +481,7 @@ export type ListedOrder = Awaited<ReturnType<typeof listOrders>>["orders"][numbe
 /* Contagens dos avisos no topo da lista. */
 export async function orderAlerts(db: Source, today: string) {
   const [row] = await db.select({
-    neverReceived: sql<number>`(count(*) filter (where ${neverReceived}))::int`,
+    unconfirmed: sql<number>`(count(*) filter (where ${unconfirmed}))::int`,
     leftOpen: sql<number>`(count(*) filter (where ${leftOpen(today)}))::int`,
   }).from(orders);
   return { ...row, failedNotices: await db.$count(orders, failedNotice(today)) };
@@ -486,7 +490,7 @@ export async function orderAlerts(db: Source, today: string) {
 /* Tudo o que há para produzir num dia. `part` diz se um componente de poke é o tipo, a base ou um ingrediente. */
 export async function kitchenOrders(db: Source, date: string) {
   const rows = await db.select({ id: orders.id, reference: orders.reference, status: orders.status, notes: orders.notes, internalNotes: orders.internalNotes }).from(orders)
-    .where(and(eq(orders.deliveryDate, date), ne(orders.status, "arquivado"))).orderBy(asc(orders.id));
+    .where(and(eq(orders.deliveryDate, date), ne(orders.status, "cancelado"))).orderBy(asc(orders.id));
   const lines = await loadLines(db, rows.map((r) => r.id));
   const kinds = new Map((await db.select({ id: t.pokeOptions.id, kind: t.pokeOptions.kind }).from(t.pokeOptions)).map((o) => [o.id, o.kind]));
   const parts = { tipo: "Tipos", base: "Bases", ingrediente: "Ingredientes" };

@@ -61,13 +61,15 @@ async function fixture(tx: Tx) {
   return { user, category, dish, otherZone, ref, draft, edit, token, id: created.id, read };
 }
 
-test("criar: totais do servidor, nasce recebido e um toque duplo não cria dois", options, inTransaction(async (tx) => {
+test("criar: totais do servidor, nasce confirmado e um toque duplo não cria dois", options, inTransaction(async (tx) => {
   const { user, draft, token, id, read } = await fixture(tx);
   const order = await read();
-  assert.equal(order.status, "recebido");
+  assert.equal(order.status, "confirmado");
   assert.ok(isOrderToken(order.token) && order.token === token && token.startsWith(`${order.reference}-`)); // o link mostra o número
   for (const wrong of [order.reference, token.slice(0, -1), `${token}A`, token.replace("-", "")]) assert.equal(isOrderToken(wrong), false, wrong);
-  assert.deepEqual(order.history.map((h) => [h.from, h.to, h.by]), [[null, "recebido", "Teste"]]);
+  assert.deepEqual(order.history.map((h) => [h.from, h.to, h.by]), [["criado", "confirmado", "Teste"], [null, "criado", "Teste"]]);
+  assert.equal(order.history[0].at.getTime(), order.history[1].at.getTime());
+  assert.equal(await tx.$count(t.orderNotices, eq(t.orderNotices.orderId, id)), 0);
   assert.deepEqual([order.amounts.subtotalCents, order.amounts.packDiscountCents, order.amounts.manualDiscountCents, order.amounts.totalCents], [7600, 200, 100, 7700]);
   assert.deepEqual(await createOrder(tx, parseDraft(draft), token, user.id), { id, reference: order.reference });
 
@@ -118,58 +120,71 @@ test("mudar o telemóvel liga a outro cliente sem lhe mudar o nome", options, in
   assert.equal((await tx.select().from(t.customers).where(eq(t.customers.id, other.id)))[0].name, "Nome guardado");
 }));
 
-test("estados: conflito, anular, arquivar e repor", options, inTransaction(async (tx) => {
+test("estados: conflito, anular, cancelar e repor", options, inTransaction(async (tx) => {
   const { user, id, read } = await fixture(tx);
-  assert.equal((await changeStatus(tx, id, "recebido", "aprovado", user.id)).ok, true);
-  assert.deepEqual(await changeStatus(tx, id, "recebido", "em_preparacao", user.id), { ok: false, current: "aprovado" });
-  assert.equal((await changeStatus(tx, id, "aprovado", "arquivado", user.id)).ok, true);
+  assert.deepEqual(await changeStatus(tx, id, "criado", "em_preparacao", user.id), { ok: false, current: "confirmado" });
+  assert.equal((await changeStatus(tx, id, "confirmado", "cancelado", user.id)).ok, true);
   const restored = await restoreOrder(tx, id, user.id);
   assert.ok(restored.ok);
-  assert.equal(restored.to, "aprovado");
-  assert.deepEqual(await restoreOrder(tx, id, user.id), { ok: false, current: "aprovado" });
-  assert.deepEqual((await read()).history.map((h) => h.to), ["aprovado", "arquivado", "aprovado", "recebido"]);
+  assert.equal(restored.to, "confirmado");
+  assert.deepEqual(await restoreOrder(tx, id, user.id), { ok: false, current: "confirmado" });
+  assert.deepEqual((await read()).history.map((h) => h.to), ["confirmado", "cancelado", "confirmado", "criado"]);
 }));
 
-test("aprovar para outro dia: limpa a rota e o lembrete, recusa se o dia mudou e anular repõe tudo", options, inTransaction(async (tx) => {
+test("confirmar para outro dia: limpa a rota e o lembrete, recusa se o dia mudou e anular repõe tudo", options, inTransaction(async (tx) => {
   const { user, id, draft } = await fixture(tx);
   const row = async () => (await tx.select().from(t.orders).where(eq(t.orders.id, id)))[0];
   const customerId = (await row()).customerId!;
   await addMovement(tx, { customerId, kind: "atribuicao", source: "troca", amountCents: 1000, paid: null, note: null, key: randomUUID(), userId: user.id });
-  await setUseCredits(tx, id, true, user.id);
   await saveRoute(tx, draft.deliveryDate, [id]);
   await markReminder(tx, id, user.id);
+  await changeStatus(tx, id, "confirmado", "criado", user.id);
+  await setUseCredits(tx, id, true, user.id);
   const [from, to] = [draft.deliveryDate, addDays(draft.deliveryDate, 2)];
 
   // O mesmo dia: a rota e o lembrete ficam.
-  const same = await changeStatus(tx, id, "recebido", "aprovado", user.id, { from, to: from });
+  const same = await changeStatus(tx, id, "criado", "confirmado", user.id, { from, to: from });
   assert.ok(same.ok);
   assert.ok((await row()).routePosition && (await row()).reminderSentAt);
-  await changeStatus(tx, id, "aprovado", "recebido", user.id);
+  await changeStatus(tx, id, "confirmado", "criado", user.id);
 
-  const moved = await changeStatus(tx, id, "recebido", "aprovado", user.id, { from, to });
+  const moved = await changeStatus(tx, id, "criado", "confirmado", user.id, { from, to });
   assert.ok(moved.ok);
   assert.deepEqual(moved.day, { from, to });
   const after = await row();
-  assert.deepEqual([after.status, after.deliveryDate, after.creditCents, after.routePosition, after.reminderSentAt, after.reminderUserId], ["aprovado", to, 1000, null, null, null]);
+  assert.deepEqual([after.status, after.deliveryDate, after.creditCents, after.routePosition, after.reminderSentAt, after.reminderUserId], ["confirmado", to, 1000, null, null, null]);
 
   // Quem tinha o dia antigo à frente não grava nada.
-  assert.deepEqual(await changeStatus(tx, id, "aprovado", "recebido", user.id, { from, to }), { ok: false, current: "aprovado", dayChanged: true });
-  assert.equal((await row()).status, "aprovado");
+  assert.deepEqual(await changeStatus(tx, id, "confirmado", "criado", user.id, { from, to }), { ok: false, current: "confirmado", dayChanged: true });
+  assert.equal((await row()).status, "confirmado");
 
-  assert.ok((await changeStatus(tx, id, "aprovado", "recebido", user.id, { from: to, to: from })).ok);
+  assert.ok((await changeStatus(tx, id, "confirmado", "criado", user.id, { from: to, to: from })).ok);
   const undone = await row();
-  assert.deepEqual([undone.status, undone.deliveryDate, undone.creditCents], ["recebido", from, 0]);
+  assert.deepEqual([undone.status, undone.deliveryDate, undone.creditCents], ["criado", from, 0]);
   assert.equal((await balanceOf(tx, customerId)).totalCents, 1000);
 }));
 
 test("entregar e desfazer: volta ao estado anterior e repetir não cria histórico", options, inTransaction(async (tx) => {
   const { user, id, read } = await fixture(tx);
-  await changeStatus(tx, id, "recebido", "em_preparacao", user.id);
+  await changeStatus(tx, id, "confirmado", "em_preparacao", user.id);
   for (const delivered of [true, true, false, false]) assert.deepEqual(await setDelivered(tx, id, delivered, user.id), { ok: true });
-  assert.deepEqual((await read()).history.map((h) => h.to), ["em_preparacao", "entregue", "em_preparacao", "recebido"]);
-  await changeStatus(tx, id, "em_preparacao", "arquivado", user.id);
-  assert.deepEqual(await setDelivered(tx, id, true, user.id), { ok: false, current: "arquivado" });
+  assert.deepEqual((await read()).history.map((h) => h.to), ["em_preparacao", "entregue", "em_preparacao", "confirmado", "criado"]);
+  await changeStatus(tx, id, "em_preparacao", "cancelado", user.id);
+  assert.deepEqual(await setDelivered(tx, id, true, user.id), { ok: false, current: "cancelado" });
   assert.deepEqual(await markPaid(tx, id, null), { ok: false, reason: "estado" });
+}));
+
+test("rota: só a partir de confirmado", options, inTransaction(async (tx) => {
+  const { user, id, draft } = await fixture(tx);
+  const row = async () => (await tx.select().from(t.orders).where(eq(t.orders.id, id)))[0];
+  await changeStatus(tx, id, "confirmado", "criado", user.id);
+  await saveRoute(tx, draft.deliveryDate, [id]);
+  assert.equal((await row()).routePosition, null);
+  assert.equal(await markReminder(tx, id, user.id), false);
+  assert.deepEqual(await setDelivered(tx, id, true, user.id), { ok: false, current: "criado" });
+  await changeStatus(tx, id, "criado", "confirmado", user.id);
+  await saveRoute(tx, draft.deliveryDate, [id]);
+  assert.ok((await row()).routePosition);
 }));
 
 test("cobrar: pede o método se faltar e repetir não muda nada", options, inTransaction(async (tx) => {
@@ -252,7 +267,7 @@ test("pagamento: pago regista a data, sair de pago limpa-a", options, inTransact
 
 test("pesquisa por número, nome sem acentos e telemóvel parcial", options, inTransaction(async (tx) => {
   const { user, id } = await fixture(tx);
-  await changeStatus(tx, id, "recebido", "arquivado", user.id);
+  await changeStatus(tx, id, "confirmado", "cancelado", user.id);
   const found = async (q: string) => (await listOrders(tx, parseFilters({ q }), lisbonNow().date)).orders.some((o) => o.id === id);
   for (const q of [String(id), `#${String(id).padStart(4, "0")}`, "conceicao", "AVILA conc", "900 000 999", "+351 900000999", "00351900000999", "0000999"]) assert.equal(await found(q), true, q);
   for (const q of [`#${id + 1}`, "%", "conceicao silva", "900000997"]) assert.equal(await found(q), false, q);
@@ -311,14 +326,13 @@ test("aplicar e tirar o desconto num pedido com créditos: a diferença volta ao
   await tx.update(t.customers).set({ discountPercent: 10 }).where(eq(t.customers.id, customerId!));
   await tx.update(t.orders).set({ phoneVerified: false }).where(eq(t.orders.id, id));
   await setUseCredits(tx, id, true, user.id);
-  await changeStatus(tx, id, "recebido", "aprovado", user.id);
   const state = async () => { const o = await read(); return [o.amounts.totalCents, o.creditCents, o.dueCents, (await balanceOf(tx, customerId!)).totalCents]; };
   const save = async (applyDiscount: boolean) => assert.ok((await updateOrder(tx, id, (await read()).version, parseDraft({ ...edit, useCredits: true, applyDiscount }), user.id)).ok);
   assert.deepEqual(await state(), [7700, 7700, 0, 0]);
   await save(true);
   assert.deepEqual(await state(), [6960, 6960, 0, 740]);
   await save(false);
-  assert.deepEqual(await state(), [7700, 6960, 740, 740]); // como sempre, subir o total de um pedido aprovado não desconta mais créditos
+  assert.deepEqual(await state(), [7700, 6960, 740, 740]); // como sempre, subir o total de um pedido confirmado não desconta mais créditos
 }));
 
 /* Verificação do formato antigo: ver codeChecksum em src/lib/legacy-orders.ts. */

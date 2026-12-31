@@ -29,15 +29,15 @@ export function OrderFilters({ filters: applied, zones }: { filters: Filters; zo
     go({ ...(search !== filters.search && { search, alert: null }), ...patch });
   };
 
-  const replacesView = !!(filters.from || filters.to) && filters.view !== "arquivados";
+  const replacesView = !!(filters.from || filters.to) && filters.view !== "cancelados";
   return (
     <div className={styles.filters} aria-busy={pending}>
       <Segmented
         aria-label="Vista"
         block
-        items={[{ value: "proximos", label: "Próximos" }, { value: "anteriores", label: "Anteriores" }, { value: "arquivados", label: "Arquivados" }]}
+        items={[{ value: "proximos", label: "Próximos" }, { value: "anteriores", label: "Anteriores" }, { value: "cancelados", label: "Cancelados" }]}
         value={filters.search || filters.alert || replacesView ? "" : filters.view}
-        onChange={(view) => go({ view: view as Filters["view"], search: "", from: null, to: null, alert: null, status: view === "arquivados" ? null : filters.status })}
+        onChange={(view) => go({ view: view as Filters["view"], search: "", from: null, to: null, alert: null, status: view === "cancelados" ? null : filters.status })}
       />
       {/* A chave esquece o que se estava a escrever ao mudar de vista. */}
       <FilterBar

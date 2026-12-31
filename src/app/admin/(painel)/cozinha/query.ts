@@ -1,14 +1,11 @@
-import { orderStatuses, type OrderStatus } from "@/lib/orders";
+import { confirmedStatuses, orderStatuses, type OrderStatus } from "@/lib/orders";
 
-/* Só os confirmados. Os entregues também contam, para os totais não encolherem ao longo do dia; os arquivados nunca. */
-export const defaultStatuses: OrderStatus[] = ["aprovado", "em_preparacao", "entregue"];
-
-/* Os que a equipa ainda não aprovou. */
-export const waitingStatuses: OrderStatus[] = ["criado", "recebido"];
+/* Só os confirmados. Os entregues também contam, para os totais não encolherem ao longo do dia; os cancelados nunca. */
+const defaultStatuses: OrderStatus[] = confirmedStatuses;
 
 export function parseStatuses(value: string): OrderStatus[] {
   const list = value.split(",");
-  const chosen = orderStatuses.filter((s) => s !== "arquivado" && list.includes(s));
+  const chosen = orderStatuses.filter((s) => s !== "cancelado" && list.includes(s));
   return chosen.length ? chosen : defaultStatuses;
 }
 

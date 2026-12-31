@@ -81,6 +81,7 @@
 .created { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
 .created li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .created a { font-weight: var(--font-weight-medium); }
+.created .contact { flex: none; flex-wrap: nowrap; }
 
 /* ---- Folha da rota ---- */
 .sheet { display: none; }

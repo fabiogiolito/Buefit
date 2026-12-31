@@ -11,9 +11,7 @@ import { noticeError, noticeLabels, SOON_TEXT } from "@/lib/notices";
 import type { Result } from "@/server/admin";
 import { run } from "../../components/save";
 import { setPayment } from "../../pedidos/actions";
-import { openApproval } from "../../pedidos/approval";
 import { WhatsAppButton } from "../../pedidos/badges";
-import { confirmCredits, onApproval } from "../../pedidos/confirm-credits";
 import { changeDelivered, changeDispatched, collect, forgetReminder } from "../actions";
 import styles from "../agenda.module.css";
 import type { Delivery, Method } from "./day-route";
@@ -48,9 +46,6 @@ export const recall = (ids: number[], date: string): Reverse => async () => {
 const payment = async (id: number, patch: PaymentPatch): Promise<Result> =>
   (await setPayment(id, patch)) ? { ok: true, data: undefined } : { ok: false, error: "Esse pagamento já não é válido. Abre o pedido para o corrigir." };
 
-/* Cobrar antes de aprovar deixava os créditos por usar. */
-export const wantsCredits = (d: Delivery) => onApproval(d).creditCents > d.creditCents;
-
 type Props = { date: string; delivery: Delivery; methods: Method[]; large: boolean; place: number; onChanged: () => void };
 
 export function DeliveryCard({ date, delivery: d, methods, large, place, onChanged }: Props) {
@@ -76,10 +71,8 @@ export function DeliveryCard({ date, delivery: d, methods, large, place, onChang
       after(result.data);
     });
   };
-  const deliver = async () => {
-    if (pending || (!delivered && !(await confirmCredits(d)))) return;
+  const deliver = () =>
     act("entregue", () => changeDelivered(d.id, !delivered), (credits) => done(number, delivered ? "voltou à rota" : "entregue", redeliver(d.id, delivered), credits && creditMessage(credits)));
-  };
   const dispatch = () => act("a caminho", () => changeDispatched([d.id], date, true), ({ notices }) => {
     article.current?.focus({ preventScroll: true }); // o botão desaparece
     done(number, "a caminho", recall([d.id], date), notices ? SOON_TEXT : undefined);
@@ -120,7 +113,6 @@ export function DeliveryCard({ date, delivery: d, methods, large, place, onChang
           {covered ? "Pago com créditos" : paid ? `Pago${d.methodName ? ` · ${d.methodName}` : ""}` : d.paymentStatus === "a_cobrar" ? `A cobrar ${formatEuro(d.dueCents)}${d.methodName ? ` · ${d.methodName}` : ""}` : `${formatEuro(d.dueCents)} · pagamento por combinar`}
         </Text>
         {detail && <Text size={large ? undefined : "sm"} tone="muted" numeric>Total {formatEuro(d.totalCents)} · {detail}</Text>}
-        {wantsCredits(d) && <Text size={large ? undefined : "sm"} className={styles.warn}>Quer usar créditos: aprova o pedido antes de cobrar</Text>}
         {d.dispatched && !delivered && <Text size={large ? undefined : "sm"} weight="medium">{d.dispatched}</Text>}
         {d.notice && (d.dispatched || d.notice.state === "enviado" || d.notice.state === "entregue") && (
           <Text size={large ? undefined : "sm"} tone={d.notice.state === "falhou" ? undefined : "muted"} className={d.notice.state === "falhou" ? styles.warn : undefined}>
@@ -141,7 +133,6 @@ export function DeliveryCard({ date, delivery: d, methods, large, place, onChang
         </div>
       )}
       <div className={styles.steps}>
-        {d.status === "recebido" && <Button size={size} variant="fill" color="primary" aria-disabled={pending} onClick={() => pending || openApproval({ id: d.id, reference: d.reference, to: "aprovado" })}>Aprovar<span className="visually-hidden"> {number}</span></Button>}
         {d.canDispatch && <Button size={size} icon="truck" aria-disabled={pending} onClick={dispatch}>{pending && busy === "a caminho" ? "A gravar…" : "A caminho"}<span className="visually-hidden"> {number}</span></Button>}
         <ToggleButton size={size} variant={delivered ? "fill" : "outline"} color="primary" icon="check" pressed={delivered} aria-disabled={pending} onPressedChange={deliver}>
           {pending && busy === "entregue" ? "A gravar…" : "Entregue"}<span className="visually-hidden"> {number}</span>

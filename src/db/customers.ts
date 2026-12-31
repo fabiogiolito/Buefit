@@ -6,7 +6,7 @@ import { randomOrderToken } from "./codes.ts";
 import { digitsOf, plain, plainSql } from "./search.ts";
 import type { Db, Tx } from "./index.ts";
 import { customerNotices } from "./notices.ts";
-import { neverReceived, num, revenueOrders, rows } from "./revenue.ts";
+import { unconfirmed, num, revenueOrders, rows } from "./revenue.ts";
 import * as t from "./schema.ts";
 
 type Source = Db | Tx;
@@ -72,7 +72,7 @@ export type CustomerStats = {
   everyDays: number | null; // média de dias entre entregas; null com menos de dois dias
   daysSince: number | null; // desde a última entrega; negativo se for futura
   inactive: boolean;
-  waiting: number; // pedidos criados e nunca recebidos
+  waiting: number; // pedidos criados, por confirmar
 };
 
 /* Só os registos que ficaram; os que foram juntos a outros não aparecem. */
@@ -87,7 +87,7 @@ const customerStats = (today: string, inactiveDays: number, where?: SQL) => sql`
       min(o.delivery_date) as "firstDate", max(o.delivery_date) as "lastDate",
       (max(o.delivery_date) - min(o.delivery_date))::float8 / nullif(count(distinct o.delivery_date) - 1, 0) as "everyDays",
       ${today}::date - max(o.delivery_date) as "daysSince",
-      (select count(*)::int from ${t.orders} where ${t.orders.customerId} = c.id and ${neverReceived}) as waiting
+      (select count(*)::int from ${t.orders} where ${t.orders.customerId} = c.id and ${unconfirmed}) as waiting
     from customers c left join (${revenueOrders()}) o on o.customer_id = c.id
     where c.merged_into_id is null${where ? sql` and ${where}` : sql``} group by c.id) s`;
 
@@ -203,7 +203,7 @@ export async function mergeCustomers(tx: Tx, keepId: number, removeId: number): 
 
 /* ---------- Apagar dados pessoais ---------- */
 
-const undelivered = (status: OrderStatus) => status !== "arquivado" && status !== "entregue";
+const undelivered = (status: OrderStatus) => status !== "cancelado" && status !== "entregue";
 export type EraseResult = { ok: true } | { ok: false; reason: "missing" } | { ok: false; reason: "undelivered"; orderIds: number[] };
 
 /* Apaga o cliente, os registos que lhe foram juntos e os dados pessoais em todos os pedidos dele. Ficam o número, o dia,

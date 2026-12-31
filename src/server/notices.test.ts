@@ -41,7 +41,7 @@ describe("avisos por WhatsApp", { skip: !source && "sem Postgres local em DATABA
     const customerPhone = values.customerPhone === undefined ? `+351${phones++}` : values.customerPhone;
     const [customer] = customerPhone ? await db.insert(t.customers).values({ phone: customerPhone, name: "Maria" }).onConflictDoUpdate({ target: t.customers.phone, set: { name: "Maria" } }).returning() : [];
     const [order] = await db.insert(t.orders).values({
-      token: randomUUID(), idempotencyKey: randomUUID(), status: "recebido", customerId: customer?.id ?? null, customerName: "Maria Teste", phoneVerified: false, noticesConsent: true,
+      token: randomUUID(), idempotencyKey: randomUUID(), status: "criado", customerId: customer?.id ?? null, customerName: "Maria Teste", phoneVerified: false, noticesConsent: true,
       zoneId, zoneName: "Zona", address: "", deliveryDate: addDays(today, 3), subtotalCents: 3000, discountCents: 0, deliveryFeeCents: 0, totalCents: 3000, ...values, customerPhone,
     }).returning();
     return order;
@@ -66,48 +66,48 @@ describe("avisos por WhatsApp", { skip: !source && "sem Postgres local em DATABA
   });
   after(() => db.$client.end());
 
-  test("aprovar, anular e voltar a aprovar dentro da espera envia um só; anular e esperar não envia", async () => {
+  test("confirmar, anular e voltar a confirmar dentro da espera envia um só; anular e esperar não envia", async () => {
     const { id, token } = await make();
-    assert.equal(await move(id, "recebido", "aprovado"), true);
+    assert.equal(await move(id, "criado", "confirmado"), true);
     await send("enviado", 5);
     assert.equal(sent.length, 0); // ainda dentro da espera
-    assert.equal(await move(id, "aprovado", "recebido"), false);
-    assert.equal(await move(id, "recebido", "em_preparacao"), true); // saltar um passo também confirma
+    assert.equal(await move(id, "confirmado", "criado"), false);
+    assert.equal(await move(id, "criado", "em_preparacao"), true); // saltar um passo também confirma
     await send();
     await send();
     assert.deepEqual(sent.map((n) => [n.kind, n.token, n.params[0]]), [["confirmado", token, "Maria"]]);
     assert.deepEqual(await status(id), ["enviado"]);
 
     const other = await make();
-    await move(other.id, "recebido", "aprovado");
-    await move(other.id, "aprovado", "recebido");
+    await move(other.id, "criado", "confirmado");
+    await move(other.id, "confirmado", "criado");
     await send();
     assert.equal(sent.length, 1);
     assert.deepEqual(await status(other.id), []);
   });
 
-  test("depois de enviado não repete: nem ao anular e aprovar, nem ao arquivar e repor", async () => {
+  test("depois de enviado não repete: nem ao anular e confirmar, nem ao cancelar e repor", async () => {
     const { id } = await make();
-    await move(id, "recebido", "aprovado");
+    await move(id, "criado", "confirmado");
     await send();
-    await move(id, "aprovado", "recebido");
-    assert.equal(await move(id, "recebido", "aprovado"), false);
-    await move(id, "aprovado", "arquivado");
+    await move(id, "confirmado", "criado");
+    assert.equal(await move(id, "criado", "confirmado"), false);
+    await move(id, "confirmado", "cancelado");
     assert.ok((await restoreOrder(db, id, null!)).ok);
     await send();
     assert.equal(sent.length, 1);
 
     // Repor um pedido que nunca teve aviso também não cria um; entregar diretamente não avisa.
-    const old = await make({ status: "aprovado" });
-    await move(old.id, "aprovado", "arquivado");
+    const old = await make({ status: "confirmado" });
+    await move(old.id, "confirmado", "cancelado");
     assert.ok((await restoreOrder(db, old.id, null!)).ok);
     const direct = await make();
-    assert.equal(await move(direct.id, "recebido", "entregue"), false);
+    assert.equal(await move(direct.id, "criado", "entregue"), false);
     assert.deepEqual([await status(old.id), await status(direct.id)], [[], []]);
   });
 
   test("em simultâneo: dois envios e dois reenvios saem uma só vez", async () => {
-    for (let i = 0; i < 7; i++) await move((await make()).id, "recebido", "aprovado");
+    for (let i = 0; i < 7; i++) await move((await make()).id, "criado", "confirmado");
     await Promise.all([send({ error: "190" }), send({ error: "190" }), send({ error: "190" })]);
     assert.equal(new Set(sent.map((n) => n.id)).size, 7);
     assert.equal(sent.length, 7);
@@ -121,15 +121,15 @@ describe("avisos por WhatsApp", { skip: !source && "sem Postgres local em DATABA
 
   test("um envio que falha ou rebenta não mexe no pedido, e nunca se repete sozinho", async () => {
     const refused = await make();
-    await move(refused.id, "recebido", "aprovado");
+    await move(refused.id, "criado", "confirmado");
     await send({ error: "131026" });
     const broken = await make();
-    await move(broken.id, "recebido", "aprovado");
+    await move(broken.id, "criado", "confirmado");
     await sendDueNotices(async () => { throw new Error("rebentou"); }, later(31));
     await send();
     assert.equal(sent.length, 1);
     assert.deepEqual((await Promise.all([refused, broken].map((o) => rows(o.id)))).flat().map((n) => [n.status, n.error]), [["falhou", "131026"], ["falhou", "sem_resposta"]]);
-    assert.equal((await getOrder(db, broken.id))!.status, "aprovado");
+    assert.equal((await getOrder(db, broken.id))!.status, "confirmado");
 
     // O alerta da lista: a tentativa a decorrer conta só depois de um minuto.
     await db.update(t.orderNotices).set({ claimedAt: new Date() }).where(eq(t.orderNotices.orderId, broken.id));
@@ -142,7 +142,7 @@ describe("avisos por WhatsApp", { skip: !source && "sem Postgres local em DATABA
 
   test("atraso de mais de 12 horas não sai sozinho, mas pode reenviar-se", async () => {
     const { id } = await make();
-    await move(id, "recebido", "aprovado");
+    await move(id, "criado", "confirmado");
     await send("enviado", 12.1 * 3600);
     const [notice] = await rows(id);
     assert.deepEqual([sent.length, notice.status, notice.error], [0, "falhou", "expirou"]);
@@ -152,39 +152,38 @@ describe("avisos por WhatsApp", { skip: !source && "sem Postgres local em DATABA
   });
 
   test("quem recebe: identificado ou não; os outros casos não", async () => {
-    const approve = async (values: Parameters<typeof make>[0], from: OrderStatus = "recebido") => move((await make({ status: from, ...values })).id, from, "aprovado");
-    assert.equal(await approve({ phoneVerified: true }), true);
-    assert.equal(await approve({}), true);
-    assert.equal(await approve({}, "criado"), true); // aprovar diretamente prova que a mensagem chegou
-    assert.equal(await approve({ noticesConsent: false, idempotencyKey: null, phoneVerified: null }), false); // à mão ou importado
-    assert.equal(await approve({ noticesConsent: false }), false); // antes de a função existir
-    assert.equal(await approve({ customerPhone: null }), false); // cliente apagado
-    assert.equal(await approve({ deliveryDate: addDays(today, -1) }), false); // a entrega já passou
+    const confirm = async (values: Parameters<typeof make>[0]) => move((await make(values)).id, "criado", "confirmado");
+    assert.equal(await confirm({ phoneVerified: true }), true);
+    assert.equal(await confirm({}), true);
+    assert.equal(await confirm({ noticesConsent: false, idempotencyKey: null, phoneVerified: null }), false); // à mão ou importado
+    assert.equal(await confirm({ noticesConsent: false }), false); // antes de a função existir
+    assert.equal(await confirm({ customerPhone: null }), false); // cliente apagado
+    assert.equal(await confirm({ deliveryDate: addDays(today, -1) }), false); // a entrega já passou
     const stopped = await make();
     await db.transaction((tx) => setStopped(tx, stopped.customerId!, true));
-    assert.equal(await move(stopped.id, "recebido", "aprovado"), false);
+    assert.equal(await move(stopped.id, "criado", "confirmado"), false);
     assert.match((await getOrder(db, stopped.id))!.notices.block!, /parar/);
 
     // A equipa muda o telemóvel durante a espera: updateOrder() tira a autorização, ver orders.test.ts.
     const changed = await make();
-    await move(changed.id, "recebido", "aprovado");
+    await move(changed.id, "criado", "confirmado");
     await db.update(t.orders).set({ noticesConsent: false, phoneVerified: null }).where(eq(t.orders.id, changed.id));
     await send();
-    assert.equal(sent.length, 3);
+    assert.equal(sent.length, 2);
     assert.deepEqual(await status(changed.id), []);
   });
 
   test("desligado não cria nada, e ligar depois também não", async () => {
     await setNotices(false, true);
     const { id } = await make();
-    assert.equal(await move(id, "recebido", "aprovado"), false);
+    assert.equal(await move(id, "criado", "confirmado"), false);
     await setNotices(true, true);
     await send();
     assert.equal(sent.length, 0);
 
     // Desligar durante a espera também trava.
     const other = await make();
-    await move(other.id, "recebido", "aprovado");
+    await move(other.id, "criado", "confirmado");
     await setNotices(false, false);
     await send();
     assert.deepEqual([sent.length, await status(other.id)], [0, []]);
@@ -192,7 +191,7 @@ describe("avisos por WhatsApp", { skip: !source && "sem Postgres local em DATABA
 
   test("sem chaves fica simulado, e é definitivo", async () => {
     const { id } = await make();
-    await move(id, "recebido", "aprovado");
+    await move(id, "criado", "confirmado");
     await sendDueNotices(undefined, later(31));
     await send();
     const [notice] = (await getOrder(db, id))!.notices.list;
@@ -201,8 +200,8 @@ describe("avisos por WhatsApp", { skip: !source && "sem Postgres local em DATABA
   });
 
   test("a caminho: só hoje e na rota, sem mudar a versão; outro dia pode ter outro aviso", async () => {
-    const tomorrow = await make({ status: "aprovado", deliveryDate: addDays(today, 1) });
-    const first = await make({ status: "aprovado", deliveryDate: today });
+    const tomorrow = await make({ status: "confirmado", deliveryDate: addDays(today, 1) });
+    const first = await make({ status: "confirmado", deliveryDate: today });
     const second = await make({ status: "em_preparacao", deliveryDate: today, noticesConsent: false, idempotencyKey: null });
     const done = await make({ status: "entregue", deliveryDate: today });
     const all = [tomorrow, first, second, done].map((o) => o.id);
@@ -224,9 +223,9 @@ describe("avisos por WhatsApp", { skip: !source && "sem Postgres local em DATABA
     assert.equal(sent.length, 1);
 
     // Mudar o dia limpa a marca; de volta à rota noutro dia, sai outro.
-    await move(first.id, "aprovado", "recebido");
+    await move(first.id, "confirmado", "criado");
     const day = addDays(today, 7);
-    const moved = await changeStatus(db, first.id, "recebido", "aprovado", null, { from: today, to: day });
+    const moved = await changeStatus(db, first.id, "criado", "confirmado", null, { from: today, to: day });
     assert.ok(moved.ok);
     const [row] = await db.select().from(t.orders).where(eq(t.orders.id, first.id));
     assert.equal(row.dispatchedAt, null);
@@ -254,7 +253,7 @@ describe("avisos por WhatsApp", { skip: !source && "sem Postgres local em DATABA
 
   test("webhook: estados repetidos, fora de ordem e de uma tentativa antiga", async () => {
     const { id } = await make();
-    await move(id, "recebido", "aprovado");
+    await move(id, "criado", "confirmado");
     await send({ error: "timeout" });
     const [{ id: notice }] = await rows(id);
     assert.ok((await getOrder(db, id))!.notices.list[0].uncertain);
@@ -278,7 +277,7 @@ describe("avisos por WhatsApp", { skip: !source && "sem Postgres local em DATABA
 
     // De outro número, ou sem o nosso marcador, não conta; lixo não rebenta.
     const other = await make();
-    await move(other.id, "recebido", "aprovado");
+    await move(other.id, "criado", "confirmado");
     await send();
     const [{ id: untouched }] = await rows(other.id);
     await handleWebhook(envelope({ statuses: [{ status: "delivered", biz_opaque_callback_data: `aviso:${untouched}:1` }] }, "999"));
@@ -289,7 +288,7 @@ describe("avisos por WhatsApp", { skip: !source && "sem Postgres local em DATABA
 
   test("webhook: o estado que chega antes de o envio acabar não se perde", async () => {
     const { id } = await make();
-    await move(id, "recebido", "aprovado");
+    await move(id, "criado", "confirmado");
     await sendDueNotices(async (n) => { await report(n.id, n.attempt, "delivered"); return "enviado"; }, later(31));
     assert.deepEqual(await status(id), ["entregue"]);
   });
@@ -297,7 +296,7 @@ describe("avisos por WhatsApp", { skip: !source && "sem Postgres local em DATABA
   test("webhook: PARAR e VOLTAR confirmam uma vez e valem nos avisos à espera", async () => {
     const order = await make();
     const from = order.customerPhone!.slice(1);
-    await move(order.id, "recebido", "aprovado");
+    await move(order.id, "criado", "confirmado");
     const at = (n: number) => new Date(Date.now() - 60_000 + n * 1000);
     const texts = async (...args: Parameters<typeof write>) => (await write(...args)).replies.map((r) => [r.to, r.text.slice(0, 26)]);
     assert.deepEqual(await texts(from, "Parar.", at(1)), [[order.customerPhone, "Está feito. Não voltas a r"]]);

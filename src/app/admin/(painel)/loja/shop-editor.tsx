@@ -28,14 +28,14 @@ const external = { target: "_blank", rel: "noopener" };
 const typeNames = { alergeneo: "Alergéneos", dieta: "Dietas especiais" };
 const messageNames: Record<string, { label: string; hint: string }> = {
   order: { label: "Mensagem do pedido", hint: "O cliente envia-a ao terminar a encomenda." },
-  confirmed: { label: "Mensagem de confirmação", hint: "Aparece pronta a enviar ao aprovar um pedido que ainda falta pagar." },
+  confirmed: { label: "Mensagem de confirmação", hint: "Aparece pronta a enviar ao confirmar um pedido que ainda falta pagar." },
   confirmedPaid: { label: "Mensagem de confirmação, sem nada a pagar", hint: "Igual, para um pedido já pago ou coberto por créditos." },
   reminder: { label: "Mensagem de lembrete", hint: "A equipa envia-a antes da entrega." },
   login: { label: "Mensagem do link de entrada", hint: "A equipa envia-a ao cliente, a partir da ficha dele." },
 };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-const noticeHints: Record<NoticeKind, string> = { confirmado: "Sai 30 segundos depois de aprovares um pedido da loja.", a_caminho: "Sai 30 segundos depois de tocares em “A caminho”, na agenda do dia." };
+const noticeHints: Record<NoticeKind, string> = { confirmado: "Sai 30 segundos depois de confirmares um pedido da loja.", a_caminho: "Sai 30 segundos depois de tocares em “A caminho”, na agenda do dia." };
 
 const codesText = ({ asked, failed, lastError }: Codes) => !asked ? "Nenhum código pedido nas últimas 24 horas."
   : `Últimas 24 horas: ${asked} ${asked === 1 ? "código pedido" : "códigos pedidos"}, ${failed} ${failed === 1 ? "falhou" : "falharam"}.${lastError ? ` Último erro: ${lastError}.` : ""}`;

@@ -67,12 +67,12 @@ async function fixture(tx: Tx) {
   const own = [{ ingredient: b1.id, role: "Base", name: b1.name }, { ingredient: b1.id, role: "Acompanhamento", name: b1.name }, { ingredient: p5.id, role: "Proteína", name: p5.name }];
   const orders = {
     a: await add(ana, "2026-10-02", "Lisboa", "entregue", "pago", mbway.id, [meal(10)], 400, 200),
-    b: await add(ana, "2026-10-16", "Lisboa", "aprovado", "a_cobrar", onDelivery.id, [
+    b: await add(ana, "2026-10-16", "Lisboa", "confirmado", "a_cobrar", onDelivery.id, [
       { kind: "propria", name: "Marmita personalizada", size: "L", quantity: 2, unit: 1000, parts: own }, { kind: "simples", name: "Sopa do teste", quantity: 1, unit: 280 },
     ], 400),
-    c: await add(bruno, "2026-10-16", "Sintra", "recebido", "por_combinar", null, [{ kind: "poke", name: "Poke de Salmão", quantity: 1, unit: 1400, parts: [{ poke: salmon.id, role: "Tipo", name: "Salmão" }] }], 550),
+    c: await add(bruno, "2026-10-16", "Sintra", "confirmado", "por_combinar", null, [{ kind: "poke", name: "Poke de Salmão", quantity: 1, unit: 1400, parts: [{ poke: salmon.id, role: "Tipo", name: "Salmão" }] }], 550),
     d: await add(bruno, "2026-10-20", "Lisboa", "criado", "por_combinar", null, [meal(1)], 400),
-    e: await add(ana, "2026-10-21", "Lisboa", "arquivado", "pago", mbway.id, [{ ...meal(1), unit: 10000 }], 0),
+    e: await add(ana, "2026-10-21", "Lisboa", "cancelado", "pago", mbway.id, [{ ...meal(1), unit: 10000 }], 0),
     f: await add(bruno, "2026-09-30", "Sintra", "entregue", "pago", transfer.id, [meal(1)], 550),
   };
   return { ana, bruno, orders, mbway, onDelivery, b1, p5, salmon, add, meal };
@@ -81,12 +81,12 @@ async function fixture(tx: Tx) {
 const list = (tx: Tx, patch: Partial<Parameters<typeof listCustomers>[1]> = {}, day = today, inactiveDays = 45) =>
   listCustomers(tx, { search: "", sort: "ultima", ascending: false, only: null, credits: false, discount: false, zoneId: null, page: 1, ...patch }, day, inactiveDays);
 
-test("totais, período anterior e nunca recebidos", options, inTransaction(async (tx) => {
+test("totais, período anterior e por confirmar", options, inTransaction(async (tx) => {
   await fixture(tx);
   const total = await stats.periodTotals(tx, october);
   assert.deepEqual([total.totalCents, total.paidCents, total.dueCents, total.orders, total.meals, Math.round(total.totalCents / total.orders)], [12430, 7800, 4630, 3, 12, 4143]);
   assert.deepEqual([total.subtotalCents, total.discountCents, total.feeCents], [11280, 200, 1350]);
-  const waiting = await stats.neverReceivedTotals(tx, october);
+  const waiting = await stats.unconfirmedTotals(tx, october);
   assert.deepEqual([waiting.orders, waiting.totalCents, waiting.paid], [1, 1160, 0]);
   const before = await stats.periodTotals(tx, september);
   assert.deepEqual([before.totalCents, before.orders, before.meals], [1310, 1, 1]);
@@ -134,7 +134,7 @@ test("rankings por quantidade, com o que ninguém pediu a zero", options, inTran
   // Mudou de nome: continua a ser o mesmo ingrediente, com o nome mais recente. O mesmo prato noutra escrita também.
   const [item] = await tx.select().from(t.orderItems).where(eq(t.orderItems.orderId, orders.b));
   await tx.update(t.orderItemComponents).set({ name: "Nome novo" }).where(sql`${t.orderItemComponents.orderItemId} = ${item.id} and ${t.orderItemComponents.position} = 1`);
-  await add(bruno, "2026-10-30", "Lisboa", "recebido", "por_combinar", null, [{ ...meal(3), name: "prato do teste ", size: "L" }], 0);
+  await add(bruno, "2026-10-30", "Lisboa", "confirmado", "por_combinar", null, [{ ...meal(3), name: "prato do teste ", size: "L" }], 0);
   assert.equal((await stats.ingredientRanking(tx, october, september))[0].quantity, 4);
   assert.deepEqual((await stats.mealRanking(tx, october, september))[0].sizes, { M: 10, L: 3 });
 }));
@@ -155,7 +155,7 @@ test("exportações: a coluna total soma a receita do ecrã", options, inTransac
   const totals = await table("totais");
   const view = (name: string) => totals.filter((row) => row[0] === `"${name}"`);
   for (const name of ["Período", "Dia", "Mês", "Método", "Zona"]) assert.equal(view(name).reduce((sum, row) => sum + cents(row[9]), 0), 12430, name);
-  assert.deepEqual(view("Nunca recebidos")[0].slice(2), ["1", "1", "7,60", "0,00", "4,00", "", "", "", "", "", "0,00"]);
+  assert.deepEqual(view("Por confirmar")[0].slice(2), ["1", "1", "7,60", "0,00", "4,00", "", "", "", "", "", "0,00"]);
   for (const kind of ["pedidos", "itens", "totais", "creditos"] as const) assert.doesNotMatch(await exportKinds[kind](tx, october), /Nota da equipa|Nota interna/);
 }));
 
@@ -238,9 +238,9 @@ test("clientes: valores, ordenação, pesquisa e quem deixou de comprar", option
 
   const profile = await getCustomer(tx, ana.id, today, 45);
   assert.ok(profile?.mergedInto === null);
-  assert.deepEqual(profile.dishes[0], { name: "Prato do teste", quantity: 10 }); // o arquivado não conta
+  assert.deepEqual(profile.dishes[0], { name: "Prato do teste", quantity: 10 }); // o cancelado não conta
   assert.equal(profile.ingredients[0].quantity, 4);
-  assert.deepEqual(profile.history.map((o) => o.status), ["arquivado", "aprovado", "entregue"]);
+  assert.deepEqual(profile.history.map((o) => o.status), ["cancelado", "confirmado", "entregue"]);
 }));
 
 test("clientes: por zona e com créditos, nas contagens, na lista e nas páginas", options, inTransaction(async (tx) => {
@@ -270,7 +270,7 @@ test("estatísticas: só começam com um pedido que conte ou um carregamento", o
   assert.equal(await stats.hasStarted(tx), false);
   await add(bruno, "2026-10-20", "Lisboa", "criado", "por_combinar", null, [meal(1)], 0);
   assert.equal(await stats.hasStarted(tx), false);
-  await add(bruno, "2025-01-10", "Lisboa", "recebido", "por_combinar", null, [meal(1)], 0);
+  await add(bruno, "2025-01-10", "Lisboa", "confirmado", "por_combinar", null, [meal(1)], 0);
   assert.equal(await stats.hasStarted(tx), true);
   await tx.delete(t.orders);
   await tx.insert(t.creditMovements).values({ customerId: bruno.id, amountCents: 500, kind: "atribuicao", source: "pago_antes", paymentMethodId: mbway.id, receivedOn: "2025-01-03", key: crypto.randomUUID() });

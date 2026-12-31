@@ -9,7 +9,7 @@ test.beforeAll(freeDays);
 test("6. um dia cheio fecha na loja", async ({ page, browser }) => {
   const first = await placeOrder(page, "Capacidade Um");
   const day = first.deliveryDate;
-  const [{ booked }] = await query<{ booked: number }>("select count(*)::int as booked from orders where delivery_date = $1 and status <> 'arquivado'", [day]);
+  const [{ booked }] = await query<{ booked: number }>("select count(*)::int as booked from orders where delivery_date = $1 and status <> 'cancelado'", [day]);
 
   const team = await browser.newPage();
   await login(team);
@@ -37,7 +37,7 @@ test("6. um dia cheio fecha na loja", async ({ page, browser }) => {
   await openDays(late).first().click();
   expect((await confirmOrder(late)).deliveryDate > day).toBe(true);
   await late.context().close();
-  expect(await query("select 1 from orders where delivery_date = $1 and status <> 'arquivado'", [day])).toHaveLength(booked + 1);
+  expect(await query("select 1 from orders where delivery_date = $1 and status <> 'cancelado'", [day])).toHaveLength(booked + 1);
 });
 
 test("7. sem sessão, o admin não devolve dados", async ({ page, playwright }) => {
@@ -99,22 +99,21 @@ test("9. três códigos errados bloqueiam, mas dá para encomendar sem entrar", 
   expect((await confirmOrder(page)).status).toBe("criado");
 });
 
-test("10. aprovar para outro dia, com a mensagem e a cozinha desse dia", async ({ page }) => {
+test("10. confirmar para outro dia, com a mensagem e a cozinha desse dia", async ({ page }) => {
   const order = await placeOrder(page, "Muda de Dia");
   await login(page);
   await page.goto(`/admin/pedidos/${order.id}`);
-  await page.getByRole("main").getByRole("button", { name: /^Aprovar|^Mudar estado/ }).first().click();
-  await page.getByText("Mudar para aprovado").filter({ visible: true }).click();
-  const dialog = page.getByRole("dialog", { name: /Aprovar|aprovado/ });
+  await page.getByRole("main").getByRole("button", { name: /^Confirmar/ }).click();
+  const dialog = page.getByRole("dialog", { name: /Confirmar|confirmado/ });
   const days = dialog.getByRole("radio");
   await expect(days.first()).toBeVisible();
   const chosen = await days.evaluateAll((all) => all.findIndex((radio) => (radio as HTMLInputElement).checked));
   await dialog.locator("label").filter({ has: page.getByRole("radio") }).nth(chosen === 0 ? 1 : 0).click();
-  await dialog.getByRole("button", { name: "Aprovar", exact: true }).click();
-  await expect(dialog).toContainText("Pedido aprovado para");
+  await dialog.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await expect(dialog).toContainText("Pedido confirmado para");
   const moved = await orderByToken(order.token);
   expect(moved.deliveryDate).not.toBe(order.deliveryDate);
-  await expect(dialog).toContainText(`Pedido aprovado para ${formatDate(moved.deliveryDate)}`);
+  await expect(dialog).toContainText(`Pedido confirmado para ${formatDate(moved.deliveryDate)}`);
   await expect(dialog).toContainText(`Entregamos ${formatDate(moved.deliveryDate)}`);
   await page.goto(`/admin/cozinha?dia=${moved.deliveryDate}`);
   await expect(page.locator(".cozinha-date")).toContainText(formatDate(moved.deliveryDate));
@@ -136,11 +135,10 @@ test("11. o aviso de pedido confirmado sai uma vez, e anular a tempo não o envi
     const [kept, undone] = [await placeOrder(page, "Aviso Sim"), await placeOrder(page, "Aviso Não")];
     for (const { id } of [kept, undone]) {
       await page.goto(`/admin/pedidos/${id}`);
-      await page.getByRole("button", { name: /^Mudar estado de/ }).click();
-      await page.getByText("Mudar para aprovado").filter({ visible: true }).click();
-      const dialog = page.getByRole("dialog", { name: /Aprovar|aprovado/ });
-      await dialog.getByRole("button", { name: "Aprovar", exact: true }).click();
-      await expect(dialog).toContainText("Pedido aprovado para");
+      await page.getByRole("main").getByRole("button", { name: /^Confirmar/ }).click();
+      const dialog = page.getByRole("dialog", { name: /Confirmar|confirmado/ });
+      await dialog.getByRole("button", { name: "Confirmar", exact: true }).click();
+      await expect(dialog).toContainText("Pedido confirmado para");
       expect(await notices(id)).toEqual([{ status: "por_enviar", attempts: 0 }]);
       if (id === undone.id) {
         await dialog.getByRole("button", { name: "Anular" }).click();
@@ -199,11 +197,12 @@ test("15. um pedido abre em leitura, e só se edita depois de Editar pedido", as
   const saved = async () => (await query<{ address: string }>("select address from orders where id = $1", [order.id]))[0].address;
   const steps = main.getByRole("region", { name: "Etapas do pedido" });
 
-  await expect(steps.getByRole("listitem")).toHaveCount(5);
+  await expect(steps.getByRole("listitem")).toHaveCount(4);
   await expect(steps.locator("[aria-current=step]")).toContainText("Criado");
   await expect(main).toContainText("Rua das Flores 12");
   await expect(fields).toHaveCount(0);
-  await expect(main.getByRole("button", { name: /^Marcar recebido/ })).toHaveCount(1);
+  await expect(main.getByRole("button", { name: /^Confirmar/ })).toHaveCount(1);
+  await expect(main.getByRole("button", { name: /^Cancelar pedido/ })).toHaveCount(1);
 
   // Sem alterações, cancelar não pergunta nada, e o foco volta ao botão.
   await edit.click();
@@ -226,8 +225,11 @@ test("15. um pedido abre em leitura, e só se edita depois de Editar pedido", as
   // Mudar o estado a meio não perde o que está escrito nem dá conflito.
   await edit.click();
   await address.fill("Rua Nova 2");
-  await main.getByRole("button", { name: /^Marcar recebido/ }).click();
-  await expect(steps.locator("[aria-current=step]")).toContainText("Recebido");
+  await main.getByRole("button", { name: /^Confirmar/ }).click();
+  const dialog = page.getByRole("dialog", { name: /Confirmar|confirmado/ });
+  await dialog.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await dialog.getByRole("button", { name: "Fechar" }).click();
+  await expect(steps.locator("[aria-current=step]")).toContainText("Confirmado");
   await expect(address).toHaveValue("Rua Nova 2");
   await main.getByRole("button", { name: "Gravar alterações" }).click();
   await expect(edit).toBeFocused();
@@ -246,4 +248,37 @@ test("15. um pedido abre em leitura, e só se edita depois de Editar pedido", as
   await page.getByRole("alertdialog").getByRole("button", { name: "Descartar" }).click();
   await expect(main).toContainText("Rua da Outra Pessoa");
   expect(await saved()).toBe("Rua da Outra Pessoa");
+});
+
+test("16. cancelar: um criado sem perguntar, um confirmado só depois de confirmar, e repor devolve-o", async ({ page }) => {
+  const order = await placeOrder(page, "Cancela e Repõe");
+  await login(page);
+  await page.goto(`/admin/pedidos/${order.id}`);
+  const main = page.getByRole("main");
+  const status = () => expect.poll(async () => (await orderByToken(order.token)).status);
+  const cancel = async () => {
+    await main.getByRole("button", { name: /^Mudar estado de/ }).click();
+    await page.getByText("Cancelar pedido").filter({ visible: true }).click();
+  };
+
+  await main.getByRole("button", { name: /^Cancelar pedido/ }).click();
+  await status().toBe("cancelado");
+  await page.goto(`/pedido/${order.token}`);
+  await expect(page.getByText("Este pedido foi cancelado")).toBeVisible();
+  await page.goto(`/admin/pedidos/${order.id}`);
+  await main.getByRole("button", { name: /^Repor/ }).click();
+  await status().toBe("criado");
+
+  await main.getByRole("button", { name: /^Confirmar/ }).click();
+  const dialog = page.getByRole("dialog", { name: /Confirmar|confirmado/ });
+  await dialog.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await dialog.getByRole("button", { name: "Fechar" }).click();
+  await cancel();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Voltar" }).click();
+  await status().toBe("confirmado");
+  await cancel();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancelar pedido" }).click();
+  await status().toBe("cancelado");
+  await main.getByRole("button", { name: /^Repor/ }).click();
+  await status().toBe("confirmado");
 });

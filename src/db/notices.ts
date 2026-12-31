@@ -106,7 +106,7 @@ const currentKey = sql`${notices.key} in ('confirmado:' || ${orders.id}, 'a_cami
 
 /* Só num `where`: numa coluna de um select o Drizzle tira o nome da tabela, e `id` passava a ser o do aviso.
    Pedidos por entregar, de hoje em diante, com um aviso que falhou. Uma tentativa a decorrer não conta. */
-export const failedNotice = (today: string): SQL => and(gte(orders.deliveryDate, today), notInArray(orders.status, ["entregue", "arquivado"]), sql`exists (
+export const failedNotice = (today: string): SQL => and(gte(orders.deliveryDate, today), notInArray(orders.status, ["entregue", "cancelado"]), sql`exists (
   select 1 from ${notices} where ${notices.orderId} = ${orders.id} and ${currentKey} and ${notices.status} = 'falhou'
     and not (${notices.error} = 'sem_resposta' and ${notices.claimedAt} > now() - interval '1 minute'))`)!;
 

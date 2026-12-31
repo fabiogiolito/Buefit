@@ -24,8 +24,8 @@ export async function balanceOf(db: Source, customerId: number): Promise<Balance
   return row;
 }
 
-/* O saldo do cliente de um pedido por aprovar que quer usar créditos; 0 nos outros. Para consultas de `orders` com joins. */
-export const waitingBalance = sql<number>`case when ${t.orders.useCredits} and ${t.orders.status} in ('criado', 'recebido', 'arquivado')
+/* O saldo do cliente de um pedido por confirmar que quer usar créditos; 0 nos outros. Para consultas de `orders` com joins. */
+export const waitingBalance = sql<number>`case when ${t.orders.useCredits} and ${t.orders.status} in ('criado', 'cancelado')
   then (select coalesce(sum(b.amount_cents), 0)::float8 from credit_movements b where b.customer_id = ${t.orders.customerId}) else 0 end`;
 
 /* Se algum cliente tem saldo. É tudo o que a loja pode saber sobre créditos. */

@@ -54,7 +54,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
   let menuId: number;
   const setMenu = (startsOn: string, endsOn: string) => db.update(t.weeklyMenus).set({ startsOn, endsOn, ordersFrom: lisbonInstant(startsOn, "00:00") }).where(eq(t.weeklyMenus.id, menuId));
   const allDays = () => setMenu(addDays(today, -1), addDays(today, 60));
-  const freeDays = () => db.update(t.orders).set({ status: "arquivado" });
+  const freeDays = () => db.update(t.orders).set({ status: "cancelado" });
   const reasons = (results: OrderResult[]) => results.map((r) => (r.ok ? "ok" : r.reason)).sort();
   const setNotices = (on: boolean) => { const value = { confirmed: on, onTheWay: false }; return db.insert(t.settings).values({ key: "notices", value }).onConflictDoUpdate({ target: t.settings.key, set: { value } }); };
   const total = async () => db.$count(t.orders);
@@ -143,7 +143,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     assert.equal((await getPublicOrder(old.token))!.useCredits, false);
   });
 
-  test("corridas de créditos: dois pedidos aprovados, duas retiradas e a mesma chave ao mesmo tempo", async () => {
+  test("corridas de créditos: dois pedidos confirmados, duas retiradas e a mesma chave ao mesmo tempo", async () => {
     const { token, ...customer } = await enter("+351916000001");
     const move = (kind: "atribuicao" | "retirada", amountCents: number, key: string = randomUUID()) =>
       db.transaction((tx) => addMovement(tx, { customerId: customer.id, kind, source: "troca", amountCents, paid: null, note: null, key, userId: null }));
@@ -155,12 +155,12 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
 
     const placed = await Promise.all([18, 19].map((i) => send({ seenCustomerId: customer.publicId, date: days[i], useCredits: true }, undefined, token)));
     const ids = (await Promise.all(placed.map(orderRow))).map((o) => o.id);
-    await Promise.all(ids.map((id) => changeStatus(db, id, "criado", "aprovado", null)));
+    await Promise.all(ids.map((id) => changeStatus(db, id, "criado", "confirmado", null)));
     const credits = (await Promise.all(ids.map((id) => getOrder(db, id)))).map((o) => o!.creditCents);
     assert.deepEqual(credits.sort((a, b) => a - b), [0, 1000]);
     assert.equal(await balance(), 0);
 
-    await Promise.all(ids.flatMap((id) => [changeStatus(db, id, "aprovado", "arquivado", null), changeStatus(db, id, "aprovado", "arquivado", null)]));
+    await Promise.all(ids.flatMap((id) => [changeStatus(db, id, "confirmado", "cancelado", null), changeStatus(db, id, "confirmado", "cancelado", null)]));
     assert.equal(await balance(), 1000);
     const withdrawn = await Promise.all([move("retirada", 700), move("retirada", 700)]);
     assert.deepEqual(withdrawn.map((r) => r.ok).sort(), [false, true]);
@@ -203,7 +203,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     assert.equal(await total(), count);
   });
 
-  test("corrida: 10 pedidos para um dia com 3 vagas gravam 3; arquivar liberta uma", async () => {
+  test("corrida: 10 pedidos para um dia com 3 vagas gravam 3; cancelar liberta uma", async () => {
     const date = days[1];
     const key = randomUUID();
     const results = await Promise.all(Array.from({ length: 10 }, (_, i) => send({ date, ...(i === 0 && { key }) })));
@@ -213,7 +213,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     const row = await orderRow(saved);
     assert.deepEqual(await send({ date, key: row.idempotencyKey! }), saved); // dia cheio, mas a chave já está gravada
     assert.equal((await send({ date })).ok, false);
-    await db.update(t.orders).set({ status: "arquivado" }).where(eq(t.orders.id, row.id));
+    await db.update(t.orders).set({ status: "cancelado" }).where(eq(t.orders.id, row.id));
     assert.equal((await send({ date })).ok, true);
   });
 
@@ -368,7 +368,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     const placed = await send({ seenCustomerId: kept.publicId, date: days[27] }, undefined, gone.token);
     const { id: placedId, customerPhone } = await orderRow(placed);
     assert.equal(customerPhone, "+351917000042");
-    await db.update(t.orders).set({ status: "arquivado" }).where(eq(t.orders.customerId, kept.id));
+    await db.update(t.orders).set({ status: "cancelado" }).where(eq(t.orders.customerId, kept.id));
     assert.deepEqual(await db.transaction((tx) => eraseCustomer(tx, kept.id)), { ok: true });
     assert.deepEqual([await session(kept.token), await session(gone.token)], [null, null]);
     assert.equal(await db.$count(t.loginCodes, sql`${t.loginCodes.phone} in ('+351917000041', '+351917000042')`), 0);

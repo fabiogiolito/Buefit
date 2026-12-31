@@ -44,7 +44,7 @@ export default async function Page({ params }: { params: Promise<{ semana: strin
   /* Os dias dos pedidos que já têm itens deste menu, para avisar ao mudar as datas. */
   const ordered = await db.selectDistinct({ id: t.orders.id, date: t.orders.deliveryDate }).from(t.orders)
     .innerJoin(t.orderItems, eq(t.orderItems.orderId, t.orders.id)).innerJoin(t.weeklyMenuItems, eq(t.weeklyMenuItems.id, t.orderItems.menuItemId))
-    .where(and(eq(t.weeklyMenuItems.menuId, menu.id), ne(t.orders.status, "arquivado")));
+    .where(and(eq(t.weeklyMenuItems.menuId, menu.id), ne(t.orders.status, "cancelado")));
   const price = (categoryId: number, sizeId: number | null) => tiers.find((x) => x.categoryId === categoryId && x.sizeId === sizeId)?.priceCents ?? null;
   const now = new Date();
   return (

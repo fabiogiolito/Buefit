@@ -17,20 +17,21 @@ Para programadores: [guia técnico](docs/tecnico.md) e [lista de lançamento](do
 
 O pedido entra em **Pedidos** no momento em que o cliente o confirma, antes de a mensagem chegar ao WhatsApp. Cada um tem uma referência, por exemplo `#K7QF2M`.
 
-1. Chegou a mensagem do cliente: abre o link, carrega em **Abrir no admin** e depois em **Marcar recebido**.
-2. **Aprovar** abre uma janela com o dia de entrega. Confirma-o ou escolhe outro e carrega em **Aprovar**. A mensagem de confirmação aparece pronta a enviar.
+1. Chegou a mensagem do cliente: abre o link e carrega em **Abrir no admin**. O pedido está em "Criado", por confirmar.
+2. **Confirmar** abre uma janela com o dia de entrega. Deixa-o ou escolhe outro e carrega em **Confirmar**. A mensagem para o cliente aparece pronta a enviar. É a partir daqui que o pedido entra na cozinha, nas compras, na rota e nas estatísticas.
 3. **Iniciar preparação** quando a cozinha começa.
 4. **Marcar entregue** no fim. Na Agenda, o botão é **Entregue**.
 
-No topo de cada pedido vês as cinco etapas, com a data e quem as fez. Por baixo está o próximo passo e o botão para o fazer. No telemóvel, o botão está na barra do fundo.
+No topo de cada pedido vês as quatro etapas, com a data e quem as fez. Por baixo está o próximo passo e o botão para o fazer. No telemóvel, o botão está na barra do fundo.
 
 - O pedido abre só para ver. Para mudar itens, morada, dia ou notas: **Editar pedido** e, no fim, **Gravar alterações**. **Cancelar** deixa tudo como estava.
-- Enganaste-te? Carrega em **Anular** no aviso que aparece. Para ir para outro estado ou **Arquivar**, usa os três pontos ao lado do botão. Um pedido arquivado volta com **Repor**.
+- Enganaste-te? Carrega em **Anular** no aviso que aparece. Para ir para outro estado, usa os três pontos ao lado do botão.
+- O pedido não vai para a frente? **Cancelar pedido**. Está à vista num pedido em "Criado" e, nos outros, nos três pontos. Os créditos voltam ao cliente e o lugar no dia fica livre. O cliente não é avisado: fala com ele. **Repor** devolve o pedido ao estado em que estava.
 - O pagamento regista-se no pedido: **Registar pagamento**, escolhe **Por combinar**, **A cobrar** ou **Pago** e o método, e carrega em **Gravar pagamento**. O método que o cliente escolheu ao encomendar já vem selecionado; a escolha dele não quer dizer que pagou.
 - Para usar ou deixar de usar os créditos do cliente: **Alterar créditos** e **Gravar créditos**.
 - O **Histórico** completo está no fim da página, recolhido.
 - "Número por confirmar" quer dizer que o cliente não entrou na loja. Confirma pelo WhatsApp que é mesmo ele.
-- Um pedido que fica em "Criado" foi feito no site mas a mensagem não chegou. Fala com o cliente.
+- Um pedido que fica em "Criado" ocupa um lugar no dia, mas ainda ninguém o confirmou. Se a mensagem não chegou, fala com o cliente. O aviso no topo de **Pedidos** diz quantos são.
 
 ## Cozinha, compras e entregas do dia
 
@@ -82,7 +83,7 @@ A ficha cria-se com o primeiro pedido, ou em **Novo cliente**. Mostra o históri
 - **Moradas**: até 10 por cliente, uma delas a padrão, que vem escolhida ao encomendar. O cliente vê e muda as mesmas depois de entrar. Uma morada nova num pedido fica guardada. Mudá-las não altera os pedidos já feitos. Em **Novo pedido**, ao escrever o telemóvel, podes escolher uma delas.
 - **Desconto**: escreve a percentagem em **Preços** e grava. O cliente só vê o desconto depois de entrar na loja. Os pedidos já feitos não mudam.
 - **Link de entrada**: **Criar link de entrada** e envia-o pelo WhatsApp. O cliente entra em qualquer aparelho, vê os seus preços e créditos. Não volta a aparecer: se se perder, **Criar outro link**, e o anterior deixa de funcionar.
-- **Créditos**: **Adicionar créditos**, com a origem. *Troca* é uma oferta e conta como desconto. *Pago antes* é dinheiro que já entrou. Descontam-se ao aprovar um pedido em que o cliente os quis usar.
+- **Créditos**: **Adicionar créditos**, com a origem. *Troca* é uma oferta e conta como desconto. *Pago antes* é dinheiro que já entrou. Descontam-se ao confirmar um pedido em que o cliente os quis usar ou, num pedido à mão, ao criá-lo.
 - **Duas fichas da mesma pessoa**: **Juntar com outro cliente**.
 - **Pediu para apagar os dados**: **Apagar dados pessoais**. Não se pode desfazer.
 
@@ -90,18 +91,18 @@ A ficha cria-se com o primeiro pedido, ou em **Novo cliente**. Mostra o históri
 
 Só funcionam depois de a conta da Meta estar ligada. Ligam-se em **Loja** → **Avisos automáticos**.
 
-- "Pedido confirmado" sai 30 segundos depois de aprovares. Se carregares em **Anular** antes, não sai.
+- "Pedido confirmado" sai 30 segundos depois de confirmares. Se carregares em **Anular** antes, não sai.
 - "Pedido a caminho" sai 30 segundos depois de marcares **A caminho**.
 - O estado vê-se no pedido, em **Avisos ao cliente**. Se falhar, podes **Enviar outra vez** ou mandar a mensagem à mão.
 - O cliente pára os avisos ao responder PARAR. Ninguém lê as respostas a esse número.
 
 ## Estatísticas e exportação
 
-Escolhe o período em **Estatísticas**. Um pedido conta a partir de "Recebido", no dia da entrega. **Exportar CSV** tem quatro ficheiros: pedidos, itens, totais e créditos. Os de pedidos e créditos têm contactos de clientes: não os partilhes fora da equipa.
+Escolhe o período em **Estatísticas**. Um pedido conta a partir de "Confirmado", no dia da entrega. **Exportar CSV** tem quatro ficheiros: pedidos, itens, totais e créditos. Os de pedidos e créditos têm contactos de clientes: não os partilhes fora da equipa.
 
 ## Pedidos à mão e pedidos antigos
 
-- Encomenda por telefone ou mensagem: **Pedidos** → **Novo pedido**.
+- Encomenda por telefone ou mensagem: **Pedidos** → **Novo pedido**. Nasce logo confirmado, porque já combinaste o dia com o cliente.
 - Pedido do site antigo: na mesma página, abre **Importar um pedido antigo** e cola o link ou o código `BF-…`. Traz os itens e os preços que o cliente viu. Falta preencher o cliente, a morada e o dia. Se avisar que os pratos podem não corresponder, confirma-os com o cliente.
 
 ## Quando algo corre mal

@@ -39,8 +39,8 @@ export function NoticesCard({ order }: { order: OrderView }) {
       if (queued !== undefined) toast(queued ? { title: "O aviso está a sair", color: "success" } : { title: "Ainda não foi reenviado", description: "Entre duas tentativas tem de passar um minuto. Confirma o estado do aviso e tenta de novo.", color: "warning" });
     });
   };
-  const empty = order.status === "arquivado" ? null
-    : !isConfirmed(order.status) && on.confirmed ? "O cliente é avisado quando aprovares o pedido." : "Ainda não saiu nenhum aviso deste pedido.";
+  const empty = order.status === "cancelado" ? null
+    : !isConfirmed(order.status) && on.confirmed ? "O cliente é avisado quando confirmares o pedido." : "Ainda não saiu nenhum aviso deste pedido.";
   return (
     <Card title="Avisos ao cliente">
       <div className={css.stack}>

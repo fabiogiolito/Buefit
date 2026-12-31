@@ -5,7 +5,7 @@ import { Banner, Button, EmptyState, StatTile, Text } from "uizg";
 import { db } from "@/db";
 import { mealSizes } from "@/db/schema";
 import {
-  creditLoads, extraRanking, hasStarted, ingredientRanking, mealRanking, methodsByTime, neverReceivedTotals, periodTotals, pokeRanking, totalsByMethod, totalsByTime, totalsByZone,
+  creditLoads, extraRanking, hasStarted, ingredientRanking, mealRanking, methodsByTime, unconfirmedTotals, periodTotals, pokeRanking, totalsByMethod, totalsByTime, totalsByZone,
 } from "@/db/stats";
 import { formatDate, lisbonNow } from "@/lib/dates";
 import { formatEuro } from "@/lib/format";
@@ -34,7 +34,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const today = lisbonNow().date;
   const period = parsePeriod(params.de, params.ate, today);
   const previous = previousPeriod(period);
-  const [total, before, waiting, loads] = await Promise.all([periodTotals(db, period), periodTotals(db, previous), neverReceivedTotals(db, period), creditLoads(db, period)]);
+  const [total, before, waiting, loads] = await Promise.all([periodTotals(db, period), periodTotals(db, previous), unconfirmedTotals(db, period), creditLoads(db, period)]);
 
   const hasLoads = loads.totalCents > 0 || loads.withdrawnCents > 0;
   if (!total.orders && !hasLoads && !(await hasStarted(db))) return <NotStarted period={period} />;
@@ -49,7 +49,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         <ExportMenu period={period} />
       </div>
       <Banner icon="info" title="O que conta como receita"
-        description="Pedidos recebidos, aprovados, em preparação e entregues, pelo total com descontos e taxa de entrega, no dia de entrega. A parte paga com créditos de troca é um desconto e não conta. A parte paga com créditos pagos antes conta no dia da entrega, mas não em “Cobrado”: esse dinheiro já tinha entrado e vê-se em “Carregamentos de créditos”. Atribuir ou retirar créditos nunca muda a receita. Os arquivados ficam sempre de fora. Os criados que nunca foram recebidos aparecem à parte e não entram nas somas." />
+        description="Pedidos confirmados, em preparação e entregues, pelo total com descontos e taxa de entrega, no dia de entrega. A parte paga com créditos de troca é um desconto e não conta. A parte paga com créditos pagos antes conta no dia da entrega, mas não em “Cobrado”: esse dinheiro já tinha entrado e vê-se em “Carregamentos de créditos”. Atribuir ou retirar créditos nunca muda a receita. Os cancelados ficam sempre de fora. Os criados, por confirmar, aparecem à parte e não entram nas somas." />
       <PeriodPicker period={period} today={today} />
       <div>
         <Text weight="medium">{periodLabel(period)}</Text>
@@ -66,7 +66,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           {tile("Valor médio por encomenda", average(total), average(before), formatEuro)}
         </div>
         <Text size="sm" tone="muted">Já fora da receita: {formatEuro(total.discountCents)} em descontos{total.customerDiscountCents > 0 && `, dos quais ${formatEuro(total.customerDiscountCents)} de desconto do cliente,`} e {formatEuro(total.tradeCents)} em créditos de troca.</Text>
-        <NeverReceived waiting={waiting} href={`/admin/pedidos?aviso=nunca-recebidos&de=${period.from}&ate=${period.to}`} />
+        <Unconfirmed waiting={waiting} href={`/admin/pedidos?aviso=por-confirmar&de=${period.from}&ate=${period.to}`} />
       </section>
 
       {hasLoads && (
@@ -89,25 +89,25 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
 
 /* Antes do primeiro pedido que conte, em qualquer data: sem período nem quadros a zero. */
 async function NotStarted({ period }: { period: Period }) {
-  const waiting = await neverReceivedTotals(db, { from: "2000-01-01", to: "2099-12-31" });
+  const waiting = await unconfirmedTotals(db, { from: "2000-01-01", to: "2099-12-31" });
   return (
     <div className={css.page}>
       <div className={css.header}>
         <Text size="title" as="h1">Estatísticas</Text>
         <ExportMenu period={period} />
       </div>
-      <NeverReceived waiting={waiting} href="/admin/pedidos?aviso=nunca-recebidos" />
-      <EmptyState icon="chartColumn" title="As estatísticas começam com o primeiro pedido" description="Um pedido conta quando a equipa o marca como recebido, no dia de entrega."
+      <Unconfirmed waiting={waiting} href="/admin/pedidos?aviso=por-confirmar" />
+      <EmptyState icon="chartColumn" title="As estatísticas começam com o primeiro pedido" description="Um pedido conta quando a equipa o confirma, no dia de entrega."
         actions={<Button href="/admin/pedidos">Ver pedidos</Button>} />
     </div>
   );
 }
 
-function NeverReceived({ waiting, href }: { waiting: Awaited<ReturnType<typeof neverReceivedTotals>>; href: string }) {
+function Unconfirmed({ waiting, href }: { waiting: Awaited<ReturnType<typeof unconfirmedTotals>>; href: string }) {
   return waiting.orders > 0 && (
     <Banner color="warning"
-      title={<Link className={css.link} href={href}>Criados e nunca recebidos: {waiting.orders === 1 ? "1 pedido" : `${count(waiting.orders)} pedidos`} · {formatEuro(waiting.totalCents)}</Link>}
-      description={`Fora das somas.${waiting.paid ? ` ${waiting.paid === 1 ? "1 destes está marcado como pago" : `${waiting.paid} destes estão marcados como pagos`}: confirma se ${waiting.paid === 1 ? "foi recebido" : "foram recebidos"}.` : ""}`} />
+      title={<Link className={css.link} href={href}>Por confirmar: {waiting.orders === 1 ? "1 pedido" : `${count(waiting.orders)} pedidos`} · {formatEuro(waiting.totalCents)}</Link>}
+      description={`Fora das somas.${waiting.paid ? ` ${waiting.paid === 1 ? "1 destes está marcado como pago" : `${waiting.paid} destes estão marcados como pagos`}: vê se ${waiting.paid === 1 ? "falta confirmá-lo" : "falta confirmá-los"}.` : ""}`} />
   );
 }
 

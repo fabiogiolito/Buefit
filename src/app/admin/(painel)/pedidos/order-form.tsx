@@ -7,9 +7,10 @@ import type { DraftErrors, KnownCustomer, OrderDraft, OrderView, ViewLine } from
 import { creditMessage, isConfirmed, settle } from "@/lib/credits";
 import { euroInput, formatEuro, orderNumber } from "@/lib/format";
 import { itemTitle, missedDiscount, type OrderAmounts } from "@/lib/orders";
-import { formatPhone } from "@/lib/phone";
+import { formatPhone, normalizePhone } from "@/lib/phone";
 import { create, preview, save, type LegacyRead } from "./actions";
 import { attempt } from "../attempt";
+import { confirmCredits } from "./confirm-credits";
 import { AmountRows, ErasedCustomer, LinePrice, LineText } from "./order-parts";
 import { ItemDrawer, Quantity } from "./item-drawer";
 import type { FormOptions } from "./options";
@@ -127,11 +128,21 @@ export function OrderForm({ options, order, fresh, version, onSaved, onClose, to
     if (saving) return;
     const input = draftOf(fields, lines);
     if (!order) {
+      /* Os créditos descontam-se logo ao criar: pergunta-se com o total e o saldo de agora, e não com os da pré-visualização. */
+      if (input.useCredits) {
+        const now = await attempt(() => preview(null, input));
+        if (!now) return;
+        if (Object.keys(now.errors).length) return showErrors(now.errors);
+        if (!await confirmCredits({
+          id: 0, reference: token.split("-")[0], status: "criado", phone: normalizePhone(input.phone), phoneVerified: null, useCredits: true,
+          totalCents: now.amounts.totalCents, creditCents: 0, receivedCents: 0, balanceCents: now.customer?.balanceCents ?? 0,
+        })) return;
+      }
       const result = await attempt(() => create(token, input));
       if (!result) return;
       if ("errors" in result) return showErrors(result.errors);
       setCreated(true);
-      toast({ title: `Pedido ${orderNumber(result.reference)} criado`, color: "success" });
+      toast({ title: `Pedido ${orderNumber(result.reference)} criado e confirmado`, description: result.credits && creditMessage(result.credits), color: "success" });
       router.replace(`/admin/pedidos/${result.id}`);
       return;
     }
@@ -142,7 +153,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, onClose, to
       onClose();
       toast({ title: `${orderNumber(order.reference)} gravado`, description: [
         result.credits && creditMessage(result.credits),
-        result.order.deliveryDate !== order.deliveryDate && (result.order.status === "aprovado" || result.order.status === "em_preparacao") && "O dia mudou. Envia ao cliente a mensagem com o dia novo.",
+        result.order.deliveryDate !== order.deliveryDate && (result.order.status === "confirmado" || result.order.status === "em_preparacao") && "O dia mudou. Envia ao cliente a mensagem com o dia novo.",
       ].filter(Boolean).join(" ") || undefined, color: "success" });
     } else if (result.reason === "invalid") showErrors(result.errors);
     else setConflict(true);
@@ -153,7 +164,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, onClose, to
     onClose?.();
   };
 
-  /* Gravar um pedido só mantém ou devolve créditos. Num pedido novo mostra-se o que se vai descontar ao aprovar. */
+  /* Gravar um pedido só mantém ou devolve créditos. Num pedido novo mostra-se o que se vai descontar ao criá-lo. */
   const { totalCents } = amounts;
   const balanceCents = order ? 0 : customer?.balanceCents ?? 0;
   const { creditCents, receivedCents } = fresh ?? { creditCents: 0, receivedCents: 0 };
@@ -217,7 +228,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, onClose, to
             />
           )}
           {balanceCents > 0 && (
-            <Checkbox checked={fields.useCredits} onChange={(e) => set({ useCredits: e.target.checked })} label="Usar créditos do cliente" description={`Saldo: ${formatEuro(balanceCents)}. Descontam-se ao aprovar.`} />
+            <Checkbox checked={fields.useCredits} onChange={(e) => set({ useCredits: e.target.checked })} label="Usar créditos do cliente" description={`Saldo: ${formatEuro(balanceCents)}. Descontam-se ao criar o pedido.`} />
           )}
           <Field label="Dia de entrega" hint={errors.deliveryDate} error={!!errors.deliveryDate}><Input type="date" {...text("deliveryDate")} /></Field>
           {dayWarning && <Banner color="warning" title={dayWarning} description="Podes gravar na mesma." />}
@@ -257,7 +268,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, onClose, to
             <Input inputMode="decimal" autoComplete="off" placeholder="0,00" {...text("discount")} />
           </Field>
           <dl className={styles.totals} aria-busy={draft !== checked}>
-            <AmountRows amounts={amounts} creditCents={money.creditCents} receivedCents={receivedCents} dueCents={money.dueCents} creditsLabel={order ? undefined : "Créditos, ao aprovar"} />
+            <AmountRows amounts={amounts} creditCents={money.creditCents} receivedCents={receivedCents} dueCents={money.dueCents} />
           </dl>
           <span className="visually-hidden" role="status">Total {formatEuro(amounts.totalCents)}</span>
           {totalChanged && money.creditCents < creditCents && <Banner title={`Ao gravar, ${formatEuro(creditCents - money.creditCents)} de créditos voltam ao saldo do cliente`} />}

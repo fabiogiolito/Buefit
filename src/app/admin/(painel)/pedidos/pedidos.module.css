@@ -29,17 +29,20 @@
 .quantity { font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; }
 .where { grid-area: where; overflow-wrap: anywhere; }
 .total { grid-area: total; align-self: end; text-align: end; max-width: 9rem; }
-.actions { grid-area: actions; display: flex; gap: var(--inline-gap); }
+.actions { grid-area: actions; display: flex; align-items: start; gap: var(--inline-gap); }
 .status { display: flex; gap: var(--inline-gap); flex: 1; }
 .status > button:first-child { flex: 1; }
 .status > button:first-child :global(.button__content) { justify-content: center; }
+/* Num criado há dois botões e o menu: o principal fica com a primeira linha. */
+.status:has(> button + button) { flex-wrap: wrap; }
+.status:has(> button + button) > button { flex: 1; }
+.status:has(> button + button) > button:first-child { flex-basis: 100%; }
 .pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); }
 
 @container pedidos (min-width: 860px) {
   .filters { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
   .order { grid-template-columns: 210px minmax(0, 1fr) 150px 104px 244px; grid-template-areas: "who items where total actions"; gap: var(--space-4); padding: var(--space-3) var(--space-4); }
   .total { align-self: start; text-align: end; }
-  .actions { align-items: start; }
 }
 
 /* ---- Detalhe e novo pedido ---- */
