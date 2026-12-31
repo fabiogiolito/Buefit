@@ -4,6 +4,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { after } from "next/server";
 import { db } from "@/db";
+import { isOrderToken } from "@/db/codes";
 import { setUseCredits } from "@/db/credits";
 import { importLegacy } from "@/db/legacy-import";
 import {
@@ -152,7 +153,7 @@ export async function save(id: number, version: string, input: unknown): Promise
 
 export async function create(token: string, input: unknown): Promise<{ id: number; reference: string } | { errors: DraftErrors }> {
   const user = await requireUser();
-  if (typeof token !== "string" || !/^[\w-]{22}$/.test(token)) return { errors: { items: "Recarrega a página e tenta outra vez." } };
+  if (typeof token !== "string" || !isOrderToken(token)) return { errors: { items: "Recarrega a página e tenta outra vez." } };
   const draft = parseDraft(input);
   const result = await db.transaction(async (tx) => {
     await lockDeliveryDate(tx, draft.deliveryDate);

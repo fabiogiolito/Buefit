@@ -316,7 +316,7 @@ export type AppliedPack = { label: string; packs: number[]; quantity: number; sa
 export const orders = pgTable("orders", {
   id: id(), // interno: diria quantos pedidos há. Só aparece nos endereços do admin
   reference: text().notNull().unique().$defaultFn(randomReference), // o número que toda a gente vê: orderNumber('K7QF2M') → '#K7QF2M'. Não abre nada
-  token: text().notNull().unique(), // aleatório, para o link público (nunca usar o id)
+  token: text().notNull().unique(), // a referência e 8 caracteres ao acaso, para o link público (nunca usar o id)
   idempotencyKey: uuid().unique(), // criada no browser: repetir o mesmo envio devolve o mesmo pedido
   status: orderStatus().notNull().default("criado"),
   customerId: integer().references(() => customers.id), // null = cliente apagado (RGPD), e o pedido fica sem dados pessoais

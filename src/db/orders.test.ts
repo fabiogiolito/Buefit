@@ -7,6 +7,7 @@ import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { addDays, lisbonNow } from "../lib/dates.ts";
+import { isOrderToken, randomOrderToken } from "./codes.ts";
 import { defaultSettings } from "./settings.ts";
 import { customerDiscount } from "../lib/pricing.ts";
 import { confirmationMessage } from "../lib/messages.ts";
@@ -52,7 +53,7 @@ async function fixture(tx: Tx) {
     items: [{ id: null as number | null, ref: ref as CartRef | undefined, quantity: 10 }], deliveryDate: addDays(lisbonNow().date, 3), name: "Conceição Ávila", phone, zoneId: zone.id,
     address: "", notes: "", internalNotes: "", fee: "4,00", discount: "1,00",
   };
-  const token = randomBytes(16).toString("base64url");
+  const token = randomOrderToken();
   const created = await createOrder(tx, parseDraft(draft), token, user.id);
   assert.ok("id" in created);
   const read = async () => (await getOrder(tx, created.id))!;
@@ -64,6 +65,8 @@ test("criar: totais do servidor, nasce recebido e um toque duplo não cria dois"
   const { user, draft, token, id, read } = await fixture(tx);
   const order = await read();
   assert.equal(order.status, "recebido");
+  assert.ok(isOrderToken(order.token) && order.token === token && token.startsWith(`${order.reference}-`)); // o link mostra o número
+  for (const wrong of [order.reference, token.slice(0, -1), `${token}A`, token.replace("-", "")]) assert.equal(isOrderToken(wrong), false, wrong);
   assert.deepEqual(order.history.map((h) => [h.from, h.to, h.by]), [[null, "recebido", "Teste"]]);
   assert.deepEqual([order.amounts.subtotalCents, order.amounts.packDiscountCents, order.amounts.manualDiscountCents, order.amounts.totalCents], [7600, 200, 100, 7700]);
   assert.deepEqual(await createOrder(tx, parseDraft(draft), token, user.id), { id, reference: order.reference });
@@ -182,8 +185,8 @@ test("cobrar: pede o método se faltar e repetir não muda nada", options, inTra
 test("rota e lembrete: gravam sem mudar a versão e mudar a data limpa-os", options, inTransaction(async (tx) => {
   const { user, id, draft, edit, read } = await fixture(tx);
   const more: number[] = [];
-  for (const n of [1, 2]) {
-    const created = await createOrder(tx, parseDraft(draft), `rota-${n}-${randomBytes(6).toString("hex")}`, user.id);
+  for (let n = 0; n < 2; n++) {
+    const created = await createOrder(tx, parseDraft(draft), randomOrderToken(), user.id);
     assert.ok("id" in created);
     more.push(created.id);
   }
@@ -340,13 +343,13 @@ test("importar um pedido antigo: preços antigos, ingredientes ligados e o que n
 
   // Os preços de hoje mudam; o servidor volta a ler o código e mantém os antigos.
   await tx.update(t.priceTiers).set({ priceCents: 5000 }).where(eq(t.priceTiers.quantity, 1));
-  const created = await createOrder(tx, parseDraft({ ...draft, discount: "", legacyCode: code, items: read.lines.map((l) => ({ id: null, legacy: l.index, quantity: l.quantity })) }), "importado", user.id);
+  const created = await createOrder(tx, parseDraft({ ...draft, discount: "", legacyCode: code, items: read.lines.map((l) => ({ id: null, legacy: l.index, quantity: l.quantity })) }), randomOrderToken(), user.id);
   assert.ok("id" in created);
   assert.deepEqual((await getOrder(tx, created.id))!.lines.map((l) => l.unitPriceCents), read.lines.map((l) => l.item.unitPriceCents));
 
   // Com o desconto do cliente, sobre os preços antigos.
   await tx.update(t.customers).set({ discountPercent: 10 }).where(eq(t.customers.phone, phone));
-  const cheaper = await createOrder(tx, parseDraft({ ...draft, discount: "", applyDiscount: true, legacyCode: code, items: read.lines.map((l) => ({ id: null, legacy: l.index, quantity: l.quantity })) }), "importado-2", user.id);
+  const cheaper = await createOrder(tx, parseDraft({ ...draft, discount: "", applyDiscount: true, legacyCode: code, items: read.lines.map((l) => ({ id: null, legacy: l.index, quantity: l.quantity })) }), randomOrderToken(), user.id);
   assert.ok("id" in cheaper);
   const mine = (await getOrder(tx, cheaper.id))!;
   assert.deepEqual(mine.lines.map((l) => l.unitPriceCents), read.lines.map((l) => l.item.unitPriceCents));

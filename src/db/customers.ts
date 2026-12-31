@@ -1,8 +1,8 @@
 /* Clientes: encontrar pelo telemóvel, listar, editar, juntar e apagar. A sessão verifica-se em quem chama. */
-import { randomBytes } from "node:crypto";
 import { asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { OrderStatus } from "../lib/orders.ts";
 import { type AddressEdit, listAddresses, mergeAddresses, rememberAddress } from "./addresses.ts";
+import { randomOrderToken } from "./codes.ts";
 import { digitsOf, plain, plainSql } from "./search.ts";
 import type { Db, Tx } from "./index.ts";
 import { customerNotices } from "./notices.ts";
@@ -215,7 +215,7 @@ export async function eraseCustomer(tx: Tx, id: number): Promise<EraseResult> {
   await lockCustomers(tx, "exclusivo");
   const [customer] = await tx.select().from(t.customers).where(eq(t.customers.id, id)).for("update");
   if (!customer || customer.mergedIntoId) return { ok: false, reason: "missing" };
-  const orders = await tx.select({ id: t.orders.id, status: t.orders.status, phone: t.orders.customerPhone }).from(t.orders).where(eq(t.orders.customerId, id)).orderBy(asc(t.orders.id)).for("update");
+  const orders = await tx.select({ id: t.orders.id, reference: t.orders.reference, status: t.orders.status, phone: t.orders.customerPhone }).from(t.orders).where(eq(t.orders.customerId, id)).orderBy(asc(t.orders.id)).for("update");
   const open = orders.filter((o) => undelivered(o.status)).map((o) => o.id);
   if (open.length) return { ok: false, reason: "undelivered", orderIds: open };
 
@@ -225,7 +225,7 @@ export async function eraseCustomer(tx: Tx, id: number): Promise<EraseResult> {
   for (const order of orders) {
     await tx.update(t.orders).set({
       customerId: null, customerName: null, customerPhone: null, phoneVerified: null, noticesConsent: false, address: "", notes: null, internalNotes: null,
-      token: randomBytes(16).toString("base64url"), idempotencyKey: null, // repetir o envio antigo devolvia o link novo
+      token: randomOrderToken(order.reference), idempotencyKey: null, // repetir o envio antigo devolvia o link novo
     }).where(eq(t.orders.id, order.id));
   }
   await tx.update(t.creditMovements).set({ customerId: null, note: null }).where(eq(t.creditMovements.customerId, id));

@@ -15,6 +15,11 @@ export function parseReference(input: string): string | null {
   return only(REFERENCE).test(text) ? text : null;
 }
 
+/* 'K7QF2M-V4XN8RTB': o número do pedido, para se reconhecer o link, e 8 caracteres ao acaso (39 bits), que são o segredo. */
+export const randomOrderToken = (reference = randomReference()) => `${reference}-${randomText(8)}`;
+export const isOrderToken = (text: string) => new RegExp(`^[${ALPHABET}]{${REFERENCE}}-[${ALPHABET}]{8}$`).test(text);
+export const tokenReference = (token: string) => token.slice(0, REFERENCE);
+
 /* 24 caracteres são 118 bits. Com este alfabeto, 20 ficavam em 99. */
 const CODE = 24;
 export const randomCustomerCode = () => randomText(CODE).match(/.{4}/g)!.join("-");

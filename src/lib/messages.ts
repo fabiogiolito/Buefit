@@ -6,7 +6,7 @@ import { fillTemplate, formatEuro, orderNumber } from "./format.ts";
 const common: Record<string, string> = {
   numero: "#K7QF2M",
   nome: "Maria",
-  link: "https://buefit.com/pedido/exemplo",
+  link: "https://buefit.com/pedido/K7QF2M-V4XN8RTB",
   data: "segunda-feira, 4 de janeiro",
   total: "42,00 €",
 };

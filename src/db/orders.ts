@@ -13,7 +13,7 @@ import { customerDiscount } from "../lib/pricing.ts";
 import type { Period, Week } from "../lib/menu.ts";
 import { normalizePhone } from "../lib/phone.ts";
 import { readCatalog, readSettings } from "./catalog.ts";
-import { parseReference, randomReference } from "./codes.ts";
+import { parseReference, randomReference, tokenReference } from "./codes.ts";
 import { balanceOf, settleOrder, waitingBalance } from "./credits.ts";
 import { customerByPhone, findOrCreateCustomer, lockCustomers } from "./customers.ts";
 import { type CustomerAddress, listAddresses, rememberAddress } from "./addresses.ts";
@@ -232,13 +232,13 @@ export async function freeReference(db: Source, draw = randomReference): Promise
   }
 }
 
-/* `token` nasce na página do formulário e é único: um toque duplo devolve o pedido já criado. */
+/* `token` nasce na página do formulário, já com a referência, e é único: um toque duplo devolve o pedido já criado. */
 export async function createOrder(tx: Tx, draft: OrderDraft, token: string, userId: number): Promise<{ id: number; reference: string } | { errors: DraftErrors }> {
   const { errors, lines, amounts, phone, zone } = await resolveDraft(tx, draft, null);
   if (Object.keys(errors).length || !phone || !zone) return { errors };
   const customer = await findOrCreateCustomer(tx, phone, draft.name);
   const [order] = await tx.insert(t.orders).values({
-    reference: await freeReference(tx), token, status: "recebido", customerId: customer.id, customerName: draft.name, customerPhone: phone,
+    reference: tokenReference(token), token, status: "recebido", customerId: customer.id, customerName: draft.name, customerPhone: phone,
     zoneId: zone.id, zoneName: zone.name, address: draft.address, notes: draft.notes || null, internalNotes: draft.internalNotes || null,
     deliveryDate: draft.deliveryDate, useCredits: draft.useCredits, ...amountColumns(amounts),
   }).onConflictDoNothing({ target: t.orders.token }).returning({ id: t.orders.id, reference: t.orders.reference });

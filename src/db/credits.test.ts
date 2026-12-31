@@ -8,6 +8,7 @@ import { lisbonNow } from "../lib/dates.ts";
 import { euroInput } from "../lib/format.ts";
 import type { CreditSource } from "../lib/credits.ts";
 import type { OrderStatus } from "../lib/orders.ts";
+import { randomOrderToken } from "./codes.ts";
 import type { Tx } from "./index.ts";
 import { isLocalDatabase } from "./local.ts";
 import * as t from "./schema.ts";
@@ -41,7 +42,7 @@ async function fixture(tx: Tx) {
   assert.ok(itemCents <= 500);
   const draft = (totalCents: number, phone = phones.ana) => ({ deliveryDate: day, name: "Nome", phone, zoneId: zone.id, address: "Rua 1", fee: euroInput(totalCents - itemCents), useCredits: true });
   const order = async (totalCents: number, to?: OrderStatus, phone?: string) => {
-    const created = await createOrder(tx, parseDraft({ ...draft(totalCents, phone), items: [{ id: null, ref: { kind: "simples", productId: product.id }, quantity: 1 }] }), randomBytes(16).toString("base64url"), user.id);
+    const created = await createOrder(tx, parseDraft({ ...draft(totalCents, phone), items: [{ id: null, ref: { kind: "simples", productId: product.id }, quantity: 1 }] }), randomOrderToken(), user.id);
     assert.ok("id" in created, JSON.stringify(created));
     if (to) await move(created.id, "recebido", to);
     return created.id;

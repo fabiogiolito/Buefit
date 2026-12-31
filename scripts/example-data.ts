@@ -7,7 +7,7 @@ import { and, asc, eq, gte, inArray, like, or } from "drizzle-orm";
 import { saveAddress } from "../src/db/addresses.ts";
 import { readPlan } from "../src/db/agenda.ts";
 import { readCatalog, readSettings } from "../src/db/catalog.ts";
-import { customerCodeHash, randomCustomerCode } from "../src/db/codes.ts";
+import { customerCodeHash, randomCustomerCode, randomOrderToken, randomReference } from "../src/db/codes.ts";
 import { addMovement, setUseCredits, type NewMovement } from "../src/db/credits.ts";
 import { db } from "../src/db/index.ts";
 import { isLocalDatabase } from "../src/db/local.ts";
@@ -199,8 +199,9 @@ await db.transaction(async (tx) => {
 
     const confirmed = steps.includes("aprovado");
     const paymentStatus: PaymentStatus = !confirmed ? "por_combinar" : status === "entregue" ? (chance(93) ? "pago" : "a_cobrar") : pick(["pago", "a_cobrar", "a_cobrar", "por_combinar"] as const);
+    const reference = randomReference();
     const [order] = await tx.insert(t.orders).values({
-      token: randomBytes(16).toString("base64url"), status, customerId: ids.get(customer.phone)!, customerName: customer.name, customerPhone: customer.phone,
+      reference, token: randomOrderToken(reference), status, customerId: ids.get(customer.phone)!, customerName: customer.name, customerPhone: customer.phone,
       phoneVerified, noticesConsent: phoneVerified !== null, // feitos na loja: aceitaram os avisos
       zoneId: customer.zone.id, zoneName: customer.zone.name, address: customer.address, notes: forced?.note ?? (chance(15) ? pick(notes) : null),
       deliveryDate: date, paymentMethodId: paymentStatus === "por_combinar" ? null : pick(methods).id, paymentStatus,

@@ -1,8 +1,8 @@
 import "server-only";
-import { randomBytes } from "node:crypto";
 import { and, asc, count, eq, gt, lt, sql } from "drizzle-orm";
 import { db, type Db, type Tx } from "@/db";
 import { rememberAddress } from "@/db/addresses";
+import { randomOrderToken } from "@/db/codes";
 import { balanceOf } from "@/db/credits";
 import { customerBySession } from "@/db/customer-login";
 import { findOrCreateCustomer, lockCustomers } from "@/db/customers";
@@ -148,8 +148,9 @@ async function insertOrder(tx: Tx, order: OrderInput, sessionToken: string | nul
   /* Sem sessão nunca se diz que o número pediu para parar: vê-se só ao enviar. */
   const noticesConsent = order.notices && (settings.notices.confirmed || settings.notices.onTheWay) && !(session && await isStopped(tx, phone));
 
+  const reference = await freeReference(tx);
   const [created] = await tx.insert(orders).values({
-    reference: await freeReference(tx), token: randomBytes(16).toString("base64url"), idempotencyKey: order.key,
+    reference, token: randomOrderToken(reference), idempotencyKey: order.key,
     customerId, customerName: order.name, customerPhone: phone, phoneVerified: !!session, noticesConsent,
     zoneId: zone.id, zoneName: zone.name, address: order.address, notes: order.notes || null, deliveryDate: order.date, paymentMethodId: order.methodId, useCredits: !!session && order.useCredits,
     subtotalCents: totals.subtotalCents, discountCents: totals.discountCents, customerDiscountPercent: shop.discountPercent, customerDiscountCents: totals.customerDiscountCents,
