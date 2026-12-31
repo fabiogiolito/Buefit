@@ -19,7 +19,7 @@ export const LinePrice = ({ line }: { line: ViewLine }) => (
 );
 
 /* As linhas de uma <dl>, do subtotal ao que falta cobrar. Os descontos a zero não aparecem. */
-export function AmountRows({ amounts, creditCents, receivedCents, dueCents, creditsLabel = "Créditos" }: { amounts: OrderAmounts; creditCents: number; receivedCents: number; dueCents: number; creditsLabel?: string }) {
+export function AmountRows({ amounts, creditCents, receivedCents, dueCents }: { amounts: OrderAmounts; creditCents: number; receivedCents: number; dueCents: number }) {
   return (
     <>
       <dt>Subtotal</dt><dd>{formatEuro(amounts.subtotalCents)}</dd>
@@ -33,7 +33,7 @@ export function AmountRows({ amounts, creditCents, receivedCents, dueCents, cred
       {amounts.manualDiscountCents > 0 && <><dt>Desconto manual</dt><dd>{formatEuro(-amounts.manualDiscountCents)}</dd></>}
       <dt>Taxa de entrega</dt><dd>{formatEuro(amounts.feeCents)}</dd>
       <dt className={styles.grand}>Total</dt><dd className={styles.grand}>{formatEuro(amounts.totalCents)}</dd>
-      {creditCents > 0 && <><dt>{creditsLabel}</dt><dd>{formatEuro(-creditCents)}</dd></>}
+      {creditCents > 0 && <><dt>Créditos</dt><dd>{formatEuro(-creditCents)}</dd></>}
       {receivedCents > 0 && <><dt>Já recebido</dt><dd>{formatEuro(-receivedCents)}</dd></>}
       {(creditCents > 0 || receivedCents > 0) && <><dt>Falta cobrar</dt><dd>{formatEuro(dueCents)}</dd></>}
     </>

@@ -1,15 +1,15 @@
 /* O que conta como receita. Esta regra só existe aqui: estatísticas, clientes e exportações usam revenueOrders().
-   Contam os pedidos recebidos, aprovados, em preparação e entregues, no dia de entrega e pelo total gravado menos os
+   Contam os pedidos confirmados, em preparação e entregues, no dia de entrega e pelo total gravado menos os
    créditos de troca, que são um desconto. Receita = cobrado + créditos pagos antes + a cobrar, em todas as vistas.
    O dinheiro dos carregamentos entrou noutro dia: vê-se à parte (creditLoads(), em stats.ts) e nunca se soma à receita.
-   Arquivados nunca contam. Os criados e nunca recebidos mostram-se à parte e nunca se somam. */
+   Cancelados nunca contam. Os criados, por confirmar, mostram-se à parte e nunca se somam. */
 import { sql, type SQL } from "drizzle-orm";
 import type { Period } from "../lib/period.ts";
 import type { Db, Tx } from "./index.ts";
 import { orderItems, orders } from "./schema.ts";
 
-export const countsAsRevenue = sql`${orders.status} in ('recebido', 'aprovado', 'em_preparacao', 'entregue')`;
-export const neverReceived = sql`${orders.status} = 'criado'`;
+export const countsAsRevenue = sql`${orders.status} in ('confirmado', 'em_preparacao', 'entregue')`;
+export const unconfirmed = sql`${orders.status} = 'criado'`;
 
 const due = sql`greatest(${orders.totalCents} - ${orders.creditCents} - ${orders.receivedCents}, 0)`;
 export const ONLY_CREDITS = -1;

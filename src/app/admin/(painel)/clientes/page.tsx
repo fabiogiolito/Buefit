@@ -46,7 +46,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       </div>
       <CustomerFilters filters={filters} counts={counts} zones={allZones} />
       {filters.only === "inativos" && <InactiveDays key={versions.customers} days={inactiveDays} version={versions.customers} />}
-      <Text size="sm" tone="muted" role="status">{total === 1 ? "1 cliente" : `${total} clientes`}{filters.search && ` para “${filters.search}”`}. Só contam os pedidos recebidos e não arquivados.</Text>
+      <Text size="sm" tone="muted" role="status">{total === 1 ? "1 cliente" : `${total} clientes`}{filters.search && ` para “${filters.search}”`}. Só contam os pedidos confirmados.</Text>
 
       {customers.length === 0 ? (
         total > 0 ? <EmptyState icon="users" title="Esta página já não tem resultados" description="A lista ficou mais curta entretanto." actions={<ClearFilters label="Ver a primeira página" href={customersHref(filters)} />} />

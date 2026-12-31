@@ -52,7 +52,7 @@ export function MergeForm({ sides, back }: { sides: [Side, Side]; back: string }
                 <div><dt>Telemóvel</dt><dd>{side.phones.join(", ")}</dd></div>
                 <div><dt>Moradas</dt><dd>{side.addresses.join("; ") || "—"}{kept && remove.addresses.length > 0 && " + as do outro registo, sem repetir"}</dd></div>
                 <div><dt>Notas internas</dt><dd>{side.notes || "—"}</dd></div>
-                <div><dt>Pedidos, incluindo arquivados</dt><dd>{side.orders}</dd></div>
+                <div><dt>Pedidos, incluindo cancelados</dt><dd>{side.orders}</dd></div>
                 <div><dt>Créditos</dt><dd>{formatEuro(side.balanceCents)}{kept && remove.balanceCents > 0 && ` + ${formatEuro(remove.balanceCents)} do outro registo = ${formatEuro(side.balanceCents + remove.balanceCents)}`}</dd></div>
               </dl>
             </div>

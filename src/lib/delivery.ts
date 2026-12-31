@@ -1,3 +1,4 @@
+import { isConfirmed } from "./credits.ts";
 import { addDays, formatDate, lisbonInstant, lisbonNow, weekday } from "./dates.ts";
 import type { OrderStatus } from "./orders.ts";
 
@@ -39,7 +40,7 @@ function dayPlan(date: string, rules: DeliveryRules, exceptions: DeliveryExcepti
 }
 
 /* Todos os dias desde hoje até ao horizonte, com o motivo quando não estão disponíveis.
-   booked = pedidos não arquivados por data. Uma exceção com closed = false abre o dia mesmo
+   booked = pedidos não cancelados por data. Uma exceção com closed = false abre o dia mesmo
    que o dia da semana não esteja disponível. */
 export function deliveryDays(input: {
   rules: DeliveryRules;
@@ -82,8 +83,8 @@ export function dayState(date: string, { rules, exceptions }: DeliveryPlan, book
   return { state, closed, capacity, note: exception?.note ?? null, special: !!exception, usual: rules.weekdays.includes(weekday(date)) };
 }
 
-/* Um pedido que ainda conta com a entrega: nem arquivado nem já entregue. */
-export const awaitsDelivery = (status: OrderStatus) => status !== "arquivado" && status !== "entregue";
+/* Um pedido que ainda conta com a entrega: nem cancelado nem já entregue. */
+export const awaitsDelivery = (status: OrderStatus) => status !== "cancelado" && status !== "entregue";
 
 /* Dias, de hoje em diante, que tinham entregas, deixam de ter e já têm pedidos à espera. */
 export function daysLosingDelivery(before: DeliveryPlan, after: DeliveryPlan, orders: { deliveryDate: string; status: OrderStatus }[], today: string): string[] {
@@ -102,19 +103,21 @@ export function deliveryDates(from: string, to: string, plan: DeliveryPlan): str
 
 /* ---------- Escolher a entrega (cozinha e compras) ---------- */
 
-export type DeliverySummary = { date: string; orders: number; waiting: number; meals: number; delivers: boolean }; // waiting: por entregar
+export type DeliverySummary = { date: string; orders: number; unconfirmed: number; waiting: number; meals: number; delivers: boolean }; // waiting: por entregar, confirmados ou não
 const LIST_DATES = 6;
 const LIST_DAYS = 60;
 
 /* As próximas datas com entrega e os dias, de hoje em diante, que já têm pedidos, por ordem. `chosen` entra sempre, mesmo
-   que já tenha passado. Os pedidos chegam sem os arquivados. */
+   que já tenha passado. Os pedidos chegam sem os cancelados.
+   Os por confirmar contam-se à parte e não entram em `orders` nem em `meals`. */
 export function deliveryList(plan: DeliveryPlan | null, orders: { date: string; status: OrderStatus; meals: number }[], today: string, chosen?: string | null): DeliverySummary[] {
   const next = plan ? deliveryDates(today, addDays(today, LIST_DAYS), plan).slice(0, LIST_DATES) : [];
   const dates = new Set([...next, ...orders.map((o) => o.date).filter((date) => date >= today), ...(chosen ? [chosen] : [])]);
   const byDate = Map.groupBy(orders, (o) => o.date);
   return [...dates].sort().map((date) => {
     const list = byDate.get(date) ?? [];
-    return { date, orders: list.length, waiting: list.filter((o) => awaitsDelivery(o.status)).length, meals: list.reduce((sum, o) => sum + o.meals, 0), delivers: !!plan && delivers(date, plan) };
+    const confirmed = list.filter((o) => isConfirmed(o.status));
+    return { date, orders: confirmed.length, unconfirmed: list.length - confirmed.length, waiting: list.filter((o) => awaitsDelivery(o.status)).length, meals: confirmed.reduce((sum, o) => sum + o.meals, 0), delivers: !!plan && delivers(date, plan) };
   });
 }
 

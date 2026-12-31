@@ -7,8 +7,8 @@ import { siteUrl } from "@/lib/site-url";
 
 export type OrderMessage = { phone: string; text: string };
 
-/* A mensagem de confirmação, enquanto o pedido estiver aprovado ou em preparação. Um cliente apagado não tem a quem a enviar. */
+/* A mensagem de confirmação, enquanto o pedido estiver confirmado ou em preparação. Um cliente apagado não tem a quem a enviar. */
 export async function orderMessage(order: OrderView): Promise<OrderMessage | null> {
-  if (order.erased || !order.phone || (order.status !== "aprovado" && order.status !== "em_preparacao")) return null;
+  if (order.erased || !order.phone || (order.status !== "confirmado" && order.status !== "em_preparacao")) return null;
   return { phone: order.phone, text: confirmationMessage(order, (await readSettings(db)).messages, siteUrl) };
 }

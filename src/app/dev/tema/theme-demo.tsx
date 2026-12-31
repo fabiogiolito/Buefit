@@ -78,7 +78,7 @@ export function ThemeDemo() {
         <Button onClick={() => setModal(true)}>Janela</Button>
         <Button onClick={() => setDrawer(true)}>Gaveta</Button>
         <Button onClick={() => toast("Adicionado à encomenda")}>Aviso breve</Button>
-        <Button color="danger" onClick={() => confirm({ title: "Arquivar pedido?", confirmLabel: "Arquivar", danger: true })}>Confirmar</Button>
+        <Button color="danger" onClick={() => confirm({ title: "Cancelar o pedido?", confirmLabel: "Cancelar pedido", cancelLabel: "Voltar", danger: true })}>Confirmar</Button>
       </div>
       <Modal open={modal} onClose={() => setModal(false)} title="Janela">Conteúdo da janela.</Modal>
       <Drawer open={drawer} onClose={() => setDrawer(false)} title="Gaveta">Conteúdo da gaveta.</Drawer>

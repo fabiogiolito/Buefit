@@ -1,4 +1,4 @@
-/* Soma o que há para produzir num dia de entrega. Os pedidos arquivados nunca contam. */
+/* Soma o que há para produzir num dia de entrega. Os pedidos cancelados nunca contam. */
 import { isConfirmed } from "./credits.ts";
 import { combinationKey, itemTitle, type OrderStatus } from "./orders.ts";
 import type { CategoryKind } from "./pricing.ts";
@@ -33,7 +33,7 @@ const table = () => {
 };
 
 export function kitchenTotals(orders: KitchenOrder[]) {
-  const counted = orders.filter((o) => o.status !== "arquivado");
+  const counted = orders.filter((o) => o.status !== "cancelado");
   const meals = table(), weekly = table(), custom = table(), ingredients = table(), pokes = table();
   const pokeParts = new Map<string, ReturnType<typeof table>>();
   const others = new Map<number, { name: string; rows: ReturnType<typeof table> }>();

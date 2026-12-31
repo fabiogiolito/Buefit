@@ -5,11 +5,10 @@ import { paymentLabels, statusLabels, type OrderStatus, type PaymentStatus } fro
 type Look = { color?: "primary" | "success" | "warning"; variant?: "fill" | "flat" | "outline"; icon?: IconName };
 const statusLook: Record<OrderStatus, Look> = {
   criado: { color: "warning", variant: "fill", icon: "clock" },
-  recebido: { variant: "outline", icon: "inbox" },
-  aprovado: { color: "primary", variant: "flat", icon: "check" },
+  confirmado: { color: "primary", variant: "flat", icon: "check" },
   em_preparacao: { color: "primary", variant: "fill", icon: "chefHat" },
   entregue: { color: "success", variant: "flat", icon: "checkCheck" },
-  arquivado: { icon: "archive" },
+  cancelado: { icon: "x" },
 };
 const paymentLook: Record<PaymentStatus, Look> = { por_combinar: { color: "warning", variant: "flat" }, a_cobrar: {}, pago: { color: "success", variant: "flat", icon: "check" } };
 

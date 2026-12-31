@@ -46,7 +46,7 @@ export function EraseCustomer({ id, name, balanceCents, undelivered, unpaid }: {
         </>
       }>
         {blocked ? (
-          <Text>Há pedidos por entregar, e sem morada não há entrega: <Orders orders={undelivered} />. Entrega-os ou arquiva-os primeiro.</Text>
+          <Text>Há pedidos por entregar, e sem morada não há entrega: <Orders orders={undelivered} />. Entrega-os ou cancela-os primeiro.</Text>
         ) : (
           <form id="apagar" noValidate className={css.stack} onSubmit={(e) => { e.preventDefault(); submit(); }}>
             <Text><strong>Apaga-se:</strong> o registo do cliente, os que lhe foram juntos, as sessões e o link de entrada na loja, as notas internas e, em todos os pedidos, o nome, o telemóvel, a morada e as notas. Os links públicos dos pedidos deixam de funcionar.</Text>

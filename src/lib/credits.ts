@@ -2,14 +2,14 @@
    Puro: serve o servidor, a pré-visualização e os testes. Quem grava é src/db/credits.ts. */
 import { lisbonNow } from "./dates.ts";
 import { formatEuro } from "./format.ts";
-import type { OrderStatus, PaymentStatus } from "./orders.ts";
+import { confirmedStatuses, type OrderStatus, type PaymentStatus } from "./orders.ts";
 
 export const creditSources = ["troca", "pago_antes"] as const;
 export type CreditSource = (typeof creditSources)[number];
 export const sourceLabels: Record<CreditSource, string> = { troca: "Troca ou oferta", pago_antes: "Pago antes" };
 
-/* Só com o pedido confirmado pela equipa é que os créditos ficam descontados. */
-export const isConfirmed = (s: OrderStatus) => s === "aprovado" || s === "em_preparacao" || s === "entregue";
+/* Só com o pedido confirmado pela equipa é que os créditos ficam descontados e ele entra na rota. */
+export const isConfirmed = (s: OrderStatus) => (confirmedStatuses as readonly OrderStatus[]).includes(s);
 
 export type OrderMoney = { totalCents: number; creditCents: number; receivedCents: number };
 

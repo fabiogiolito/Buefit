@@ -1,12 +1,11 @@
 /* Avisos do pedido por WhatsApp: textos, valores e regras. Puro: serve o envio, o admin e os testes.
    Os textos ficam no código, e não na base de dados, porque têm de ser iguais aos aprovados pela Meta. Mudar um destes
    é submeter outra vez o modelo. */
-import { dueCents, type OrderMoney } from "./credits.ts";
+import { dueCents, isConfirmed, type OrderMoney } from "./credits.ts";
 import { formatDate } from "./dates.ts";
 import { formatEuro, whatsappUrl } from "./format.ts";
 import type { OrderStatus } from "./orders.ts";
 import { formatPhone } from "./phone.ts";
-import { inRoute } from "./route.ts";
 
 export type NoticeKind = "confirmado" | "a_caminho";
 export type NoticeStatus = "por_enviar" | "enviado" | "entregue" | "falhou" | "simulado";
@@ -74,8 +73,8 @@ export function noticeBlock(o: { customerId: number | null; customerPhone: strin
 
 /* O aviso ainda faz sentido? Pergunta-se ao pôr em fila e outra vez na hora de enviar. */
 export function noticeApplies(kind: NoticeKind, o: { status: OrderStatus; deliveryDate: string; dispatchedAt: Date | null }, today: string): boolean {
-  if (kind === "confirmado") return (o.status === "aprovado" || o.status === "em_preparacao") && o.deliveryDate >= today;
-  return inRoute(o.status) && o.status !== "entregue" && o.dispatchedAt !== null && o.deliveryDate === today;
+  if (kind === "confirmado") return (o.status === "confirmado" || o.status === "em_preparacao") && o.deliveryDate >= today;
+  return isConfirmed(o.status) && o.status !== "entregue" && o.dispatchedAt !== null && o.deliveryDate === today;
 }
 
 /* Não se sabe se a mensagem chegou: repetir pode dar duas. Um 5xx sem código da Meta conta também. */

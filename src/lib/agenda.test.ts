@@ -73,14 +73,14 @@ test("estado do dia e dias especiais seguidos", () => {
 
 test("dias que ficam sem entregas e já têm pedidos", () => {
   const today = "2027-01-13";
-  const order = (deliveryDate: string, status: OrderStatus = "aprovado") => ({ deliveryDate, status });
-  const orders = [order("2027-01-12"), order("2027-01-14"), order("2027-01-14", "criado"), order("2027-01-15", "arquivado"), order("2027-01-18", "entregue"), order("2027-01-19", "criado"), order("2027-01-21"), order("2027-01-23")];
+  const order = (deliveryDate: string, status: OrderStatus = "confirmado") => ({ deliveryDate, status });
+  const orders = [order("2027-01-12"), order("2027-01-14"), order("2027-01-14", "criado"), order("2027-01-15", "cancelado"), order("2027-01-18", "entregue"), order("2027-01-19", "criado"), order("2027-01-21"), order("2027-01-23")];
   const extra: DeliveryException = { date: "2027-01-23", closed: false, capacity: 5 };
   const before = { rules: { ...rules, weekdays: [1, 2, 3, 4, 5] }, exceptions: [extra] };
   const close = (...dates: string[]) => ({ ...before, exceptions: [extra, ...dates.map((date) => ({ date, closed: true, capacity: null }))] });
   const lost = (after: typeof before) => daysLosingDelivery(before, after, orders, today);
   assert.deepEqual(lost(close("2027-01-14")), ["2027-01-14"]); // folga
-  assert.deepEqual(lost(close("2027-01-12", "2027-01-14", "2027-01-15", "2027-01-18", "2027-01-19")), ["2027-01-14", "2027-01-19"]); // intervalo: passados, arquivados e entregues não contam
+  assert.deepEqual(lost(close("2027-01-12", "2027-01-14", "2027-01-15", "2027-01-18", "2027-01-19")), ["2027-01-14", "2027-01-19"]); // intervalo: passados, cancelados e entregues não contam
   assert.deepEqual(lost({ ...before, rules: { ...rules, weekdays: [1, 2, 3, 5] } }), ["2027-01-14", "2027-01-21"]); // sem quintas
   assert.deepEqual(lost({ ...before, exceptions: [] }), ["2027-01-23"]); // dia extra removido
   assert.deepEqual(lost({ ...before, rules: { ...before.rules, dailyCapacity: 1 } }), []); // cheio não é fechado
@@ -112,15 +112,15 @@ test("escolher a entrega: feriado, dia extra, pedidos fora dos dias de entrega e
   const today = "2027-01-04"; // segunda-feira
   const plan = { rules: { ...rules, weekdays: [1, 3] }, exceptions: [{ date: "2027-01-06", closed: true, capacity: null }, { date: "2027-01-09", closed: false, capacity: 5 }] };
   const order = (date: string, status: OrderStatus, meals = 2) => ({ date, status, meals });
-  const orders = [order("2027-01-04", "entregue"), order("2027-01-08", "criado", 3), order("2027-01-08", "entregue"), order("2027-01-01", "aprovado")];
+  const orders = [order("2027-01-04", "entregue"), order("2027-01-08", "criado", 3), order("2027-01-08", "entregue"), order("2027-01-01", "confirmado")];
   const list = deliveryList(plan, orders, today);
   assert.deepEqual(list.map((d) => d.date.slice(5)), ["01-04", "01-08", "01-09", "01-11", "01-13", "01-18", "01-20"]);
-  assert.deepEqual(list[1], { date: "2027-01-08", orders: 2, waiting: 1, meals: 5, delivers: false });
+  assert.deepEqual(list[1], { date: "2027-01-08", orders: 1, unconfirmed: 1, waiting: 1, meals: 2, delivers: false });
   assert.equal(nextDelivery(list, today), "2027-01-08"); // hoje já está tudo entregue
-  assert.equal(nextDelivery(deliveryList(plan, [...orders, order(today, "aprovado")], today), today), today);
+  assert.equal(nextDelivery(deliveryList(plan, [...orders, order(today, "confirmado")], today), today), today);
   assert.equal(nextDelivery(deliveryList(plan, [], today), today), "2027-01-09"); // hoje sem pedidos
 
-  assert.deepEqual(deliveryList(plan, orders, today, "2027-01-01")[0], { date: "2027-01-01", orders: 1, waiting: 1, meals: 2, delivers: false });
+  assert.deepEqual(deliveryList(plan, orders, today, "2027-01-01")[0], { date: "2027-01-01", orders: 1, unconfirmed: 0, waiting: 1, meals: 2, delivers: false });
   for (const none of [null, { ...plan, rules: { ...rules, weekdays: [] }, exceptions: [] }]) {
     assert.deepEqual(deliveryList(none, [], today), []);
     assert.equal(nextDelivery([], today), today);

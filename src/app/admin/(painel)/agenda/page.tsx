@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { readAllZones, readPlan, weekOrders } from "@/db/agenda";
 import { addDays, addWeeks, formatDate, formatRange, isoWeek, lisbonNow, weekStart } from "@/lib/dates";
 import { awaitsDelivery, dayState, dayStateLabels, type DayState } from "@/lib/delivery";
+import { isConfirmed } from "@/lib/credits";
 import { parseWeekKey, weekKey } from "@/lib/menu";
 import { routeGroups } from "@/lib/route";
 import { requireUser } from "@/server/auth";
@@ -32,7 +33,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
 
   const href = (count: number) => `/admin/agenda?semana=${weekKey(addWeeks(week.year, week.week, count))}`;
   const meals = (list: typeof orders) => list.reduce((sum, o) => sum + o.meals, 0);
-  const totals = (list: typeof orders) => !list.length ? "Sem encomendas" : `${plural(list.length, "encomenda", "encomendas")} · ${plural(meals(list), "marmita", "marmitas")}`;
+  /* Só os confirmados. Os outros ocupam lugar no dia e mostram-se à parte. */
+  const totals = (all: typeof orders) => {
+    const list = all.filter((o) => isConfirmed(o.status));
+    return !list.length ? `Sem encomendas${all.length ? " confirmadas" : ""}` : `${plural(list.length, "encomenda", "encomendas")} · ${plural(meals(list), "marmita", "marmitas")}`;
+  };
 
   return (
     <div className={styles.page}>
@@ -63,7 +68,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           const created = list.filter((o) => o.status === "criado").length;
           const stranded = date >= today && day.closed ? list.filter((o) => awaitsDelivery(o.status)).length : 0;
           const reminders = date === addDays(today, 1) ? list.filter((o) => o.status !== "criado" && awaitsDelivery(o.status) && !o.reminded).length : 0;
-          const groups = routeGroups(list.map((o) => ({ ...o, routePosition: null })), zones);
+          const groups = routeGroups(list.filter((o) => isConfirmed(o.status)).map((o) => ({ ...o, routePosition: null })), zones);
           const opens = addDays(date, -plan.rules.horizonDays);
           return (
             <li key={date} className={styles.day} data-today={date === today || undefined}>

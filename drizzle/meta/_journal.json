@@ -120,6 +120,13 @@
       "when": 1798715567923,
       "tag": "0016_link_do_pedido",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798716679943,
+      "tag": "0017_estados_dos_pedidos",
+      "breakpoints": true
     }
   ]
 }

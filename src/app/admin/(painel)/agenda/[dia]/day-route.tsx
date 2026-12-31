@@ -11,17 +11,18 @@ import type { OrderStatus, PaymentStatus } from "@/lib/orders";
 import { isWaiting, SOON_TEXT, type NoticeState } from "@/lib/notices";
 import { formatPhone } from "@/lib/phone";
 import { routeGroups, type RouteGroup } from "@/lib/route";
+import { openApproval } from "../../pedidos/approval";
 import { WhatsAppButton } from "../../pedidos/badges";
 import { run, toastError } from "../../components/save";
 import { useNoticeRefresh } from "../../components/notice-refresh";
 import { changeDispatched, saveOrder } from "../actions";
 import styles from "../agenda.module.css";
-import { DeliveryCard, done as announce, recall, wantsCredits } from "./delivery-card";
+import { DeliveryCard, done as announce, recall } from "./delivery-card";
 
 export type Delivery = {
-  id: number; reference: string; status: OrderStatus; name: string; phone: string | null; phoneVerified: boolean | null; zoneId: number; zoneName: string; routePosition: number | null;
+  id: number; reference: string; status: OrderStatus; name: string; phone: string | null; zoneId: number; zoneName: string; routePosition: number | null;
   address: string; notes: string | null; internalNotes: string | null; summary: string;
-  totalCents: number; useCredits: boolean; creditCents: number; receivedCents: number; balanceCents: number; dueCents: number; paymentStatus: PaymentStatus; hasMethod: boolean; methodName: string | null; paidOn: string | null;
+  totalCents: number; creditCents: number; receivedCents: number; dueCents: number; paymentStatus: PaymentStatus; hasMethod: boolean; methodName: string | null; paidOn: string | null;
   mapUrl: string | null;
   reminderUrl: string | null; // null: já não faz sentido lembrar
   dispatched: string | null; // 'A caminho desde as 11:20'
@@ -143,7 +144,7 @@ export function DayRoute({ notices, date, past, view, deliveries, created, zones
 
         {!route.length && (
           <EmptyState icon="calendarDays" title="Sem entregas neste dia"
-            description={created.length ? "Os pedidos por confirmar estão em baixo." : past ? "Nenhum pedido ficou marcado para este dia." : "Os pedidos aparecem aqui quando a equipa os marca como recebidos."}
+            description={created.length ? "Os pedidos por confirmar estão em baixo." : past ? "Nenhum pedido ficou marcado para este dia." : "Os pedidos aparecem aqui quando a equipa os confirma."}
             actions={!past && !created.length && <Button href="/admin/pedidos/novo" icon="plus">Novo pedido</Button>} />
         )}
 
@@ -173,12 +174,15 @@ export function DayRoute({ notices, date, past, view, deliveries, created, zones
         )}
 
         {created.length > 0 && (
-          <Card title={`Por confirmar (${created.length})`} description="Ocupam uma vaga, mas a mensagem ainda não chegou à equipa. Não entram na rota nem nos valores.">
+          <Card title={`Por confirmar (${created.length})`} description="Ocupam uma vaga, mas a equipa ainda não os confirmou. Não entram na rota nem nos valores.">
             <ul className={styles.created}>
               {created.map((d) => (
                 <li key={d.id}>
                   <div><Link href={`/admin/pedidos/${d.id}`}>{orderNumber(d.reference)} {d.name}</Link><Text size="sm" tone="muted">{d.zoneName} · {d.summary}</Text></div>
-                  {d.phone && <WhatsAppButton phone={d.phone} aria-label={`WhatsApp de ${d.name} (abre num separador novo)`} />}
+                  <div className={styles.contact}>
+                    {d.phone && <WhatsAppButton phone={d.phone} aria-label={`WhatsApp de ${d.name} (abre num separador novo)`} />}
+                    <Button onClick={() => openApproval({ id: d.id, reference: d.reference, to: "confirmado" })}>Confirmar<span className="visually-hidden"> {orderNumber(d.reference)}</span></Button>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -222,7 +226,6 @@ function PrintSheet({ date, groups }: { date: string; groups: RouteGroup<Deliver
               <div className={styles.checks}>
                 <strong>{paidByCredits(d) ? "Pago com créditos" : d.paymentStatus === "pago" ? "Pago" : `A cobrar ${formatEuro(d.dueCents)}`}</strong>
                 {moneyDetail(d) && <span>Total {formatEuro(d.totalCents)}, {moneyDetail(d)}</span>}
-                {wantsCredits(d) && <span>Quer usar créditos: aprovar antes de cobrar</span>}
                 {d.paymentStatus === "por_combinar" && <span>Pagamento por combinar</span>}
                 <span><i data-on={d.status === "entregue" || undefined} /> Entregue</span>
                 <span><i data-on={d.paymentStatus === "pago" || undefined} /> Cobrado</span>

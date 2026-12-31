@@ -4,7 +4,7 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "e2e",
   outputDir: "test-results",
-  workers: 1, // os cenários partilham a base de dados: o 2 aprova o pedido do 1
+  workers: 1, // os cenários partilham a base de dados: o 2 confirma o pedido do 1
   forbidOnly: true,
   timeout: 60_000,
   expect: { timeout: 10_000 },

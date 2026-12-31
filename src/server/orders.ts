@@ -129,7 +129,7 @@ async function insertOrder(tx: Tx, order: OrderInput, sessionToken: string | nul
   const days = await getDeliveryDays(tx);
   if (!openDays(days, order.entries.some((e) => isWeekly(e.ref)), shop.menu).some((d) => d.date === order.date)) return { ok: false, reason: "dia", days, shop };
 
-  /* Sem método só passa quem paga tudo com créditos. Os créditos só se descontam ao aprovar. */
+  /* Sem método só passa quem paga tudo com créditos. Os créditos só se descontam ao confirmar. */
   const methods = (await readPaymentMethods(tx)).map(({ id, name }) => ({ id, name }));
   const balanceCents = session ? (await balanceOf(tx, session.id)).totalCents : null;
   const covered = order.useCredits && balanceCents !== null && balanceCents >= order.seenTotalCents;

@@ -18,7 +18,7 @@ export function KitchenNav({ deliveries, date, today, statuses }: { deliveries: 
       </DeliveryPicker>
       <fieldset>
         <legend>Estados incluídos</legend>
-        {orderStatuses.filter((s) => s !== "arquivado").map((s) => {
+        {orderStatuses.filter((s) => s !== "cancelado").map((s) => {
           const on = statuses.includes(s);
           return <Choice key={s} inline title={statusLabels[s]} checked={on} disabled={on && statuses.length === 1}
             onChange={() => startTransition(() => router.push(kitchenHref(date, on ? statuses.filter((x) => x !== s) : [...statuses, s]), { scroll: false }))} />;

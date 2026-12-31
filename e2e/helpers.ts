@@ -32,7 +32,7 @@ export const withoutWhatsApp = (page: Page) => page.context().route(/wa\.me|what
 
 /* A loja só mostra os dias de uma semana: os pedidos dos cenários anteriores não os podem deixar cheios. */
 export const freeDays = async () => {
-  await query("update orders set status = 'arquivado' where status <> 'arquivado'");
+  await query("update orders set status = 'cancelado' where status <> 'cancelado'");
   await query("delete from delivery_exceptions");
 };
 

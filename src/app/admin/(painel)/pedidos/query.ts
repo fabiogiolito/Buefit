@@ -31,13 +31,13 @@ function datesText(from: string | null, to: string | null): string | undefined {
 /* O valor da entrega é 'de/até', com um dos lados vazio quando falta. */
 export function orderFields(f: OrderFilters, zones: { id: number; name: string }[]): FilterField[] {
   return [
-    // Nos arquivados sem pesquisa a consulta ignora o estado.
-    ...(f.view !== "arquivados" || f.search || f.alert ? [{
-      key: "estado", label: "Estado", icon: "circleDot", value: f.status, options: orderStatuses.filter((s) => s !== "arquivado").map((s) => ({ value: s, label: statusLabels[s] })),
+    // Nos cancelados sem pesquisa a consulta ignora o estado.
+    ...(f.view !== "cancelados" || f.search || f.alert ? [{
+      key: "estado", label: "Estado", icon: "circleDot", value: f.status, options: orderStatuses.filter((s) => s !== "cancelado").map((s) => ({ value: s, label: statusLabels[s] })),
     } as const] : []),
     { key: "pagamento", label: "Pagamento", icon: "wallet", value: f.payment, options: paymentStatuses.map((s) => ({ value: s, label: paymentLabels[s] })) },
     { key: "zona", label: "Zona", icon: "mapPin", value: f.zoneId ? String(f.zoneId) : null, options: zones.map((z) => ({ value: String(z.id), label: z.name })) },
     { key: "entrega", label: "Entrega", icon: "calendarDays", value: f.from || f.to ? `${f.from ?? ""}/${f.to ?? ""}` : null, text: datesText(f.from, f.to) },
-    { key: "aviso", label: "Aviso", icon: "triangleAlert", value: f.alert, options: [{ value: "nunca-recebidos", label: "Nunca recebidos" }, { value: "por-fechar", label: "Por fechar" }, { value: "avisos-falhados", label: "Avisos que falharam" }] },
+    { key: "aviso", label: "Aviso", icon: "triangleAlert", value: f.alert, options: [{ value: "por-confirmar", label: "Por confirmar" }, { value: "por-fechar", label: "Por fechar" }, { value: "avisos-falhados", label: "Avisos que falharam" }] },
   ];
 }

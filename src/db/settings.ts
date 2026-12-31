@@ -12,7 +12,7 @@ export const defaultSettings = {
   /* Marcadores disponíveis: {numero} {nome} {link} {data} {total} — ver fillTemplate().
      {total} é o que falta cobrar ou, se não faltar nada, o total menos os créditos.
      A mensagem do pedido (order) aceita também {itens} {dia} {zona}; {dia} e {data} são o mesmo.
-     As de confirmação usam-se ao aprovar: `confirmed` se falta pagar alguma coisa, com {total}, e `confirmedPaid` se não, sem {total}.
+     As de confirmação usam-se ao confirmar um pedido: `confirmed` se falta pagar alguma coisa, com {total}, e `confirmedPaid` se não, sem {total}.
      A de lembrete (reminder) aceita também {quando}: "hoje", "amanhã" ou "na quinta-feira, 14 de janeiro".
      É mostrada na página pública do pedido, por isso não tem morada nem telemóvel.
      A do link de entrada (login) só aceita {nome}, {link} e {codigo}. */
@@ -39,7 +39,7 @@ export const defaultSettings = {
   },
   /* Avisos automáticos por WhatsApp. Os textos são os aprovados pela Meta, em src/lib/notices.ts. */
   notices: {
-    confirmed: false, // "pedido confirmado", ao aprovar
+    confirmed: false, // "pedido confirmado", quando a equipa confirma
     onTheWay: false, // "pedido a caminho", no dia da entrega
   },
   homepage: {

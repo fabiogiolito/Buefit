@@ -126,14 +126,14 @@ const extras = [
   { phone: `${PREFIX}${names.length + 2}` },
 ];
 
-const flow: OrderStatus[] = ["criado", "recebido", "aprovado", "em_preparacao", "entregue"];
+const flow: OrderStatus[] = ["criado", "confirmado", "em_preparacao", "entregue"];
 
 /* Casos que têm de existir sempre; o resto sorteia-se. `day` é a distância a hoje. */
 const special: { day: number; status: OrderStatus; note?: string; discount?: number; unverified?: typeof discounted }[] = [
   { day: 2, status: "criado" }, { day: 5, status: "criado" }, { day: -9, status: "criado" },
-  { day: -3, status: "aprovado" }, { day: -6, status: "em_preparacao" },
-  { day: 0, status: "em_preparacao", note: notes[0] }, { day: 1, status: "aprovado", note: notes[3], discount: 500 }, { day: 1, status: "recebido" },
-  { day: -20, status: "entregue", discount: 250 }, { day: 3, status: "arquivado" },
+  { day: -3, status: "confirmado" }, { day: -6, status: "em_preparacao" },
+  { day: 0, status: "em_preparacao", note: notes[0] }, { day: 1, status: "confirmado", note: notes[3], discount: 500 }, { day: 1, status: "confirmado" },
+  { day: -20, status: "entregue", discount: 250 }, { day: 3, status: "cancelado" },
   { day: 4, status: "criado", unverified: discounted }, // feito sem entrar, por isso sem o desconto
 ];
 
@@ -146,7 +146,7 @@ const plans = Array.from({ length: ORDERS }, (_, i) => {
   const buyers = customers.filter((c) => date <= addDays(today, c.until));
   const pool = (buyers.length ? buyers : customers).flatMap((c) => Array<typeof c>(c.weight).fill(c));
   const status = forced?.status
-    ?? (chance(6) ? "arquivado" : date < today ? "entregue" : date === today ? pick(["aprovado", "em_preparacao", "entregue"] as const) : pick(["criado", "recebido", "recebido", "aprovado", "aprovado"] as const));
+    ?? (chance(6) ? "cancelado" : date < today ? "entregue" : date === today ? pick(["confirmado", "em_preparacao", "entregue"] as const) : pick(["criado", "criado", "confirmado", "confirmado", "confirmado"] as const));
   return {
     forced, date, status, customer: forced?.unverified ?? pick(pool),
     created: created < now ? created : new Date(now.getTime() - (1 + random(60 * 40)) * 6e4),
@@ -186,18 +186,18 @@ await db.transaction(async (tx) => {
   for (const [index, { forced, date, status, customer, created }] of plans.entries()) {
     const items = randomLines(date);
     const discount = forced?.discount ?? (chance(5) ? pick([100, 200, 500]) : 0);
-    /* Os passos até ao estado atual, por ordem, entre a criação e a entrega (ou agora). Alguns foram criados à mão. */
+    /* Os passos até ao estado atual, por ordem, entre a criação e a entrega (ou agora). Os registados à mão nascem confirmados. */
     const byHand = status !== "criado" && chance(15);
     const phoneVerified = forced?.unverified ? false : byHand || date < addDays(today, -60) ? null : index % 3 > 0; // à mão ou de antes dos códigos: não se aplica
     const discountPercent = phoneVerified === false ? 0 : customer.discountPercent;
     const lines = items.map((line) => ({ ...line, customerDiscountCents: customerDiscount(line, discountPercent) }));
     const amounts = orderAmounts({ lines, groups: catalog.priceGroups, discountPercent, feeCents: customer.zone.feeCents, manualDiscountCents: discount });
-    const reached = status === "arquivado" ? 1 + random(3) : flow.indexOf(status) + 1;
-    const steps: OrderStatus[] = [...flow.slice(byHand ? 1 : 0, Math.max(reached, byHand ? 2 : 1)), ...(status === "arquivado" ? ["arquivado" as const] : [])];
+    const reached = status === "cancelado" ? 1 + random(3) : flow.indexOf(status) + 1;
+    const steps: OrderStatus[] = [...flow.slice(0, Math.max(reached, byHand ? 2 : 1)), ...(status === "cancelado" ? ["cancelado" as const] : [])];
     const end = Math.max(created.getTime() + 6e4, Math.min(at(date, 11 * 60).getTime(), now.getTime()));
-    const when = (i: number) => new Date(created.getTime() + ((end - created.getTime()) * i) / Math.max(1, steps.length - 1));
+    const when = (i: number) => new Date(byHand && i < 2 ? created : created.getTime() + ((end - created.getTime()) * i) / Math.max(1, steps.length - 1));
 
-    const confirmed = steps.includes("aprovado");
+    const confirmed = steps.includes("confirmado");
     const paymentStatus: PaymentStatus = !confirmed ? "por_combinar" : status === "entregue" ? (chance(93) ? "pago" : "a_cobrar") : pick(["pago", "a_cobrar", "a_cobrar", "por_combinar"] as const);
     const reference = randomReference();
     const [order] = await tx.insert(t.orders).values({
@@ -205,13 +205,13 @@ await db.transaction(async (tx) => {
       phoneVerified, noticesConsent: phoneVerified !== null, // feitos na loja: aceitaram os avisos
       zoneId: customer.zone.id, zoneName: customer.zone.name, address: customer.address, notes: forced?.note ?? (chance(15) ? pick(notes) : null),
       deliveryDate: date, paymentMethodId: paymentStatus === "por_combinar" ? null : pick(methods).id, paymentStatus,
-      paidAt: paymentStatus === "pago" ? when(steps.indexOf("aprovado")) : null,
+      paidAt: paymentStatus === "pago" ? when(steps.indexOf("confirmado")) : null,
       ...amountColumns(amounts), receivedCents: paymentStatus === "pago" ? amounts.totalCents : 0,
       createdAt: created, updatedAt: when(steps.length - 1),
     }).returning({ id: t.orders.id });
     for (const [i, line] of lines.entries()) await insertLine(tx, order.id, line, i);
     await tx.insert(t.orderStatusHistory).values(steps.map((toStatus, i) =>
-      ({ orderId: order.id, fromStatus: steps[i - 1] ?? null, toStatus, userId: toStatus === "criado" ? null : (user?.id ?? null), createdAt: when(i) })));
+      ({ orderId: order.id, fromStatus: steps[i - 1] ?? null, toStatus, userId: toStatus === "criado" && !byHand ? null : (user?.id ?? null), createdAt: when(i) })));
   }
 
   /* Um cliente que já entrou na loja com código, em dois aparelhos. */
@@ -224,19 +224,19 @@ await db.transaction(async (tx) => {
   for (const { phone } of [customers[1], discounted])
     await tx.update(t.customers).set({ accessCodeHash: customerCodeHash(randomCustomerCode()), accessCodeAt: now, updatedAt: now }).where(eq(t.customers.phone, phone));
 
-  /* Créditos: um pedido por aprovar que os quer usar, um coberto em parte e um por inteiro, de três clientes. */
+  /* Créditos: um pedido por confirmar que os quer usar, um coberto em parte e um por inteiro, de três clientes. */
   const userId = user?.id ?? null;
   const paid = { methodId: methods[0].id, receivedOn: today };
   for (const note of ["Primeira mensalidade", "Segunda mensalidade"])
     await addMovement(tx, { source: "pago_antes", amountCents: 20000, paid, note, customerId: ids.get(company.phone)!, kind: "atribuicao", key: randomUUID(), userId });
   const cases: { status: OrderStatus; credits: Pick<NewMovement, "source" | "amountCents" | "paid" | "note"> }[] = [
-    { status: "recebido", credits: { source: "troca", amountCents: 1500, paid: null, note: "Sessão de fotografia" } },
-    { status: "aprovado", credits: { source: "troca", amountCents: 500, paid: null, note: null } },
-    { status: "aprovado", credits: { source: "pago_antes", amountCents: 50000, paid, note: "Mensalidade" } },
+    { status: "criado", credits: { source: "troca", amountCents: 1500, paid: null, note: "Sessão de fotografia" } },
+    { status: "confirmado", credits: { source: "troca", amountCents: 500, paid: null, note: null } },
+    { status: "confirmado", credits: { source: "pago_antes", amountCents: 50000, paid, note: "Mensalidade" } },
   ];
   const used: number[] = [];
   for (const { status, credits } of cases) {
-    const open = await tx.select().from(t.orders).where(and(eq(t.orders.status, status), eq(t.orders.paymentStatus, status === "recebido" ? "por_combinar" : "a_cobrar"), gte(t.orders.deliveryDate, today), inArray(t.orders.customerId, [...ids.values()]))).orderBy(asc(t.orders.id));
+    const open = await tx.select().from(t.orders).where(and(eq(t.orders.status, status), eq(t.orders.paymentStatus, status === "criado" ? "por_combinar" : "a_cobrar"), gte(t.orders.deliveryDate, today), inArray(t.orders.customerId, [...ids.values()]))).orderBy(asc(t.orders.id));
     const order = open.find((o) => !used.includes(o.customerId!));
     if (!order) continue;
     used.push(order.customerId!);

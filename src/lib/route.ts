@@ -1,10 +1,5 @@
-/* Rota de um dia de entregas: que pedidos entram, por que ordem, e o que se mostra de cada um. */
-import type { OrderStatus } from "./orders.ts";
+/* Rota de um dia de entregas: a ordem dos pedidos confirmados e o que se mostra de cada um. */
 import type { CategoryKind } from "./pricing.ts";
-
-/* Os criados ainda não foram confirmados pela equipa e os arquivados não se entregam. */
-export const routeStatuses = ["recebido", "aprovado", "em_preparacao", "entregue"] as const satisfies OrderStatus[];
-export const inRoute = (status: OrderStatus) => (routeStatuses as readonly OrderStatus[]).includes(status);
 
 type Stop = { id: number; zoneId: number; zoneName: string; routePosition: number | null };
 export type RouteGroup<T> = { zoneId: number; name: string; orders: T[] };

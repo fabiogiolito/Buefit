@@ -90,11 +90,10 @@ test("2. da receção à entrega, no admin", async ({ page }) => {
   await expect(main).toContainText(euro(order.totalCents));
   await expect(main.getByText("Sem coentros, por favor").first()).toBeVisible();
 
-  await main.getByRole("button", { name: /^Marcar recebido/ }).click();
-  await main.getByRole("button", { name: /^Aprovar/ }).click();
-  const dialog = page.getByRole("dialog", { name: /Aprovar|aprovado/ });
-  await dialog.getByRole("button", { name: "Aprovar", exact: true }).click();
-  await expect(dialog).toContainText(`Pedido aprovado para ${formatDate(order.deliveryDate)}`);
+  await main.getByRole("button", { name: /^Confirmar/ }).click();
+  const dialog = page.getByRole("dialog", { name: /Confirmar|confirmado/ });
+  await dialog.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await expect(dialog).toContainText(`Pedido confirmado para ${formatDate(order.deliveryDate)}`);
   await expect(dialog).toContainText(`/pedido/${order.token}`);
   await dialog.getByRole("button", { name: "Fechar" }).click();
   await main.getByRole("button", { name: /^Iniciar preparação/ }).click();
@@ -127,7 +126,7 @@ test("3. cozinha, agenda, estatísticas e CSV com as quantidades certas", async 
   await expect(main.getByText("Pedido concluído")).toBeVisible();
 
   const period = `de=${order.deliveryDate}&ate=${order.deliveryDate}`;
-  const [{ total }] = await query<{ total: number }>("select sum(total_cents)::int as total from orders where delivery_date = $1 and status not in ('criado', 'arquivado')", [order.deliveryDate]);
+  const [{ total }] = await query<{ total: number }>("select sum(total_cents)::int as total from orders where delivery_date = $1 and status not in ('criado', 'cancelado')", [order.deliveryDate]);
   await page.goto(`/admin/estatisticas?${period}`);
   await expect(page.getByRole("main")).toContainText(euro(total));
   const csv = async (kind: string) => page.evaluate(async (url) => (await fetch(url)).text(), `/admin/exportar/${kind}?${period}`);
