@@ -43,14 +43,12 @@
 .toolbar:focus, .card:focus { outline: none; }
 .movers { display: flex; }
 .movers [aria-disabled="true"] { opacity: 0.35; cursor: default; }
-.orders { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
 .sortable { display: grid; grid-template-columns: auto minmax(0, 1fr); background: var(--color-raised); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-lg); }
 .sortable:has(> .card:first-child) { grid-template-columns: minmax(0, 1fr); }
-.sortable[data-dragging] { opacity: 0.5; }
 .side { display: grid; align-content: start; justify-items: center; padding: var(--space-2) 0 var(--space-2) var(--space-1); }
-.side .movers { flex-direction: column; }
-.handle { cursor: grab; }
-@media (pointer: coarse) { .handle { display: none; } }
+.side :global(.sortable-list__moves) { flex-direction: column; }
+.side :global(.sortable-list__handle) { align-self: auto; }
+@media (pointer: coarse) { .side, .side :global(.sortable-list__moves) { gap: 10px; } } /* as áreas de toque têm 44px */
 
 .card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3) var(--space-4); align-content: start; }
 .sortable .side + .card { padding-inline-start: var(--space-2); }

@@ -18,7 +18,7 @@ export const viewport: Viewport = { themeColor: "#F3F0E6", colorScheme: "light" 
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="pt-PT" data-theme="light" className={`${baloo.variable} ${nunito.variable}`}>
+    <html lang="pt-PT" data-theme="light" data-touch="auto" className={`${baloo.variable} ${nunito.variable}`}>
       <body>{children}<Visits /></body>
     </html>
   );

@@ -169,7 +169,7 @@ export function ShopEditor({ delivery, zones, payments, diets, items, settings, 
           confirmState={async (item, state) => {
             const pending = pendingFor(item.id).length;
             return state !== "ativo" || !pending || confirm({
-              title: `Ativar ${item.name}?`, description: `Ainda há ${pending} itens por rever. Até lá, a loja não os mostra como seguros para esta dieta.`, confirmLabel: "Ativar assim", cancelLabel: "Cancelar",
+              title: `Ativar ${item.name}?`, description: `Ainda há ${pending} itens por rever. Até lá, a loja não os mostra como seguros para esta dieta.`, confirmLabel: "Ativar assim",
             });
           }}
           items={diets.map((d) => {

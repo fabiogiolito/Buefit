@@ -69,6 +69,13 @@ async function undo({ id, onVersion }: Request, { from, to, day }: Changed) {
 }
 const announceUndone = (number: string, result: Changed) => announce({ title: `${number}: ${statusLabels[result.to]}`, description: changeDetails(result), color: "success" });
 
+/* Ao fechar, o foco volta a quem abriu; se já não existir, vai para o título da página. */
+const pageHeading = () => {
+  const heading = [...document.querySelectorAll<HTMLElement>("h1")].find((h) => h.checkVisibility()) ?? null;
+  if (heading) heading.tabIndex = -1;
+  return heading;
+};
+
 function Approval({ request, open }: { request: Request; open: boolean }) {
   const { id, reference, to, onVersion } = request;
   const number = orderNumber(reference);
@@ -110,26 +117,6 @@ function Approval({ request, open }: { request: Request; open: boolean }) {
 
   /* O foco começa no título, e volta lá quando o passo muda. */
   useEffect(() => { if (open) title.current?.focus(); }, [open, done]);
-  /* Ao fechar volta a quem abriu; se já não existir, vai para o título da página. */
-  useEffect(() => {
-    if (open) return;
-    const frame = requestAnimationFrame(() => {
-      // Sem quem a abriu, o browser deixa o foco na janela já fechada.
-      if (document.activeElement !== document.body && !dialog()?.contains(document.activeElement)) return;
-      const heading = [...document.querySelectorAll<HTMLElement>("h1")].find((h) => h.checkVisibility());
-      if (!heading) return;
-      heading.tabIndex = -1;
-      heading.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [open]);
-  useEffect(() => {
-    const element = dialog();
-    const stop = (e: KeyboardEvent) => { if (e.key === "Escape" && working.current) e.preventDefault(); };
-    element?.addEventListener("keydown", stop);
-    return () => element?.removeEventListener("keydown", stop);
-  }, []);
-
   const announceDone = (result: Changed) => announce({
     title: `${number}: ${statusLabels[result.to]}`, description: changeDetails(result), color: "success", duration: 8000,
     actions: (dismiss) => <Button size="sm" onClick={async () => {
@@ -142,11 +129,7 @@ function Approval({ request, open }: { request: Request; open: boolean }) {
   });
   const dismiss = () => {
     if (!open) return; // o <dialog> avisa outra vez depois de fechar
-    if (working.current) { // o "retroceder" do Android fecha sem perguntar
-      const element = dialog();
-      if (element && !element.open) element.showModal();
-      return;
-    }
+    if (working.current) return;
     close();
     if (done && !stuck) announceDone(done.result);
   };
@@ -195,7 +178,7 @@ function Approval({ request, open }: { request: Request; open: boolean }) {
     const message = stuck && info ? info.message : done.message;
     const notified = done.result.notice && !!message; // com o pedido já anulado por outra pessoa, o aviso não sai
     return (
-      <Modal open={open} onClose={dismiss} hideClose title={heading(stuck ? `Pedido ${number}` : `${to === "aprovado" ? "Pedido aprovado" : "Pedido em preparação"} para ${day}`)}
+      <Modal open={open} preventClose={busy} returnFocus={pageHeading} onClose={dismiss} hideClose title={heading(stuck ? `Pedido ${number}` : `${to === "aprovado" ? "Pedido aprovado" : "Pedido em preparação"} para ${day}`)}
         footer={<>{!stuck && <Button aria-disabled={busy} onClick={revert}>{busy ? "A anular…" : "Anular"}</Button>}<Button variant="fill" color="primary" aria-disabled={busy} onClick={dismiss}>Fechar</Button></>}>
         <div className={css.stack}>
           {failed}
@@ -216,7 +199,7 @@ function Approval({ request, open }: { request: Request; open: boolean }) {
   const warnings = ready && isDay(date) ? [approvalWarning(date, info.days, info.deliveryDate), menuDayWarning(date, info.menus)].filter(Boolean) : [];
   const places = ready && other && isDay(date) ? placesText(approvalDay(date, info.days, info.deliveryDate)) : null;
   return (
-    <Modal open={open} onClose={dismiss} hideClose title={heading(`Aprovar ${number}`)} description={info ? info.erased ? "Cliente apagado" : info.name || "Sem nome" : undefined}
+    <Modal open={open} preventClose={busy} returnFocus={pageHeading} onClose={dismiss} hideClose title={heading(`Aprovar ${number}`)} description={info ? info.erased ? "Cliente apagado" : info.name || "Sem nome" : undefined}
       footer={
         <>
           <Button variant="ghost" aria-disabled={busy} onClick={dismiss}>{info && !ready ? "Fechar" : "Cancelar"}</Button>

@@ -17,7 +17,6 @@
 .check > :last-child { min-width: 0; }
 .check > span[aria-hidden] { margin-top: 0; }
 .done { background: none; }
-.done .text { text-decoration: line-through; color: var(--color-text-muted); }
 .item[aria-busy="true"] .check { opacity: 0.6; }
 .error { grid-column: 1 / -1; margin: 0; padding: 0 var(--space-3) var(--space-3); color: var(--color-danger); font-size: var(--font-size-sm); }
 

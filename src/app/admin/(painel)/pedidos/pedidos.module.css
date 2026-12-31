@@ -61,9 +61,7 @@
 .line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-3); padding-block: var(--space-3); border-bottom: 1px solid var(--color-border); }
 .line p { overflow-wrap: anywhere; justify-content: flex-end; }
 .lineControls { display: flex; align-items: center; justify-content: space-between; gap: var(--inline-gap); grid-column: 1 / -1; }
-.stepper { display: flex; align-items: center; gap: var(--space-1); }
-.stepper label { width: 64px; }
-.stepper input { text-align: center; }
+.quantity { --number-input-width: 152px; }
 .error { color: var(--color-danger); font-size: var(--font-size-sm); margin: 0; }
 .totals { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2) var(--space-4); margin: 0; font-variant-numeric: tabular-nums; }
 .totals dt, .totals dd { margin: 0; }

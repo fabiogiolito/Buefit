@@ -19,7 +19,7 @@ export function Addresses({ id, addresses, zones }: Props) {
   };
   const change = async (a: CustomerAddress, what: "padrao" | "remover") => {
     if (busy) return;
-    if (what === "remover" && !(await confirm({ title: "Remover esta morada?", description: `${a.address || "Sem morada"}. Os pedidos já feitos não mudam.`, confirmLabel: "Remover", cancelLabel: "Cancelar", danger: true }))) return;
+    if (what === "remover" && !(await confirm({ title: "Remover esta morada?", description: `${a.address || "Sem morada"}. Os pedidos já feitos não mudam.`, confirmLabel: "Remover", danger: true }))) return;
     setBusy(true);
     const result = await run(() => changeCustomerAddress(id, a.id, what));
     setBusy(false);

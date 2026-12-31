@@ -24,7 +24,7 @@ export function MergeForm({ sides, back }: { sides: [Side, Side]; back: string }
     const ok = await confirm({
       title: `Juntar em ${keep.name || keep.phones[0]}?`,
       description: `${ordersMoved(remove.orders)} para este registo${remove.balanceCents ? ` e os créditos somam-se: ${formatEuro(keep.balanceCents + remove.balanceCents)}` : ""}. As moradas e as notas dos dois ficam guardadas e o número ${remove.phones[0]} continua a ser reconhecido.${keep.hasCode && remove.hasCode ? " O link de entrada que esse registo tinha deixa de funcionar." : ""}${keep.discountPercent !== remove.discountPercent ? ` O desconto passa a ser o deste registo: ${keep.discountPercent}%, em vez de ${remove.discountPercent}%.` : ""} Não se pode desfazer.`,
-      confirmLabel: "Juntar", cancelLabel: "Cancelar", danger: true,
+      confirmLabel: "Juntar", danger: true,
     });
     if (!ok) return;
     setBusy(true);

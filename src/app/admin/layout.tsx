@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Portuguese } from "../portuguese";
 
 export const metadata: Metadata = {
   title: { default: "Admin", template: "%s · Admin Bué FIT!" },
@@ -6,5 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  return <Portuguese>{children}</Portuguese>;
 }

@@ -65,7 +65,7 @@ export function ShoppingList({ items, used, deliveries, date, today, production,
 
   const clear = async () => {
     const title = done.length === 1 ? "Limpar 1 item comprado?" : `Limpar ${done.length} itens comprados?`;
-    if (!(await confirm({ title, description: "Saem da lista. Ao escrever, continuam a aparecer como sugestão.", confirmLabel: "Limpar", cancelLabel: "Cancelar", danger: true }))) return;
+    if (!(await confirm({ title, description: "Saem da lista. Ao escrever, continuam a aparecer como sugestão.", confirmLabel: "Limpar", danger: true }))) return;
     startClearing(async () => {
       moved.current = { done: true, index: 0 };
       const result = await run(() => clearDone(done.map((item) => item.id)));
@@ -197,7 +197,7 @@ function Row({ item, index, day, moved, onMessage, onEdit }: { item: Item; index
   };
   return (
     <li className={`${styles.item} ${item.done ? styles.done : ""}`} aria-busy={pending}>
-      <Checkbox className={styles.check} checked={item.done} onChange={toggle} label={<span className={styles.text}>{item.text}</span>}
+      <Checkbox strikeWhenChecked className={styles.check} checked={item.done} onChange={toggle} label={item.text}
         description={pending ? "A gravar…" : [day, item.doneBy && `Riscado por ${item.doneBy}`].filter(Boolean).join(" · ") || undefined} />
       <Button variant="ghost" icon="pencil" aria-label={`Editar ${item.text}`} onClick={onEdit} />
       {error && <p className={styles.error} role="alert">{error}</p>}

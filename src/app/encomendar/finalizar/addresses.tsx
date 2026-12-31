@@ -64,7 +64,7 @@ export function AddressPicker({ addresses, zones, chosen, error, editing, onEdit
     onEditing(null);
   };
   const remove = async (a: Address) => {
-    if (!(await confirm({ title: "Remover esta morada?", description: `${a.address}. Os pedidos já feitos não mudam.`, confirmLabel: "Remover", cancelLabel: "Cancelar", danger: true }))) return;
+    if (!(await confirm({ title: "Remover esta morada?", description: `${a.address}. Os pedidos já feitos não mudam.`, confirmLabel: "Remover", danger: true }))) return;
     await work(() => changeMyAddress(a.id, "remover"), () => "input:checked, [data-new]");
   };
   const open = (id: string) => { setFailure(null); onEditing(id); };

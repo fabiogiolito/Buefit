@@ -3,7 +3,7 @@
 import { useState } from "react";
 import {
   Badge, Banner, Button, Card, Checkbox, Choice, confirm, Confirmer, Divider, Drawer, EmptyState, Field, Input, Modal, NumberInput,
-  Progress, Radio, Segmented, Select, StatTile, Switch, Table, Tabs, Text, Textarea, toast, Toaster,
+  Progress, Radio, Segmented, Select, StatTile, Switch, Tabs, Text, Textarea, toast, Toaster,
 } from "uizg";
 
 const colors = ["default", "primary", "success", "warning", "danger"] as const;
@@ -73,17 +73,12 @@ export function ThemeDemo() {
         {colors.map((color) => <Banner key={color} color={color} title={`Aviso ${color}`} description="Com uma linha de explicação." />)}
       </div>
       <Tabs aria-label="Exemplo" items={[{ value: "a", label: "Marmitas" }, { value: "b", label: "Pokes" }]} defaultValue="a" />
-      <Table
-        columns={[{ key: "n", header: "Pedido" }, { key: "c", header: "Cliente" }, { key: "t", header: "Total", align: "end" }]}
-        rows={[{ n: "#0042", c: "Exemplo", t: "42,00 €" }, { n: "#0043", c: "Exemplo", t: "18,50 €" }]}
-        rowKey={(r) => r.n}
-      />
       <Divider />
       <div style={row}>
         <Button onClick={() => setModal(true)}>Janela</Button>
         <Button onClick={() => setDrawer(true)}>Gaveta</Button>
         <Button onClick={() => toast("Adicionado à encomenda")}>Aviso breve</Button>
-        <Button color="danger" onClick={() => confirm({ title: "Arquivar pedido?", confirmLabel: "Arquivar", cancelLabel: "Cancelar", danger: true })}>Confirmar</Button>
+        <Button color="danger" onClick={() => confirm({ title: "Arquivar pedido?", confirmLabel: "Arquivar", danger: true })}>Confirmar</Button>
       </div>
       <Modal open={modal} onClose={() => setModal(false)} title="Janela">Conteúdo da janela.</Modal>
       <Drawer open={drawer} onClose={() => setDrawer(false)} title="Gaveta">Conteúdo da gaveta.</Drawer>

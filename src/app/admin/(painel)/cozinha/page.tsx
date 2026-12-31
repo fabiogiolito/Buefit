@@ -96,7 +96,7 @@ function Section({ title, note, show = true, children }: { title: string; note?:
   return show && <section><h2>{title}</h2>{note && <p className="cozinha-note">{note}</p>}{children}</section>;
 }
 
-/* Tabela simples em vez da do uizg, que tem larguras fixas em píxeis e não se adapta ao papel. */
+/* Tabela simples, feita no servidor: a do uizg corre no browser, com funções por coluna, e aqui só se lê e imprime. */
 function Totals({ label, rows, sizes = [] }: { label: string; rows: Row[]; sizes?: string[] }) {
   return (
     <table>

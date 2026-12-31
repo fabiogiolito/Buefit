@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { Banner, Button, CopyButton, Field, Select, Text } from "uizg";
+import { Banner, Button, CopyButton, Field, NumberInput, Select, Text } from "uizg";
 import { findZone, isWeekly, lineKey, MAX_QUANTITY, mergeLines, openDays, resolveCart, type CartLine, type ShopData, type ShopZone } from "@/lib/cart";
 import type { DeliveryDay } from "@/lib/delivery";
 import { formatEuro } from "@/lib/format";
@@ -155,11 +155,8 @@ export function CartPanel({ current, shop, zones, texts, whatsapp, payments, unl
                   {now?.description && <p className={styles.lineText}>{now.description}</p>}
                   <div className={styles.lineTop}>
                     {now ? (
-                      <div className={styles.quantity}>
-                        <Button size="sm" icon="minus" aria-label={line.quantity === 1 ? `Remover ${name}` : `Menos um: ${name}`} onClick={() => (line.quantity === 1 ? remove(key) : setQuantity(key, line.quantity - 1))} />
-                        <span aria-live="polite"><span className="visually-hidden">Quantidade: </span>{line.quantity}</span>
-                        <Button size="sm" icon="plus" aria-label={`Mais um: ${name}`} disabled={line.quantity >= MAX_QUANTITY} onClick={() => onIncrease({ ...line, quantity: 1 })} />
-                      </div>
+                      <NumberInput size="sm" focusableStepper itemLabel={name} min={0} max={MAX_QUANTITY} value={line.quantity} className={styles.quantity}
+                        onValueChange={(next) => (next === null ? undefined : !next ? remove(key) : next > line.quantity ? onIncrease({ ...line, quantity: next - line.quantity }) : setQuantity(key, next))} />
                     ) : <span />}
                     <Button size="sm" variant="ghost" aria-label={`Remover ${name}`} onClick={() => remove(key)}>Remover</Button>
                   </div>

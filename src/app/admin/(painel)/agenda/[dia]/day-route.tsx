@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { startTransition, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
-import { Banner, Button, Card, Collapsible, confirm, EmptyState, Segmented, Text, useSortable } from "uizg";
+import { Banner, Button, Card, Collapsible, confirm, EmptyState, Segmented, SortableList, Text } from "uizg";
 import { formatDate } from "@/lib/dates";
 import { moneyDetail, paidByCredits } from "@/lib/credits";
 import { formatEuro, orderNumber } from "@/lib/format";
@@ -78,12 +78,8 @@ export function DayRoute({ notices, date, past, view, deliveries, created, zones
     const next = swap(groups, i, by);
     reorder(idsOf(next).flat(), `${groups[i].name} passou para a posição ${i + by + 1} de ${groups.length} zonas`);
   };
-  const placeOrder = (i: number, ids: number[], id: number) => {
-    const all = idsOf(groups);
-    all[i] = ids;
-    const { reference, name } = groups[i].orders.find((o) => o.id === id)!;
-    reorder(all.flat(), `${orderNumber(reference)}, ${name}, passou para a posição ${ids.indexOf(id) + 1} de ${ids.length} em ${groups[i].name}`);
-  };
+  /* Quem anuncia estes movimentos é a SortableList. */
+  const placeOrders = (i: number, orders: Delivery[]) => reorder(groups.flatMap((g, j) => (j === i ? orders : g.orders)).map((o) => o.id), "");
 
   /* Um cartão que muda de lista leva o foco com ele e perde-o: passa para o título da lista. */
   const list = useRef<HTMLHeadingElement>(null);
@@ -109,7 +105,7 @@ export function DayRoute({ notices, date, past, view, deliveries, created, zones
     const description = notices === "desligados" ? "O aviso automático está desligado em Loja, por isso ninguém é avisado."
       : notices === "simulados" ? "O WhatsApp não está ligado: os avisos ficam simulados e nada é enviado."
       : !told ? "Nenhum cliente recebe o aviso." : `${people(told)} o aviso${rest ? `, ${rest} não` : ""}.`;
-    if (!(await confirm({ title: `Marcar ${deliveriesText(waiting.length)} a caminho?`, description, confirmLabel: "Marcar a caminho", cancelLabel: "Cancelar" }))) return;
+    if (!(await confirm({ title: `Marcar ${deliveriesText(waiting.length)} a caminho?`, description, confirmLabel: "Marcar a caminho" }))) return;
     startLeaving(async () => {
       const result = await run(() => changeDispatched(waiting.map((d) => d.id), date, true));
       if (!result.ok) return void toastError(result.error);
@@ -157,7 +153,13 @@ export function DayRoute({ notices, date, past, view, deliveries, created, zones
               <h2>{group.name} <span>{group.orders.length === 1 ? "1 entrega" : `${group.orders.length} entregas`}</span></h2>
               {groups.length > 1 && <Movers name={`a zona ${group.name}`} first={i === 0} last={i === groups.length - 1} onMove={(by) => placeGroup(i, by)} />}
             </div>
-            <SortableOrders orders={group.orders} onReorder={(ids, id) => placeOrder(i, ids, id)}>{card}</SortableOrders>
+            <SortableList handle moveButtons items={group.orders} getId={(o) => String(o.id)} getLabel={(o) => `${orderNumber(o.reference)}, ${o.name}`} onReorder={(orders) => placeOrders(i, orders)}
+              renderItem={(order, { handleProps, moveButtons }) => (
+                <div className={styles.sortable}>
+                  {group.orders.length > 1 && <div className={styles.side}>{moveButtons}<Button {...handleProps} /></div>}
+                  {card(order)}
+                </div>
+              )} />
           </section>
         ))}
 
@@ -195,33 +197,6 @@ function Movers({ name, first, last, onMove }: { name: string; first: boolean; l
       <Button variant="ghost" icon="arrowUp" aria-label={`Subir ${name}`} aria-disabled={first} onClick={() => first || onMove(-1)} />
       <Button variant="ghost" icon="arrowDown" aria-label={`Descer ${name}`} aria-disabled={last} onClick={() => last || onMove(1)} />
     </div>
-  );
-}
-
-/* useSortable e não SortableList, que anuncia os movimentos em inglês. */
-function SortableOrders({ orders, onReorder, children }: { orders: Delivery[]; onReorder: (ids: number[], id: number) => void; children: (d: Delivery) => React.ReactNode }) {
-  const ids = orders.map((o) => o.id);
-  const { dragging, containerProps, handleProps } = useSortable<HTMLOListElement>({
-    ids: ids.map(String), orientation: "vertical", onReorder: (next, id) => onReorder(next.map(Number), Number(id)),
-    focusTarget: (item) => (item.contains(document.activeElement) ? (document.activeElement as HTMLElement) : item.querySelector<HTMLElement>("[data-handle]")),
-  });
-  return (
-    <ol className={styles.orders} {...containerProps}>
-      {orders.map((order, i) => {
-        const name = `${orderNumber(order.reference)}, ${order.name}`;
-        return (
-          <li key={order.id} data-id={order.id} className={styles.sortable} data-dragging={dragging === String(order.id) || undefined}>
-            {orders.length > 1 && (
-              <div className={styles.side}>
-                <Movers name={name} first={i === 0} last={i === orders.length - 1} onMove={(by) => onReorder(swap(ids, i, by), order.id)} />
-                <Button {...handleProps(String(order.id), name)} variant="ghost" icon="gripVertical" className={styles.handle} data-handle="" aria-label={`Reordenar ${name}: arrasta ou usa Alt e as setas`} />
-              </div>
-            )}
-            {children(order)}
-          </li>
-        );
-      })}
-    </ol>
   );
 }
 

@@ -32,7 +32,6 @@ export function AdminShell({ user, version, children }: { user: { name: string; 
   return (
     <div style={{ height: "100dvh" }}>
       <AppShell
-        menuLabel="Abrir navegação"
         nav={
           <SideNav
             aria-label="Admin"

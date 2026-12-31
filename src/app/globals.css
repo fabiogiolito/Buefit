@@ -1,5 +1,5 @@
 @import "uizg/tokens.css";
-@import "uizg/styles.css";
+@import "./uizg.css";
 @import "./theme.css";
 
 /* As caixas e os textos só para leitores de ecrã são absolutos: sem isto, dar-lhes o foco faz deslizar a moldura do admin e o ecrã fica em branco */
@@ -8,9 +8,3 @@
 /* O aviso de versão nova, à vista também a meio de uma lista */
 .new-version { position: sticky; top: 0; z-index: 5; }
 .new-version > * { background: var(--color-raised); margin-bottom: var(--space-4); }
-
-/* Separadores que não cabem no telemóvel: a fila desliza, em vez de alargar a página */
-.tabs { min-width: 0; }
-.tabs .tabs__list { overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 4px 4px 0; margin: -4px -4px 0; }
-.tabs .tabs__tab { flex: none; }
-.tabs .tabs__tab::after { bottom: 0; } /* por cima da linha: em cima dela, a fila cortava-a */

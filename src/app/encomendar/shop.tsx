@@ -51,7 +51,7 @@ export function Shop({ shop, zones, days, texts, whatsapp, payments }: Props) {
   ];
   const tab = tabs.some((t) => t.value === hash) ? hash : "week";
 
-  /* Em telemóvel a fila de separadores desliza: mostrar o que está aberto. */
+  /* O uizg traz o separador aberto só até à borda. À esquerda, vê-se que há mais a seguir. */
   useEffect(() => {
     const el = document.getElementById(`${TABS_ID}-tab-${tab}`);
     const list = el?.closest("[role=tablist]");

@@ -25,7 +25,8 @@ type Props = {
 };
 
 /* A barra de filtros das listas: pesquisa, Filtrar, uma etiqueta por filtro e Limpar. Não guarda filtros: quem a usa
-   tem-nos no URL (parâmetro `q` para a pesquisa). O FilterBar do uizg tem textos fixos em inglês. */
+   tem-nos no URL (parâmetro `q` para a pesquisa). O FilterBar do uizg avisa a cada letra, junta vários valores por filtro e
+   deita fora os vazios: não serve para filtros de um só valor com a pesquisa no URL. */
 export function FilterBar({ fields, editors = {}, search, searchLabel, placeholder, onSearch, onChange, onClear }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);

@@ -1,27 +1,35 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
-import { Button, Carousel } from "uizg";
+import { Children, useState, type ReactNode } from "react";
+import { Button, Carousel, LocaleProvider } from "uizg";
 import styles from "./home.module.css";
 
-/* O carrossel do uizg só tem os botões por baixo das fotos e com nomes em inglês. Estes ficam no cabeçalho, em português,
-   e carregam nos dele, que estão escondidos (home.module.css): assim o avançar e o voltar ao princípio são os do componente. */
+const labels = {
+  carouselRole: "carrossel", slide: "foto",
+  countOf: (n: number | string, total: number | string) => `${n} de ${total}`,
+  slidesShown: (first: number, last: number, total: number) => `Fotos ${first} a ${last} de ${total}`,
+};
+
+/* As setas ficam no cabeçalho, ao lado do botão do Instagram. As do uizg, por baixo das fotos, estão escondidas (home.module.css). */
 export function HomeCarousel({ title, action, label, children }: { title: ReactNode; action: ReactNode; label: string; children: ReactNode }) {
-  const root = useRef<HTMLDivElement>(null);
-  const step = (i: 0 | 1) => root.current?.querySelectorAll<HTMLButtonElement>(".carousel__step")[i]?.click();
+  const [index, setIndex] = useState(0);
+  const count = Children.count(children);
+  const step = (by: number) => setIndex((index + by + count) % count);
   return (
-    <div ref={root}>
+    <div>
       <div className={styles.head}>
         {title}
         <div className={styles.actions}>
           <div className={styles.steps}>
-            <Button size="lg" variant="outline" color="primary" icon="chevronLeft" aria-label="Fotos anteriores" onClick={() => step(0)} />
+            <Button size="lg" variant="outline" color="primary" icon="chevronLeft" aria-label="Fotos anteriores" onClick={() => step(-1)} />
             <Button size="lg" variant="outline" color="primary" icon="chevronRight" aria-label="Fotos seguintes" onClick={() => step(1)} />
           </div>
           {action}
         </div>
       </div>
-      <Carousel className={styles.strip} aria-label={label} autoplay loop hideDots perView={2} minItemWidth={160}>{children}</Carousel>
+      <LocaleProvider locale="pt-PT" labels={labels}>
+        <Carousel className={styles.strip} aria-label={label} autoplay loop="seamless" index={index} onIndexChange={setIndex} hideDots perView={2} minItemWidth={160}>{children}</Carousel>
+      </LocaleProvider>
     </div>
   );
 }

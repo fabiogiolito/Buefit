@@ -182,7 +182,7 @@ export function OrderForm({ options, order, fresh, version, onSaved, token }: Pr
                 </div>
                 <Text numeric weight="medium" style={{ textAlign: "end" }}><Price cents={line.unitPriceCents * line.quantity} mine={(line.unitPriceCents - line.customerDiscountCents) * line.quantity} /></Text>
                 <div className={styles.lineControls}>
-                  <Quantity value={line.quantity} onChange={change} label={title} />
+                  <Quantity value={line.quantity} onChange={change} item={title} />
                   <Button variant="ghost" icon="trash" aria-label={`Remover ${title}`} onClick={() => setLines(lines.filter((_, j) => j !== i))} />
                 </div>
               </li>

@@ -15,8 +15,6 @@ const formatCount = (n: number) => (Number.isInteger(n) ? n.toLocaleString("pt-P
 
 /* '1000 €' em vez de '1000,00 €': os eixos não cabiam no telemóvel. A tabela traz sempre os cêntimos. */
 const formatAxis = (cents: number) => formatEuro(cents).replace(",00", "");
-/* O uizg não corta os nomes compridos e eles saíam do gráfico. O nome inteiro está na tabela. */
-const shorten = (name: string) => (name.length > 19 ? `${name.slice(0, 18).trimEnd()}…` : name);
 
 type Props = Pick<BarChartProps, "data" | "series" | "title" | "stacked" | "orientation" | "height"> & { money?: boolean };
 /* A tabela visível a seguir a cada gráfico já dá os números, por isso não se usa a escondida do uizg.
@@ -80,7 +78,7 @@ function RankingList({ title, items, groupLabel, least, sizes }: Ranking & { lea
   return (
     <div className={css.stack}>
       <Bars orientation="horizontal" title={`${title}: ${shown.length < items.length ? `os ${SHOWN} ` : ""}${least ? "menos" : "mais"} pedidos`} height={shown.length * 34 + 40}
-        series={[{ key: "quantity", label: "Quantidade", color: "var(--color-primary)" }]} data={shown.map((i) => ({ label: shorten(i.name), quantity: i.quantity }))} />
+        series={[{ key: "quantity", label: "Quantidade", color: "var(--color-primary)" }]} data={shown.map((i) => ({ label: i.name, quantity: i.quantity }))} />
       <DataTable caption={`${title}, ${least ? "dos menos para os mais" : "dos mais para os menos"} pedidos`}
         columns={[{ label: "Nome" }, ...(groupLabel ? [{ label: groupLabel }] : []), ...[...used, "Quantidade", "Período anterior"].map((label) => ({ label, numeric: true }))]}
         rows={sorted.map((i) => [i.name, ...(groupLabel ? [i.group] : []), ...used.map((s) => formatCount(i.sizes[s] ?? 0)), formatCount(i.quantity), formatCount(i.previous)])} />
