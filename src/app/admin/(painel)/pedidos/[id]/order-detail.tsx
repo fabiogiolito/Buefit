@@ -85,7 +85,7 @@ export function OrderDetail({ order, options, methods, publicUrl, asked, message
       </Collapsible>
       <div className={styles.bar} role="group" aria-label="Estado do pedido">
         <StatusBadge status={order.status} />
-        <StatusActions order={order} next={stepAfter(order)} onVersion={onVersion} className={styles.status} />
+        <StatusActions showCancel order={order} next={stepAfter(order)} onVersion={onVersion} className={styles.status} />
       </div>
     </div>
   );

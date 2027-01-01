@@ -38,7 +38,7 @@ export function OrderSteps({ order, onVersion }: { order: OrderView; onVersion: 
           })}
         </ol>
         {cancelled && <Text>Cancelado a {shortMoment(cancelled.at)} por {cancelled.by ?? "Loja"}.</Text>}
-        <StatusActions order={order} next={next} onVersion={onVersion} className={list.headStatus} />
+        <StatusActions showCancel order={order} next={next} onVersion={onVersion} className={list.headStatus} />
       </div>
     </Card>
   );

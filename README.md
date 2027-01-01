@@ -26,7 +26,7 @@ No topo de cada pedido vês as quatro etapas, com a data e quem as fez. Por baix
 
 - O pedido abre só para ver. Para mudar itens, morada, dia ou notas: **Editar pedido** e, no fim, **Gravar alterações**. **Cancelar** deixa tudo como estava.
 - Enganaste-te? Carrega em **Anular** no aviso que aparece. Para ir para outro estado, usa os três pontos ao lado do botão.
-- O pedido não vai para a frente? **Cancelar pedido**. Está à vista num pedido em "Criado" e, nos outros, nos três pontos. Os créditos voltam ao cliente e o lugar no dia fica livre. O cliente não é avisado: fala com ele. **Repor** devolve o pedido ao estado em que estava.
+- O pedido não vai para a frente? **Cancelar pedido**. Está à vista na página de um pedido em "Criado"; na lista e nos outros estados, nos três pontos. Os créditos voltam ao cliente e o lugar no dia fica livre. O cliente não é avisado: fala com ele. **Repor** devolve o pedido ao estado em que estava.
 - O pagamento regista-se no pedido: **Registar pagamento**, escolhe **Por combinar**, **A cobrar** ou **Pago** e o método, e carrega em **Gravar pagamento**. O método que o cliente escolheu ao encomendar já vem selecionado; a escolha dele não quer dizer que pagou.
 - Para usar ou deixar de usar os créditos do cliente: **Alterar créditos** e **Gravar créditos**.
 - O **Histórico** completo está no fim da página, recolhido.

@@ -17,11 +17,13 @@ type Props = {
   onVersion?: (previous: string, version: string) => void;
   /* O passo seguinte, quando não é o normal do estado. */
   next?: { to: OrderStatus; label: string };
+  /* Cancelar um pedido criado: à vista na página dele, no menu dentro da lista. */
+  showCancel?: boolean;
   className?: string;
 };
 
-/* O passo seguinte num toque, e um menu para ir para qualquer outro estado ou cancelar. Num pedido criado, cancelar está à vista. */
-export function StatusActions({ order, onVersion, next = nextStep[order.status], className }: Props) {
+/* O passo seguinte num toque, e um menu para ir para qualquer outro estado ou cancelar. */
+export function StatusActions({ order, onVersion, next = nextStep[order.status], showCancel, className }: Props) {
   const [pending, startTransition] = useTransition();
   const { id, status } = order;
   const number = orderNumber(order.reference);
@@ -70,12 +72,12 @@ export function StatusActions({ order, onVersion, next = nextStep[order.status],
           {next.label}<span className="visually-hidden"> {number}</span>
         </Button>
       )}
-      {status === "criado" && <Button variant="ghost" aria-disabled={pending} onClick={() => change("cancelado")}>Cancelar pedido<span className="visually-hidden"> {number}</span></Button>}
+      {status === "criado" && showCancel && <Button variant="ghost" aria-disabled={pending} onClick={() => change("cancelado")}>Cancelar pedido<span className="visually-hidden"> {number}</span></Button>}
       <Dropdown icon="more" hideChevron align="right" menuSize="md" triggerLabel={`Mudar estado de ${number}`}>
         {orderStatuses.filter((s) => s !== status && s !== "cancelado").map((s) => (
           <ListItem key={s} label={`Mudar para ${statusLabels[s].toLowerCase()}`} onClick={() => change(s)} />
         ))}
-        {status !== "criado" && <><ListDivider /><ListItem icon="x" label="Cancelar pedido" onClick={() => change("cancelado")} /></>}
+        {!(status === "criado" && showCancel) && <><ListDivider /><ListItem icon="x" label="Cancelar pedido" onClick={() => change("cancelado")} /></>}
       </Dropdown>
     </div>
   );

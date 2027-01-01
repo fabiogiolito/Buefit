@@ -43,7 +43,8 @@ export function OrderSummary({ order, edit }: { order: OrderView; edit: ReactNod
             </li>
           ))}
         </ul>
-        <dl className={`${list.totals} ${styles.amounts}`}><AmountRows {...order} dueCents={order.status === "cancelado" ? null : order.dueCents} /></dl>
+        {/* O que falta cobrar está no cartão do pagamento. */}
+        <dl className={`${list.totals} ${styles.amounts}`}><AmountRows {...order} dueCents={null} /></dl>
       </Card>
     </div>
   );
