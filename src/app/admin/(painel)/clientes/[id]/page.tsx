@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { asc, eq, inArray, or } from "drizzle-orm";
-import { Badge, Button, Card, EmptyState, Text } from "uizg";
+import { Badge, Button, Card, Collapsible, EmptyState, Text } from "uizg";
 import { db } from "@/db";
 import { listMovements } from "@/db/credits";
 import { zones } from "@/db/schema";
@@ -12,6 +12,7 @@ import { itemTitle } from "@/lib/orders";
 import { formatPhone } from "@/lib/phone";
 import { requireUser } from "@/server/auth";
 import { getPaymentMethods } from "@/server/settings";
+import { PageHeader } from "../../components/page-header";
 import { PaymentBadge, StatusBadge, WhatsAppButton } from "../../pedidos/badges";
 import css from "../clientes.module.css";
 import { frequency, inactiveLabel, waitingLabel } from "../query";
@@ -22,6 +23,8 @@ import { EraseCustomer } from "./erase";
 import { CustomerNotices } from "./notices";
 import { loadCustomer } from "./load";
 import { ShopAccess } from "./shop-access";
+
+const RECENT = 5; // os que se veem logo no histórico
 
 export const metadata: Metadata = { title: "Cliente" };
 
@@ -36,14 +39,10 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
 
   return (
     <div className={css.page}>
-      <div className={css.row}>
-        <Text size="title" as="h1">{customer.name || "Sem nome"}</Text>
-        {customer.inactive && <Badge color="warning" variant="flat" icon="clock">{inactiveLabel(customer.daysSince!)}</Badge>}
-      </div>
-      <div className={css.row}>
+      <PageHeader title={customer.name || "Sem nome"} back={{ href: "/admin/clientes", label: "Clientes" }} badges={customer.inactive && <Badge color="warning" variant="flat" icon="clock">{inactiveLabel(customer.daysSince!)}</Badge>}>
+        <Button variant="ghost" icon="users" href={`/admin/clientes/${customer.id}/juntar`}>Juntar com outro cliente</Button>
         <WhatsAppButton phone={customer.phone}>Abrir WhatsApp</WhatsAppButton>
-        <Button icon="users" href={`/admin/clientes/${customer.id}/juntar`}>Juntar com outro cliente</Button>
-      </div>
+      </PageHeader>
       <Card>
         <dl className={css.summary}>
           <div><dt>Encomendas</dt><dd>{customer.orders}{customer.waiting > 0 && <span>{waitingLabel(customer.waiting)}</span>}</dd></div>
@@ -57,46 +56,54 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <div className={css.columns}>
         <div>
           {history.length > 0 && (
-            <>
+            <div className={css.pair}>
               <Card title="Pratos preferidos">
                 {customer.dishes.length ? <Favourites items={customer.dishes} /> : <EmptyState size="sm" icon="utensils" title="Ainda sem pratos preferidos" description="Contam os pedidos confirmados." />}
               </Card>
-              <Card title="Ingredientes mais escolhidos" description="Nas marmitas personalizadas e nos pokes.">
+              <Card title="Ingredientes mais escolhidos">
                 {customer.ingredients.length ? <Favourites items={customer.ingredients} /> : <EmptyState size="sm" icon="salad" title="Ainda sem ingredientes" description="Contam só as marmitas personalizadas e os pokes dos pedidos confirmados." />}
               </Card>
-            </>
+            </div>
           )}
-          <Card title="Histórico" description={history.length ? "Os cancelados e os que estão por confirmar não entram nas somas." : undefined}>
+          <Card title="Histórico" description={history.some((o) => o.status === "cancelado" || o.status === "criado") ? "Os cancelados e os por confirmar não entram nas somas." : undefined}>
             {!history.length && <EmptyState size="sm" icon="clipboardList" title="Ainda sem pedidos" description="Os pratos preferidos e a frequência aparecem depois do primeiro pedido confirmado." actions={<Button href="/admin/pedidos/novo" icon="plus">Novo pedido</Button>} />}
-            <ol className={css.history}>
-              {history.map((order) => (
-                <li key={order.id} data-cancelled={order.status === "cancelado"}>
-                  <div className={css.row}>
-                    <Link href={`/admin/pedidos/${order.id}`}>{orderNumber(order.reference)}</Link>
-                    <Text as="span">{formatDate(order.deliveryDate, "numeric")}</Text>
-                    <Text as="span" numeric weight="medium" className={css.total}>{formatEuro(order.totalCents)}</Text>
-                  </div>
-                  <Text size="sm">{order.items.map((i) => `${i.quantity}× ${itemTitle(i)}${i.sizeName ? ` ${i.sizeName}` : ""}`).join(" · ")}</Text>
-                  <div className={css.row}><StatusBadge status={order.status} /><PaymentBadge status={order.paymentStatus} />{moneyDetail(order) && <Text as="span" size="sm" tone="muted">{moneyDetail(order)}</Text>}</div>
-                </li>
-              ))}
-            </ol>
+            {history.length > 0 && <History orders={history.slice(0, RECENT)} />}
+            {history.length > RECENT && <Collapsible title={`Pedidos anteriores (${history.length - RECENT})`}><History orders={history.slice(RECENT)} /></Collapsible>}
           </Card>
         </div>
         <div>
           <Credits id={customer.id} tradeCents={customer.tradeBalanceCents} prepaidCents={customer.balanceCents - customer.tradeBalanceCents} movements={movements}
             methods={methods.map(({ id, name }) => ({ id, name }))} today={lisbonNow().date} />
-          <ShopAccess id={customer.id} lastLoginAt={customer.lastLoginAt} accessCodeAt={customer.accessCodeAt} sessions={customer.sessions} />
-          <CustomerNotices id={customer.id} phone={customer.phone} {...customer.notices} />
-          <Addresses id={customer.id} addresses={customer.addresses} zones={zoneRows} />
           <CustomerForm sessions={customer.sessions} hasCode={!!customer.accessCodeAt} id={customer.id} version={customer.version} oldPhones={customer.oldPhones.map(formatPhone)}
             saved={{ name: customer.name ?? "", phone: formatPhone(customer.phone), notes: customer.notes, companyName: customer.companyName ?? "", discountPercent: customer.discountPercent ? String(customer.discountPercent) : "" }} />
+          <Addresses id={customer.id} addresses={customer.addresses} zones={zoneRows} />
+          <ShopAccess id={customer.id} lastLoginAt={customer.lastLoginAt} accessCodeAt={customer.accessCodeAt} sessions={customer.sessions} />
+          <CustomerNotices id={customer.id} phone={customer.phone} {...customer.notices} />
           <EraseCustomer id={customer.id} balanceCents={customer.balanceCents} name={customer.name || "este cliente"}
             undelivered={history.filter((o) => o.status !== "cancelado" && o.status !== "entregue").map(({ id, reference }) => ({ id, reference }))}
             unpaid={history.filter((o) => o.status === "entregue" && o.paymentStatus !== "pago").map(({ id, reference }) => ({ id, reference }))} />
         </div>
       </div>
     </div>
+  );
+}
+
+function History({ orders }: { orders: Awaited<ReturnType<typeof loadCustomer>>["history"] }) {
+  return (
+    <ol className={css.history}>
+      {orders.map((order) => (
+        <li key={order.id} data-cancelled={order.status === "cancelado"}>
+          <div className={css.row}>
+            <Link href={`/admin/pedidos/${order.id}`}>{orderNumber(order.reference)}</Link>
+            <Text as="span">{formatDate(order.deliveryDate, "numeric")}</Text>
+            <StatusBadge status={order.status} /><PaymentBadge status={order.paymentStatus} />
+            <Text as="span" numeric weight="medium" className={css.total}>{formatEuro(order.totalCents)}</Text>
+          </div>
+          <Text size="sm" tone="muted">{order.items.map((i) => `${i.quantity}× ${itemTitle(i)}${i.sizeName ? ` ${i.sizeName}` : ""}`).join(" · ")}</Text>
+          {moneyDetail(order) && <Text size="sm" tone="muted">{moneyDetail(order)}</Text>}
+        </li>
+      ))}
+    </ol>
   );
 }
 

@@ -24,7 +24,7 @@ export function CustomerNotices({ id, phone, stopped, repliedAt }: Props) {
     <Card title="Avisos por WhatsApp">
       <div className={css.stack}>
         <Switch checked={on} aria-disabled={pending} onChange={(e) => change(e.target.checked)} label="Receber os avisos dos pedidos"
-          description="Desliga se o cliente pedir para parar. Também o pode fazer sozinho, ao responder PARAR ou VOLTAR a um aviso. Os códigos para entrar na loja não mudam." />
+          description="Desliga se o cliente pedir para parar. Também o pode fazer ao responder PARAR a um aviso." />
         {repliedAt && <><Text>Respondeu a um aviso a {shortMoment(repliedAt)}.</Text><div><WhatsAppButton size="sm" phone={phone}>Abrir WhatsApp</WhatsAppButton></div></>}
       </div>
     </Card>

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Banner, Button, Text } from "uizg";
+import { Banner, Button } from "uizg";
 import { db } from "@/db";
 import { dayOrders, readAllZones, readPlan } from "@/db/agenda";
 import { dueCents, isConfirmed, messageTotal } from "@/lib/credits";
@@ -14,6 +14,8 @@ import { siteUrl } from "@/lib/site-url";
 import { requireUser } from "@/server/auth";
 import { noticesLive, sendOverdueNotices } from "@/server/notices";
 import { getPaymentMethods, readSettings } from "@/server/settings";
+import { PageHeader } from "../../components/page-header";
+import { PrintButton } from "../../cozinha/kitchen-nav";
 import "../../print.css";
 import styles from "../agenda.module.css";
 import { DayRoute, type Delivery } from "./day-route";
@@ -58,15 +60,14 @@ export default async function Page({ params, searchParams }: Props) {
 
   return (
     <div className={`${styles.page} print-page`}>
-      <div className={`${styles.week} ${styles.screen}`}>
-        <div className={styles.dayTitle}>
-          <Text size="title" as="h1">{relative}{formatDate(date)}{date.slice(0, 4) !== today.slice(0, 4) && ` de ${date.slice(0, 4)}`}</Text>
-        </div>
-        <nav aria-label="Dias" className={styles.nav}>
-          <Button icon="chevronLeft" aria-label="Dia anterior" href={href(addDays(date, -1))} />
-          <Button href={`/admin/agenda?semana=${weekKey(isoWeek(date))}`}>Semana</Button>
-          <Button icon="chevronRight" aria-label="Dia seguinte" href={href(addDays(date, 1))} />
-        </nav>
+      <div className={`${styles.dayTitle} ${styles.screen}`}>
+        <PageHeader title={`${relative}${formatDate(date)}${date.slice(0, 4) !== today.slice(0, 4) ? ` de ${date.slice(0, 4)}` : ""}`} back={{ href: `/admin/agenda?semana=${weekKey(isoWeek(date))}`, label: "Agenda da semana" }}>
+          <nav aria-label="Dias" className={styles.nav}>
+            <Button icon="chevronLeft" aria-label="Dia anterior" href={href(addDays(date, -1))} />
+            <Button icon="chevronRight" aria-label="Dia seguinte" href={href(addDays(date, 1))} />
+          </nav>
+          <PrintButton />
+        </PageHeader>
       </div>
       {stranded > 0 && (
         <div className={styles.screen}>

@@ -1,7 +1,7 @@
 /* Larguras medidas na área de conteúdo, porque a navegação lateral pode estar aberta ou recolhida. */
-.page { container: pedidos / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--stack-gap); }
-.title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--inline-gap); }
-.alert { text-decoration: underline; text-underline-offset: 2px; display: block; padding-block: var(--space-2); margin-block: calc(var(--space-2) * -1); }
+.page { container: pedidos / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+.alerts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.alerts:empty { display: none; }
 
 /* ---- Filtros ---- */
 .filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
@@ -22,33 +22,31 @@
 .who a { font-weight: var(--font-weight-bold); padding-block: var(--space-3); margin-block: calc(var(--space-3) * -1); overflow-wrap: anywhere; }
 .who a:hover { text-decoration: underline; }
 .number { font-variant-numeric: tabular-nums; color: var(--color-primary-text); }
-.badges { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.unpaid { color: var(--color-warning); }
 .waiting { color: var(--color-warning); font-weight: var(--font-weight-medium); }
 .items { grid-area: items; list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); align-content: start; font-size: var(--font-size-sm); }
 .items li { overflow-wrap: anywhere; }
 .quantity { font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; }
 .where { grid-area: where; overflow-wrap: anywhere; }
-.total { grid-area: total; align-self: end; text-align: end; max-width: 9rem; }
+.total { grid-area: total; align-self: end; text-align: end; max-width: 11rem; }
 .actions { grid-area: actions; display: flex; align-items: start; gap: var(--inline-gap); }
 .status { display: flex; gap: var(--inline-gap); flex: 1; }
 .status > button:first-child { flex: 1; }
 .status > button:first-child :global(.button__content) { justify-content: center; }
-/* Num criado há dois botões e o menu: o principal fica com a primeira linha. */
-.status:has(> button + button) { flex-wrap: wrap; }
-.status:has(> button + button) > button { flex: 1; }
-.status:has(> button + button) > button:first-child { flex-basis: 100%; }
+/* Num criado: o principal e o menu na primeira linha, como nos outros, e cancelar por baixo. */
+.status:has(> button + button) { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.status > button + button { grid-area: 2 / 1; }
+.status > button + button :global(.button__content) { justify-content: center; }
 .pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); }
 
 @container pedidos (min-width: 860px) {
   .filters { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
-  .order { grid-template-columns: 210px minmax(0, 1fr) 150px 104px 244px; grid-template-areas: "who items where total actions"; gap: var(--space-4); padding: var(--space-3) var(--space-4); }
+  .order { grid-template-columns: 200px minmax(0, 1fr) 130px 112px 256px; grid-template-areas: "who items where total actions"; gap: var(--space-4); padding: var(--space-3) var(--space-4); }
   .total { align-self: start; text-align: end; }
 }
 
 /* ---- Detalhe e novo pedido ---- */
-.head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.head h1 { margin-inline-end: auto; }
-.headActions { display: flex; flex-wrap: wrap; gap: var(--inline-gap); }
 .headStatus { display: none; }
 .columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; }
 .side { display: grid; gap: var(--space-4); }
@@ -58,6 +56,8 @@
 .history { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
 /* Fica no fim da página, por isso nunca tapa o que está antes quando se chega ao fundo. */
 .bar { position: sticky; bottom: calc(var(--space-4) * -1); z-index: var(--z-panel); display: flex; align-items: center; gap: var(--space-3); margin: 0 calc(var(--space-4) * -1) calc(var(--space-4) * -1); padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom)); background: var(--color-raised); border-top: 1px solid var(--color-border); }
+/* Os avisos ficam no mesmo canto que esta barra: sobem para não a tapar. */
+@media (max-width: 1150px) { body:has(.bar) { --toast-bottom-offset: 120px; } }
 .formFooter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 
 .lines { list-style: none; margin: 0; padding: 0; }
@@ -74,7 +74,7 @@
 
 @container pedidos (min-width: 860px) {
   .columns { grid-template-columns: minmax(0, 1fr) 320px; }
-  .side { order: 1; }
+  .checkout { position: sticky; top: 0; }
   .headStatus { display: flex; gap: var(--inline-gap); }
   .bar { display: none; }
   .line { grid-template-columns: minmax(0, 1fr) auto 84px; align-items: center; }

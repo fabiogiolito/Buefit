@@ -8,6 +8,8 @@ import css from "../components/admin.module.css";
 
 export type MediaStatus = "ok" | "a carregar" | "erro";
 
+export const UploadNote = () => <Text size="sm" tone="muted">O envio de ficheiros ainda não está ligado. Nas fotos e vídeos, usa um ficheiro que já esteja no site (ex.: /images/galeria/04.jpg) ou o endereço https de uma imagem.</Text>;
+
 /* Foto ou vídeo: enviar um ficheiro (se houver Blob) ou escrever um caminho/endereço. Mostra-o sempre antes de gravar;
    onStatus diz ao formulário se o browser o conseguiu abrir. */
 export function MediaField({ label, hint, value, error, canUpload, imageOnly, onChange, onStatus }: {
@@ -45,7 +47,6 @@ export function MediaField({ label, hint, value, error, canUpload, imageOnly, on
   };
 
   const message = error ?? invalid ?? (result?.ok === false ? "Não foi possível abrir este ficheiro. Confirma o caminho ou o endereço." : undefined);
-  const note = canUpload ? undefined : "O envio de ficheiros ainda não está ligado. Podes usar um ficheiro que já esteja no site (ex.: /images/galeria/04.jpg) ou o endereço https de uma imagem.";
   const done = (ok: boolean, size?: string) => setLoaded({ url, ok, size });
   return (
     <div className={css.tight}>
@@ -55,7 +56,7 @@ export function MediaField({ label, hint, value, error, canUpload, imageOnly, on
       )}
       {progress !== null && <Progress value={progress} max={100} label="A enviar" />}
       {uploadError && <Text className={css.error} role="alert">{uploadError}</Text>}
-      <Field label={canUpload ? `${label}: ou usa um endereço` : label} error={!!message} hint={message ?? [hint, note].filter(Boolean).join(" ")}>
+      <Field label={canUpload ? `${label}: ou usa um endereço` : label} error={!!message} hint={message ?? hint}>
         <Input value={value} maxLength={1000} inputMode="url" autoCapitalize="none" spellCheck={false} onChange={(e) => onChange(e.target.value)} />
       </Field>
       {url && settled === url && !invalid && (isVideo(url)

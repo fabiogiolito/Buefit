@@ -13,6 +13,7 @@ import { formatPhone } from "@/lib/phone";
 import { requireUser } from "@/server/auth";
 import { getPaymentMethods, readSettingsForEdit } from "@/server/settings";
 import { ClearFilters } from "../components/filter-bar";
+import { PageHeader } from "../components/page-header";
 import css from "./clientes.module.css";
 import { GrantCredits } from "./credit-drawer";
 import { CustomerFilters, InactiveDays } from "./customer-filters";
@@ -39,14 +40,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
 
   return (
     <div className={css.page}>
-      <div className={css.row}>
-        <Text size="title" as="h1">Clientes</Text>
-        <NewCustomer zones={allZones.filter((z) => z.active).map(({ id, name }) => ({ id, name }))} />
+      <PageHeader title="Clientes">
         <GrantCredits methods={methods.map(({ id, name }) => ({ id, name }))} today={today} />
-      </div>
+        <NewCustomer zones={allZones.filter((z) => z.active).map(({ id, name }) => ({ id, name }))} />
+      </PageHeader>
       <CustomerFilters filters={filters} counts={counts} zones={allZones} />
       {filters.only === "inativos" && <InactiveDays key={versions.customers} days={inactiveDays} version={versions.customers} />}
-      <Text size="sm" tone="muted" role="status">{total === 1 ? "1 cliente" : `${total} clientes`}{filters.search && ` para “${filters.search}”`}. Só contam os pedidos confirmados.</Text>
+      <Text size="sm" tone="muted" role="status">{total === 1 ? "1 cliente" : `${total} clientes`}{filters.search && ` para “${filters.search}”`}</Text>
 
       {customers.length === 0 ? (
         total > 0 ? <EmptyState icon="users" title="Esta página já não tem resultados" description="A lista ficou mais curta entretanto." actions={<ClearFilters label="Ver a primeira página" href={customersHref(filters)} />} />
@@ -90,10 +90,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
               {customers.map((c) => (
                 <li key={c.id}>
                   <Link href={`/admin/clientes/${c.id}`} className={css.card}>
-                    <strong>{c.name || "Sem nome"}</strong><span>{formatEuro(c.totalCents)}</span>
+                    <strong>{c.name || "Sem nome"}</strong><span className={css.end}>{formatEuro(c.totalCents)}</span>
                     {c.companyName && <Text as="span" size="sm" className={css.wide}>{c.companyName}</Text>}
                     <Text as="span" size="sm" tone="muted">{c.lastDate ? `Última compra: ${formatDate(c.lastDate, "numeric")}` : "Sem compras"}</Text>
-                    <Text as="span" size="sm" tone="muted">{ordersLabel(c.orders)}</Text>
+                    <Text as="span" size="sm" tone="muted" className={css.end}>{ordersLabel(c.orders)}</Text>
                     {c.balanceCents > 0 && <Text as="span" size="sm" className={css.wide}>{formatEuro(c.balanceCents)} em créditos</Text>}
                     {c.discountPercent > 0 && <span className={css.wide}><Badge color="primary" variant="flat">{discountLabel(c.discountPercent)}</Badge></span>}
                     {c.inactive && <span className={css.wide}><Badge color="warning" variant="flat" icon="clock">{inactiveLabel(c.daysSince!)}</Badge></span>}

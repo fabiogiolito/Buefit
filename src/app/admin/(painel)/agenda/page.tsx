@@ -8,6 +8,7 @@ import { awaitsDelivery, dayState, dayStateLabels, type DayState } from "@/lib/d
 import { isConfirmed } from "@/lib/credits";
 import { parseWeekKey, weekKey } from "@/lib/menu";
 import { routeGroups } from "@/lib/route";
+import { PageHeader } from "../components/page-header";
 import { requireUser } from "@/server/auth";
 import styles from "./agenda.module.css";
 import { DayMenu } from "./availability";
@@ -41,10 +42,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
 
   return (
     <div className={styles.page}>
-      <div className={styles.title}>
-        <Text size="title" as="h1">Agenda</Text>
-        <Button href="/admin/agenda/disponibilidade" icon="settings">Dias de entrega</Button>
-      </div>
+      <PageHeader title="Agenda"><Button href="/admin/agenda/disponibilidade" variant="ghost" icon="settings">Dias de entrega</Button></PageHeader>
       <div className={styles.week}>
         <div>
           <Text as="h2" size="lg" weight="bold">{formatRange(from, to, true)}</Text>
@@ -79,8 +77,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
                   <Badge {...look[day.state]}>{dayStateLabels[day.state]}{day.closed && day.note && `: ${day.note}`}</Badge>
                 </div>
               </div>
-              <div className={styles.load}>
-                <Text weight={list.length ? "medium" : undefined} tone={list.length ? undefined : "muted"}>{totals(list)}</Text>
+              {/* Um dia parado fica numa linha só: a etiqueta já diz tudo. */}
+              <div className={styles.load} hidden={!list.length && !day.capacity}>
+                {(list.length > 0 || day.capacity === 0) && <Text weight="medium">{totals(list)}</Text>}
                 {day.capacity > 0 && (
                   <div className={styles.bar}>
                     <Progress value={list.length} max={day.capacity} color={list.length >= day.capacity ? "warning" : "primary"} label={`Ocupação de ${formatDate(date)}`} />

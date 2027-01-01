@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { asc } from "drizzle-orm";
-import { Banner, Button, EmptyState, StatTile, Text } from "uizg";
+import { Banner, Button, Collapsible, EmptyState, StatTile, Text } from "uizg";
 import { db } from "@/db";
 import { mealSizes } from "@/db/schema";
 import {
@@ -11,6 +11,7 @@ import { formatDate, lisbonNow } from "@/lib/dates";
 import { formatEuro } from "@/lib/format";
 import { change, defaultUnit, parsePeriod, periodDays, periodLabel, previousPeriod, unitLabel, type Period, type Unit } from "@/lib/period";
 import { requireUser } from "@/server/auth";
+import { PageHeader } from "../components/page-header";
 import { DataTable } from "../components/data-table";
 import { Bars, CashFlow, Rankings } from "./charts";
 import css from "./estatisticas.module.css";
@@ -44,19 +45,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   );
   return (
     <div className={css.page}>
-      <div className={css.header}>
-        <Text size="title" as="h1">Estatísticas</Text>
-        <ExportMenu period={period} />
-      </div>
+      <PageHeader title="Estatísticas"><ExportMenu period={period} /></PageHeader>
       <PeriodPicker period={period} today={today} />
       <div>
-        <Text weight="medium">{periodLabel(period)}</Text>
-        <Text size="sm" tone="muted">Comparado com {periodLabel(previous)}.</Text>
+        <Text size="sm" tone="muted">{periodLabel(period)}, comparado com {periodLabel(previous)}.</Text>
         {period.to > today && <Text size="sm" tone="muted">Este período ainda não acabou: faltam os pedidos que entrarem até {formatDate(period.to, "numeric")}.</Text>}
       </div>
 
-      <section className={css.section} aria-labelledby="resumo">
-        <h2 id="resumo">Resumo</h2>
+      <section className={css.stack} aria-labelledby="resumo">
+        <h2 id="resumo" className="visually-hidden">Resumo</h2>
         <div className={css.tiles}>
           {tile("Receita", total.totalCents, before.totalCents, formatEuro)}
           {tile("Encomendas", total.orders, before.orders, count)}
@@ -90,10 +87,7 @@ async function NotStarted({ period }: { period: Period }) {
   const waiting = await unconfirmedTotals(db, { from: "2000-01-01", to: "2099-12-31" });
   return (
     <div className={css.page}>
-      <div className={css.header}>
-        <Text size="title" as="h1">Estatísticas</Text>
-        <ExportMenu period={period} />
-      </div>
+      <PageHeader title="Estatísticas"><ExportMenu period={period} /></PageHeader>
       <Unconfirmed waiting={waiting} href="/admin/pedidos?aviso=por-confirmar" />
       <EmptyState icon="chartColumn" title="As estatísticas começam com o primeiro pedido" description="Um pedido conta quando a equipa o confirma, no dia de entrega."
         actions={<Button href="/admin/pedidos">Ver pedidos</Button>} />
@@ -139,7 +133,7 @@ async function Details({ period, previous, unit }: { period: Period; previous: P
       <section className={css.section} aria-labelledby="caixa">
         <h2 id="caixa">Fluxo de caixa</h2>
         <CashFlow rows={flow} methods={series} period={period} unit={unit} allowDays={periodDays(period) <= DAYS_BY_DAY} />
-        <Text weight="medium">Por método de pagamento</Text>
+        <h3>Por método de pagamento</h3>
         <DataTable caption="Receita por método de pagamento" columns={[{ label: "Método" }, ...numeric("Cobrado", "Créditos pagos antes", "A cobrar", "Receita")]}
           rows={methods.map((m) => [m.name, formatEuro(m.paidCents), formatEuro(m.prepaidCents), formatEuro(m.dueCents), formatEuro(m.totalCents)])} />
       </section>
@@ -150,8 +144,10 @@ async function Details({ period, previous, unit }: { period: Period; previous: P
           <Bars title="Encomendas por dia" series={[{ key: "orders", label: "Encomendas", color: "var(--color-primary)" }]} data={volume} />
           <Bars title="Marmitas por dia" series={[{ key: "meals", label: "Marmitas", color: "var(--color-primary)" }]} data={volume} />
         </div>
-        <DataTable caption="Encomendas e marmitas por dia de entrega" columns={[{ label: "Dia" }, ...numeric("Encomendas", "Marmitas")]}
-          rows={days.map((d) => [unitLabel("dia", d.start), count(d.orders), count(d.meals)])} />
+        <Collapsible title="Ver em tabela">
+          <DataTable caption="Encomendas e marmitas por dia de entrega" columns={[{ label: "Dia" }, ...numeric("Encomendas", "Marmitas")]}
+            rows={days.map((d) => [unitLabel("dia", d.start), count(d.orders), count(d.meals)])} />
+        </Collapsible>
       </section>
 
       <section className={css.section} aria-labelledby="zonas">
@@ -165,10 +161,10 @@ async function Details({ period, previous, unit }: { period: Period; previous: P
       <section className={css.section} aria-labelledby="mais-pedidos">
         <h2 id="mais-pedidos">Itens mais pedidos</h2>
         <Rankings sizes={sizes.map((s) => s.code)} tabs={[
-          { key: "marmitas", label: "Marmitas", note: "Quantidades, não euros: os pacotes aplicam-se ao grupo. Um prato que voltou noutra semana conta junto.", lists: [{ title: "Marmitas", items: meals }] },
-          { key: "ingredientes", label: "Ingredientes", note: "Doses nas marmitas personalizadas: um ingrediente em dois compartimentos conta duas vezes. Os pratos do menu da semana não entram, porque não têm os ingredientes discriminados.", lists: [{ title: "Ingredientes", items: ingredients, groupLabel: "Categoria" }] },
-          { key: "pokes", label: "Pokes", note: "O que está à venda e ninguém pediu aparece com 0.", lists: [{ title: "Tipos", items: types }, { title: "Bases", items: bases }, { title: "Ingredientes", items: pokeIngredients }] },
-          { key: "extras", label: "Extras", note: "Sobremesas, sopas, sumos e outras categorias. O que está à venda e ninguém pediu aparece com 0.", lists: [{ title: "Extras", items: extras, groupLabel: "Categoria" }] },
+          { key: "marmitas", label: "Marmitas", lists: [{ title: "Marmitas", items: meals }] },
+          { key: "ingredientes", label: "Ingredientes", note: "Doses nas marmitas personalizadas. Não inclui os pratos do menu da semana.", lists: [{ title: "Ingredientes", items: ingredients, groupLabel: "Categoria" }] },
+          { key: "pokes", label: "Pokes", lists: [{ title: "Tipos", items: types }, { title: "Bases", items: bases }, { title: "Ingredientes", items: pokeIngredients }] },
+          { key: "extras", label: "Extras", lists: [{ title: "Extras", items: extras, groupLabel: "Categoria" }] },
         ]} />
       </section>
     </>

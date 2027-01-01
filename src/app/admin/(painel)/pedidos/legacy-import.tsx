@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Banner, Button, Card, Field, Input } from "uizg";
+import { Banner, Button, Collapsible, Field, Input } from "uizg";
 import { formatEuro } from "@/lib/format";
 import { readLegacy, type LegacyRead } from "./actions";
 import { attempt } from "../attempt";
@@ -21,7 +21,7 @@ export function LegacyImport({ onImport, totalCents }: { onImport: (read: Legacy
 
   const failed = read && !read.lines.length;
   return (
-    <Card title="Importar um pedido antigo" description="Opcional. Mantém os preços que o cliente viu.">
+    <Collapsible variant="panel" title="Importar um pedido antigo" description="Mantém os preços que o cliente viu.">
       <div className={styles.stack}>
         <div className={styles.importRow}>
           <Field label="Link ou código BF-">
@@ -42,6 +42,6 @@ export function LegacyImport({ onImport, totalCents }: { onImport: (read: Legacy
             description={`O menu da semana ${read.repeatedWeek} foi atualizado com a mesma chave. Confirma os pratos com o cliente antes de criar o pedido.`} />
         )}
       </div>
-    </Card>
+    </Collapsible>
   );
 }

@@ -70,7 +70,7 @@ export function StatusActions({ order, onVersion, next = nextStep[order.status],
           {next.label}<span className="visually-hidden"> {number}</span>
         </Button>
       )}
-      {status === "criado" && <Button aria-disabled={pending} onClick={() => change("cancelado")}>Cancelar pedido<span className="visually-hidden"> {number}</span></Button>}
+      {status === "criado" && <Button variant="ghost" aria-disabled={pending} onClick={() => change("cancelado")}>Cancelar pedido<span className="visually-hidden"> {number}</span></Button>}
       <Dropdown icon="more" hideChevron align="right" menuSize="md" triggerLabel={`Mudar estado de ${number}`}>
         {orderStatuses.filter((s) => s !== status && s !== "cancelado").map((s) => (
           <ListItem key={s} label={`Mudar para ${statusLabels[s].toLowerCase()}`} onClick={() => change(s)} />

@@ -182,29 +182,9 @@ export function OrderForm({ options, order, fresh, version, onSaved, onClose, to
         <Banner color="warning" title={`Este número tem ${missed}% de desconto`} description="O pedido foi feito sem confirmar o número. Confirma no WhatsApp que é mesmo o cliente antes de aplicar."
           actionsPosition="bottom" actions={<Button onClick={() => { set({ applyDiscount: true }); requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[data-discount] input")?.focus()); }}>Aplicar desconto</Button>} />
       )}
+      <div className={order ? styles.form : styles.columns}>
+      <div className={styles.form}>
       {!order && <LegacyImport onImport={importLegacy} totalCents={amounts.totalCents} />}
-      <Card title="Itens" trailing={<Button ref={addButton} icon="plus" data-invalid={!!errors.items} aria-describedby={errors.items ? "erro-itens" : undefined} onClick={() => setDrawer(true)}>Adicionar item</Button>}>
-        {errors.items && <p id="erro-itens" className={styles.error}>{errors.items}</p>}
-        {!lines.length && <EmptyState size="sm" icon="utensils" title="Ainda sem itens" description="Junta o que o cliente encomendou para ver o total."
-          actions={<Button icon="plus" onClick={() => { addButton.current?.focus(); setDrawer(true); }}>Adicionar item</Button>} />}
-        <ul className={styles.lines}>
-          {lines.map((line, i) => {
-            const title = `${itemTitle(line)}${line.sizeName ? ` ${line.sizeName}` : ""}`;
-            const change = (quantity: number) => setLines(lines.map((l, j) => (j === i ? { ...l, quantity } : l)));
-            return (
-              <li key={line.id ?? `novo-${i}`} className={styles.line}>
-                <LineText line={line} />
-                <LinePrice line={line} />
-                <div className={styles.lineControls}>
-                  <Quantity value={line.quantity} onChange={change} item={title} />
-                  <Button variant="ghost" icon="trash" aria-label={`Remover ${title}`} onClick={() => setLines(lines.filter((_, j) => j !== i))} />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </Card>
-
       <Card title="Cliente e entrega">
         <div className={styles.stack}>
           {order?.erased ? <ErasedCustomer /> : (
@@ -259,6 +239,30 @@ export function OrderForm({ options, order, fresh, version, onSaved, onClose, to
         </div>
       </Card>
 
+      <Card title="Itens" trailing={<Button ref={addButton} icon="plus" data-invalid={!!errors.items} aria-describedby={errors.items ? "erro-itens" : undefined} onClick={() => setDrawer(true)}>Adicionar item</Button>}>
+        {errors.items && <p id="erro-itens" className={styles.error}>{errors.items}</p>}
+        {!lines.length && <EmptyState size="sm" icon="utensils" title="Ainda sem itens" description="Junta o que o cliente encomendou para ver o total."
+          actions={<Button icon="plus" onClick={() => { addButton.current?.focus(); setDrawer(true); }}>Adicionar item</Button>} />}
+        <ul className={styles.lines}>
+          {lines.map((line, i) => {
+            const title = `${itemTitle(line)}${line.sizeName ? ` ${line.sizeName}` : ""}`;
+            const change = (quantity: number) => setLines(lines.map((l, j) => (j === i ? { ...l, quantity } : l)));
+            return (
+              <li key={line.id ?? `novo-${i}`} className={styles.line}>
+                <LineText line={line} />
+                <LinePrice line={line} />
+                <div className={styles.lineControls}>
+                  <Quantity value={line.quantity} onChange={change} item={title} />
+                  <Button variant="ghost" icon="trash" aria-label={`Remover ${title}`} onClick={() => setLines(lines.filter((_, j) => j !== i))} />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
+      </div>
+
+      <div className={`${styles.form} ${order ? "" : styles.checkout}`}>
       <Card title="Total">
         <div className={styles.stack}>
           {percent > 0 && (
@@ -289,6 +293,8 @@ export function OrderForm({ options, order, fresh, version, onSaved, onClose, to
         <Button type="submit" variant="fill" color="primary" size="lg" aria-disabled={saving}>{saving ? "A gravar…" : order ? "Gravar alterações" : "Criar pedido"}</Button>
         {order && <Button size="lg" aria-disabled={saving} onClick={cancel}>Cancelar</Button>}
         {order && dirty && <Text size="sm" tone="muted">Alterações por gravar</Text>}
+      </div>
+      </div>
       </div>
       <ItemDrawer open={drawer} onClose={() => setDrawer(false)} options={options} onAdd={(line) => setLines((all) => [...all, { ...line, id: null, customerDiscountCents: 0 }])} />
     </form>

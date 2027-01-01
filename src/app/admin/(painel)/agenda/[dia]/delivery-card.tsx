@@ -98,6 +98,7 @@ export function DeliveryCard({ date, delivery: d, methods, large, place, onChang
   const collectLabel = pending && busy === "cobrado" ? "A gravar…" : "Cobrado";
   const detail = moneyDetail(d);
   const size = large ? "lg" : "md";
+  const small = large ? "md" : "sm";
   return (
     <article ref={article} tabIndex={-1} className={styles.card} data-large={large || undefined} data-done={delivered || undefined} aria-label={`${number}, ${d.name}`} aria-busy={pending}>
       <div className={styles.who}>
@@ -120,16 +121,17 @@ export function DeliveryCard({ date, delivery: d, methods, large, place, onChang
           </Text>
         )}
       </div>
+      <div className={styles.actions}>
       {d.phone && <div className={styles.contact}>
-        <Button icon="phone" href={`tel:${d.phone}`} aria-label={`Ligar a ${d.name}`}>Ligar</Button>
-        <WhatsAppButton phone={d.phone} aria-label={`WhatsApp de ${d.name} (abre num separador novo)`}>WhatsApp</WhatsAppButton>
-        {d.mapUrl && <Button icon="mapPin" href={d.mapUrl} aria-label={`Mapa da morada de ${d.name} (abre num separador novo)`} {...external}>Mapa</Button>}
+        <Button size={small} icon="phone" href={`tel:${d.phone}`} aria-label={`Ligar a ${d.name}`}>Ligar</Button>
+        <WhatsAppButton size={small} phone={d.phone} aria-label={`WhatsApp de ${d.name} (abre num separador novo)`}>WhatsApp</WhatsAppButton>
+        {d.mapUrl && <Button size={small} icon="mapPin" href={d.mapUrl} aria-label={`Mapa da morada de ${d.name} (abre num separador novo)`} {...external}>Mapa</Button>}
       </div>}
       {(d.reminderUrl || d.reminder) && (
         <div className={styles.reminder}>
           {d.reminder && <Text size="sm" tone="muted">{d.reminder}</Text>}
-          {d.reminderUrl && <Button size={size} icon="send" href={d.reminderUrl} {...external} onClick={record}>{d.reminder ? "Enviar outra vez" : "Enviar lembrete"}<span className="visually-hidden"> a {d.name} (abre o WhatsApp)</span></Button>}
-          {d.reminder && d.reminderUrl && <Button size={size} variant="ghost" aria-disabled={pending} onClick={() => act("lembrete", () => forgetReminder(d.id), () => {})}>Não enviei<span className="visually-hidden"> o lembrete a {d.name}</span></Button>}
+          {d.reminderUrl && <Button size={small} icon="send" href={d.reminderUrl} {...external} onClick={record}>{d.reminder ? "Enviar outra vez" : "Enviar lembrete"}<span className="visually-hidden"> a {d.name} (abre o WhatsApp)</span></Button>}
+          {d.reminder && d.reminderUrl && <Button size={small} variant="ghost" aria-disabled={pending} onClick={() => act("lembrete", () => forgetReminder(d.id), () => {})}>Não enviei<span className="visually-hidden"> o lembrete a {d.name}</span></Button>}
         </div>
       )}
       <div className={styles.steps}>
@@ -146,6 +148,7 @@ export function DeliveryCard({ date, delivery: d, methods, large, place, onChang
             {methods.length ? methods.map((m) => <ListItem key={m.id} label={m.name} onClick={() => charge(m.id)} />) : <ListItem label="Sem métodos ativos. Cria um em Loja." disabled />}
           </Dropdown>
         )}
+      </div>
       </div>
       {error && <div className={styles.failed}><Banner color="danger" title={error.message} actions={<Button size="sm" onClick={error.retry}>Tentar de novo</Button>} /></div>}
     </article>

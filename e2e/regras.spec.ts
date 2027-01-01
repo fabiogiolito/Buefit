@@ -18,7 +18,7 @@ test("6. um dia cheio fecha na loja", async ({ page, browser }) => {
   await team.getByRole("button", { name: `Opções de ${formatDate(day)}` }).click();
   await team.getByText("Mudar a capacidade").filter({ visible: true }).click();
   await team.getByLabel("Encomendas nesse dia").fill(String(booked + 1));
-  await team.getByRole("button", { name: "Guardar" }).click();
+  await team.getByRole("button", { name: "Gravar" }).click();
   await expect(team.getByText(`${booked + 1} encomendas`).first()).toBeVisible();
   await team.close();
 
@@ -126,7 +126,7 @@ test("11. o aviso de pedido confirmado sai uma vez, e anular a tempo não o envi
   const turn = async (on: boolean) => {
     await page.goto("/admin/loja");
     await page.locator("label").filter({ hasText: "Pedido confirmado" }).click();
-    await page.getByRole("button", { name: "Gravar", exact: true }).click();
+    await page.getByRole("button", { name: "Gravar avisos automáticos" }).click();
     await expect.poll(async () => (await query("select 1 from settings where key = 'notices' and (value->>'confirmed')::boolean = $1", [on])).length).toBe(1);
   };
   await login(page);

@@ -43,7 +43,7 @@ Antes de acabar: `npm run lint` (ESLint e TypeScript), `npm test`, `npm run buil
 | `src/proxy.ts` | Dá o 404 a um token de pedido que não existe, antes de a página começar a ser enviada |
 | `src/app/pedido.html/` | Pedidos do site antigo. Não usa a base de dados e os textos ficam no código, de propósito |
 | `src/app/admin/(painel)/<secção>/` | Uma pasta por secção, com os seus componentes e `actions.ts`. A navegação está em `admin-shell.tsx` |
-| `src/app/admin/(painel)/components/` | Partilhado pelas páginas de conteúdo: `save.tsx` (rascunho, barra de gravar, gaveta), `item-list.tsx`, `diet-picker.tsx`, `price-input.tsx`, `data-table.tsx` (tabela só de leitura), `filter-bar.tsx` (pesquisa e filtros das listas), `delivery-picker.tsx` (escolher a entrega, na cozinha) |
+| `src/app/admin/(painel)/components/` | Partilhado pelas páginas de conteúdo: `page-header.tsx` (cabeçalho de página e de secção), `save.tsx` (rascunho, `SaveRow` com "Gravar" e "Descartar", gaveta), `item-list.tsx`, `diet-picker.tsx`, `price-input.tsx`, `data-table.tsx` (tabela só de leitura), `filter-bar.tsx` (pesquisa e filtros das listas), `delivery-picker.tsx` (escolher a entrega, na cozinha) |
 | `src/app/admin/(painel)/agenda/` | Semana, `[dia]/` (rota, vista do estafeta e folha para imprimir), `disponibilidade/` ("Dias de entrega") e `lembrete/` (regista o toque no lembrete) |
 | `src/app/page-message.tsx` | A página de erro e o 404, com a marca. `visits.tsx` são as visitas (Vercel Analytics): `publicUrl()` tira tokens e códigos dos endereços |
 | `src/app/api/versao/` | A versão publicada, que `new-version.tsx` compara com a do separador aberto no admin |

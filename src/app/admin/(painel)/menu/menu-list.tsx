@@ -10,6 +10,7 @@ import { describeFilters, hasFilters } from "@/lib/filters";
 import { dishKey, type MenuDates, type MenuState } from "@/lib/menu";
 import css from "../components/admin.module.css";
 import { ClearFilters, FilterBar } from "../components/filter-bar";
+import { PageHeader, SectionHeader } from "../components/page-header";
 import { run, useClosing, useErrorFocus } from "../components/save";
 import { PeriodFields } from "./period-fields";
 import { createMenu } from "./actions";
@@ -36,6 +37,7 @@ export function MenuList({ menus, choices, proposed, today, plan, gaps }: { menu
   });
   const clear = () => go({ search: "", state: null });
   const fields = menuFields(filters);
+  const filtered = hasFilters(filters.search, fields);
   const live = menus.find((m) => m.state === "no-site");
   const next = menus.filter((m) => m.state === "agendado").sort((a, b) => Number(a.ordersFrom) - Number(b.ordersFrom))[0];
   const needle = dishKey(filters.search);
@@ -48,25 +50,23 @@ export function MenuList({ menus, choices, proposed, today, plan, gaps }: { menu
         <Link href={`/admin/menu/${m.key}`} className={css.itemName} style={{ textDecoration: "underline" }}>{m.label}</Link>
         <Text size="sm" tone="muted">{m.matches.length ? m.matches.join(" · ") : `${count(m.dishes)}${m.state === "agendado" || m.state === "em-entrega" ? ` · ${m.text}` : ""}`}</Text>
       </div>
-      <StateBadge state={m.state} />
+      {/* Nos rascunhos e nos terminados o título da lista já o diz. */}
+      {m.state !== "rascunho" && m.state !== "terminado" && <StateBadge state={m.state} />}
       <Button size="sm" variant="ghost" icon="copy" aria-label={`Duplicar ${m.label}`} title="Duplicar para outra semana" onClick={() => setCreating({ copyFrom: m.id })} />
     </li>
   );
   const list = (title: string, rows: typeof found) => rows.length > 0 && (
     <section className={css.tight} aria-label={title}>
-      <Text size="lg" as="h2" weight="medium">{title}</Text>
+      <SectionHeader title={title} count={rows.length} />
       <ul className={css.tight} style={{ listStyle: "none", margin: 0, padding: 0 }}>{rows.map(row)}</ul>
     </section>
   );
 
   return (
     <div className={css.page}>
-      <div className={css.header}>
-        <Text size="title" as="h1">Menu da semana</Text>
-        <Button ref={newButton} variant="fill" color="primary" icon="plus" onClick={() => setCreating({ copyFrom: null })}>Novo menu</Button>
-      </div>
+      <PageHeader title="Menu da semana"><Button ref={newButton} variant="fill" color="primary" icon="plus" onClick={() => setCreating({ copyFrom: null })}>Novo menu</Button></PageHeader>
       {live
-        ? <Card title={live.label} description={`${live.text} Tem ${count(live.dishes)}.`} trailing={<Button href={`/admin/menu/${live.key}`}>Abrir</Button>} />
+        ? <Card title={<span className={css.row}>{live.label}<StateBadge state="no-site" /></span>} description={`${live.text} Tem ${count(live.dishes)}.`} trailing={<Button href={`/admin/menu/${live.key}`}>Abrir</Button>} />
         : menus.length > 0 && <Banner color="warning" title="O site está sem menu" description={next ? `O próximo, ${next.label}, aceita encomendas a partir de ${formatMoment(next.ordersFrom)}.` : "Cria um menu e publica-o."} />}
       {live && !next && (
         <Banner color="warning" title="Falta o menu seguinte" description={live.ordersUntil ? `Não há nenhum menu publicado a seguir a este. Depois de ${formatMoment(live.ordersUntil)}, ninguém consegue encomendar pratos da semana.` : "Não há nenhum menu publicado a seguir a este e ninguém consegue encomendar pratos da semana."} />
@@ -77,16 +77,16 @@ export function MenuList({ menus, choices, proposed, today, plan, gaps }: { menu
         <div className={css.tight}>
           <FilterBar fields={fields} search={filters.search} searchLabel="Procurar um prato" placeholder="Prato, ex.: baião"
             onSearch={(search, replace) => go({ search }, replace)} onChange={(_, state, search) => go({ search, state: state as MenuState | null })} onClear={clear} />
-          <Text size="sm" tone="muted" role="status">{found.length === 1 ? "1 menu" : `${found.length} menus`}</Text>
+          <Text size="sm" tone="muted" role="status" className={filtered ? undefined : "visually-hidden"}>{found.length === 1 ? "1 menu" : `${found.length} menus`}</Text>
         </div>
       ) : (
         <EmptyState icon="utensils" title="Ainda não há menus" description="O site fica sem menu da semana até publicares um."
           actions={<Button icon="plus" onClick={() => { newButton.current?.focus(); setCreating({ copyFrom: null }); }}>Novo menu</Button>} />
       )}
       {list("Rascunhos", inState("rascunho"))}
-      {list("Publicados", inState("agendado", "no-site", "em-entrega"))}
+      {list("Publicados", inState("agendado", "no-site", "em-entrega").filter((m) => filtered || m.id !== live?.id))}
       {list("Terminados", inState("terminado"))}
-      {!found.length && hasFilters(filters.search, fields) && <EmptyState icon="search" title="Nenhum menu corresponde" description={describeFilters(filters.search, fields)} actions={<ClearFilters onClear={clear} />} />}
+      {!found.length && filtered && <EmptyState icon="search" title="Nenhum menu corresponde" description={describeFilters(filters.search, fields)} actions={<ClearFilters onClear={clear} />} />}
       {creating && <CreateDialog menus={menus} choices={choices} proposed={proposed} today={today} plan={plan} initialCopy={creating.copyFrom} onClose={() => setCreating(null)} />}
     </div>
   );

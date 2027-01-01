@@ -24,8 +24,10 @@
 }
 
 /* ---- Leitura ---- */
-.section { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--inline-gap); min-height: var(--control-height); }
-.section h2 { margin: 0; font-size: var(--font-size-lg); }
+.editing { margin: 0; font-size: var(--font-size-lg); }
+.editing:focus { outline: none; }
+.items { list-style: none; margin: var(--space-4) 0 0; padding: 0; border-top: 1px solid var(--color-border); }
+.customer { text-decoration: underline; text-underline-offset: 3px; }
 .focus:focus { outline: none; }
 .line { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) auto; gap: var(--space-2); padding-block: var(--space-2); border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; }
 .amounts { padding-top: var(--space-3); }

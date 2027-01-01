@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Banner, Button, confirm, Drawer, Text, toast } from "uizg";
+import { Banner, Button, confirm, Drawer, toast } from "uizg";
 import { unstable_rethrow } from "next/navigation";
 import type { Result } from "@/server/admin";
 import css from "./admin.module.css";
@@ -38,6 +38,8 @@ export function useDraft<T>(server: T, version: string) {
     discard: () => setState((s) => ({ ...s, draft: s.base })),
     /* Depois de gravar: a versão nova chega a seguir, com os dados do servidor. */
     saved: () => setState((s) => ({ ...s, base: s.draft })),
+    /* Gravou-se só uma parte: o resto continua por gravar, já sobre a versão nova. */
+    savedPart: (part: Partial<T>, newVersion: string) => setState((s) => ({ ...s, base: { ...s.base, ...part }, version: newVersion })),
   };
 }
 
@@ -46,6 +48,9 @@ const leaveQuestion = {
   confirmLabel: "Sair sem gravar", cancelLabel: "Continuar a editar", danger: true,
 };
 
+/* Numa página com vários grupos por gravar, a pergunta é só uma e descarta todos. */
+const guards = new Set<() => void>();
+
 /* Pede confirmação ao fechar ou recarregar o separador e ao tocar num link. O botão "retroceder" não se consegue apanhar. */
 export function useLeaveGuard(dirty: boolean, discard: () => void) {
   const router = useRouter();
@@ -53,20 +58,23 @@ export function useLeaveGuard(dirty: boolean, discard: () => void) {
   useEffect(() => { latest.current = discard; });
   useEffect(() => {
     if (!dirty) return;
+    const forget = () => latest.current();
+    guards.add(forget);
     const unload = (e: BeforeUnloadEvent) => e.preventDefault();
     const click = async (e: MouseEvent) => {
       const link = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>("a[href]") : null;
       if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || link.target === "_blank" || link.origin !== location.origin) return;
       if (link.pathname === location.pathname && link.search === location.search) return;
       e.preventDefault();
-      e.stopPropagation();
+      e.stopImmediatePropagation();
       if (!(await confirm(leaveQuestion))) return;
-      latest.current();
+      for (const discardOne of [...guards]) discardOne();
       router.push(link.pathname + link.search + link.hash);
     };
     window.addEventListener("beforeunload", unload);
     document.addEventListener("click", click, true);
     return () => {
+      guards.delete(forget);
       window.removeEventListener("beforeunload", unload);
       document.removeEventListener("click", click, true);
     };
@@ -91,15 +99,15 @@ export function useClosing(onClose: () => void): [boolean, () => void] {
   }];
 }
 
-export function SaveBar({ dirty, saving, saveLabel = "Gravar", onSave, onDiscard, children }: { dirty: boolean; saving: boolean; saveLabel?: string; onSave: () => void; onDiscard: () => void; children?: ReactNode }) {
+/* O Gravar de um grupo de campos, no fim dele e sempre à vista. `what` completa o nome dos botões para quem não vê a página. */
+export function SaveRow({ dirty, saving, label = "Gravar", what, onSave, onDiscard, children }: { dirty: boolean; saving: boolean; label?: string; what?: string; onSave: () => void; onDiscard: () => void; children?: ReactNode }) {
   useLeaveGuard(dirty, onDiscard);
-  if (!dirty) return null;
+  const suffix = what && <span className="visually-hidden"> {what}</span>;
   return (
-    <div className={css.saveBar} role="region" aria-label="Alterações por gravar">
-      <Text weight="medium" role="status">Alterações por gravar</Text>
-      <Button variant="ghost" disabled={saving} onClick={onDiscard}>Descartar</Button>
+    <div className={css.row}>
       {children}
-      <Button variant="fill" color="primary" disabled={saving} aria-busy={saving} onClick={onSave}>{saving ? "A gravar…" : saveLabel}</Button>
+      <Button variant="fill" color="primary" disabled={!dirty || saving} aria-busy={saving} onClick={onSave}>{saving ? "A gravar…" : label}{suffix}</Button>
+      {dirty && <Button variant="ghost" disabled={saving} onClick={onDiscard}>Descartar{suffix}</Button>}
     </div>
   );
 }

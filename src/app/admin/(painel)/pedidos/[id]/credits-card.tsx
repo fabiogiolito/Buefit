@@ -43,19 +43,17 @@ export function CreditsCard({ order, onVersion }: { order: OrderView; onVersion:
         {confirmed || erased ? creditCents > 0 && (
           <dl className={styles.totals}>
             <dt>Descontado neste pedido</dt><dd>{formatEuro(creditCents)}</dd>
-            {!cancelled && <><dt>Falta cobrar</dt><dd>{formatEuro(dueCents)}</dd></>}
           </dl>
         ) : order.useCredits && (!next.creditCents ? <Text size="sm">{dueCents ? "O cliente quer usar créditos, mas não tem saldo." : "O cliente quer usar créditos, mas o pedido já está pago: não se desconta nada."}</Text> : (
           <>
-            <Text size="sm">O cliente quer usar créditos. Descontam-se ao confirmar.</Text>
             <dl className={styles.totals}>
-              <dt>A descontar</dt><dd>{formatEuro(next.creditCents)}</dd>
+              <dt>A descontar ao confirmar</dt><dd>{formatEuro(next.creditCents)}</dd>
               <dt>Fica por cobrar</dt><dd>{formatEuro(next.dueCents)}</dd>
             </dl>
             <Banner color={order.phoneVerified ? "success" : "warning"} title={phoneWarning(order)} />
           </>
         ))}
-        {!erased && (!editing ? <div><Button ref={button} icon="pencil" onClick={() => { setOn(order.useCredits); edit(); }}>Alterar créditos</Button></div> : (
+        {!erased && (!editing ? <div><Button ref={button} variant="ghost" icon="pencil" onClick={() => { setOn(order.useCredits); edit(); }}>Alterar créditos</Button></div> : (
           <form ref={start} tabIndex={-1} aria-label="Alterar os créditos" className={`${styles.stack} ${css.focus}`} onSubmit={(e) => { e.preventDefault(); if (on === order.useCredits) close(); else change(on); }}>
             <Checkbox checked={on} onChange={(e) => setOn(e.target.checked)} label="Usar os créditos do cliente" description={`Saldo: ${formatEuro(balanceCents)}`} />
             {on && confirmed && order.useCredits && dueCents > 0 && balanceCents > 0 && (

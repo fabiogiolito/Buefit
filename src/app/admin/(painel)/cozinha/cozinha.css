@@ -4,30 +4,37 @@
 .cozinha-nav fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .cozinha-nav legend { padding: 0; margin-bottom: var(--space-2); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); }
 .cozinha-nav .choice { min-height: var(--control-height); align-items: center; }
+/* O dia já se vê no campo Entrega: no ecrã é o título dos quadros, no papel diz também os estados. */
+.cozinha-paper { display: none; }
 .cozinha-date { margin: 0; display: grid; gap: var(--space-1); font-size: var(--font-size-lg); }
 .cozinha-date strong::first-letter { text-transform: uppercase; }
 .cozinha-date strong { display: block; }
 .cozinha-date span, .cozinha-note { font-size: var(--font-size-sm); color: var(--color-text-muted); }
 .cozinha-note { margin: 0 0 var(--space-2); }
 .cozinha h2 { margin: 0 0 var(--space-2); font-size: var(--font-size-lg); }
-.cozinha table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.cozinha table + table { margin-top: var(--space-4); }
-.cozinha th, .cozinha td { padding: var(--space-2) var(--space-1); border-bottom: 1px solid var(--color-border); text-align: end; font-weight: 400; vertical-align: top; }
+.cozinha table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--color-raised); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; font-variant-numeric: tabular-nums; }
+.cozinha-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--space-4); align-items: start; margin-top: var(--space-4); }
+.cozinha tbody tr:last-child > * { border-bottom: 0; }
+.cozinha th, .cozinha td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-border); text-align: end; font-weight: 400; vertical-align: top; }
 .cozinha th:first-child { text-align: start; overflow-wrap: anywhere; }
-.cozinha :is(th, td):not(:first-child) { width: 56px; }
+.cozinha :is(th, td):not(:first-child) { width: 56px; padding-inline-start: 0; }
 .cozinha thead th { font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); color: var(--color-text-muted); }
 .cozinha th small { display: block; font-size: var(--font-size-sm); color: var(--color-text-muted); }
 .cozinha-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--space-2); margin: 0; }
 .cozinha-summary div { padding: var(--space-3); background: var(--color-raised); border: var(--border-width) solid var(--color-border); border-radius: var(--radius); }
 .cozinha-summary dt { font-size: var(--font-size-sm); color: var(--color-text-muted); }
 .cozinha-summary dd { margin: 0; font-size: var(--font-size-title); font-weight: var(--font-weight-bold); }
-.cozinha-notes { margin: 0; padding: 0; list-style: none; }
+.cozinha-notes { margin: 0; padding: var(--space-1) var(--space-3); list-style: none; background: var(--color-raised); border: var(--border-width) solid var(--color-warning); border-radius: var(--radius-lg); }
+.cozinha-notes li:last-child { border-bottom: 0; }
 .cozinha-notes li { padding-block: var(--space-2); border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; white-space: pre-line; }
 
 @media print {
   .cozinha, .cozinha * { color: #000 !important; background: none !important; }
   .cozinha { display: block; font-size: 11pt; }
   .cozinha-screen { display: none; }
+  .cozinha-paper { display: inline; }
+  .cozinha table, .cozinha-notes { border: 0; border-radius: 0; padding-inline: 0; }
+  .cozinha :is(th, td):first-child { padding-inline-start: 0; }
   .cozinha section { margin-top: 6mm; }
   .cozinha h2, .cozinha-note, .cozinha thead { break-after: avoid; }
   .cozinha :is(tr, li, .cozinha-summary div) { break-inside: avoid; }

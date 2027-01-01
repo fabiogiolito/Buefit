@@ -5,7 +5,8 @@ import { Button, Choice, EmptyState, Field, Input, NumberInput, Text, toast } fr
 import { formatRange, lisbonNow, WEEKDAYS } from "@/lib/dates";
 import { cutoffSentence, exceptionRuns, type DeliveryPlan, type DeliveryRules, type ExceptionRun } from "@/lib/delivery";
 import css from "../../components/admin.module.css";
-import { SaveBar, toastError, useDraft, useErrorFocus } from "../../components/save";
+import { PageHeader, SectionHeader } from "../../components/page-header";
+import { SaveRow, toastError, useDraft, useErrorFocus } from "../../components/save";
 import { removeSpecialDays, saveRules, type RulesForm } from "../actions";
 import { plural, SpecialDaysDrawer, useAvailability } from "../availability";
 
@@ -29,7 +30,7 @@ export function AvailabilityEditor({ plan, now }: { plan: DeliveryPlan; now: str
     setErrors(result.ok ? {} : result.fields ?? {});
     if (!result.ok) return toastError(result.error);
     saved();
-    toast({ title: "Regras guardadas. Já estão na loja.", color: "success" });
+    toast({ title: "Regras gravadas. Já estão na loja.", color: "success" });
   };
   const label = (run: ExceptionRun) => formatRange(run.from, run.to, run.from.slice(0, 4) !== today.slice(0, 4) || run.to.slice(0, 4) !== today.slice(0, 4));
   const remove = async (run: ExceptionRun) => {
@@ -40,14 +41,11 @@ export function AvailabilityEditor({ plan, now }: { plan: DeliveryPlan; now: str
   const runs = exceptionRuns(plan.exceptions);
 
   return (
-    <div className={css.page}>
-      <div className={css.header}>
-        <Text size="title" as="h1">Dias de entrega</Text>
-        <Button href="/admin/agenda" icon="arrowLeft">Semana</Button>
-      </div>
+    <div className={`${css.page} ${css.groups}`}>
+      <PageHeader title="Dias de entrega" back={{ href: "/admin/agenda", label: "Agenda" }} />
 
       <section className={css.stack} aria-label="Regras gerais">
-        <Text as="h2" size="lg" weight="medium">Regras gerais</Text>
+        <SectionHeader title="Regras gerais" />
         <fieldset ref={form} disabled={saving} className={`${css.fields} ${css.stack}`}>
           <fieldset className={`${css.fields} ${css.tight}`}>
             <legend style={{ padding: 0, marginBottom: "var(--space-2)" }}>Dias da semana com entrega</legend>
@@ -58,43 +56,42 @@ export function AvailabilityEditor({ plan, now }: { plan: DeliveryPlan; now: str
               })}
             </div>
           </fieldset>
-          <Field label="Encomendas por dia" error={!!errors.dailyCapacity} hint={errors.dailyCapacity ?? "Conta encomendas, não marmitas. Quando enche, o dia fecha na loja."}>
+          <div className={css.shortFields}>
+          <Field label="Encomendas por dia" error={!!errors.dailyCapacity} hint={errors.dailyCapacity ?? "Conta encomendas, não marmitas."}>
             <NumberInput hideStepper min={1} max={1000} value={draft.dailyCapacity} onValueChange={(dailyCapacity) => set({ dailyCapacity })} />
           </Field>
           <Field label="Antecedência mínima (dias)" error={!!errors.minDays} hint={errors.minDays ?? "0 é encomendar para o próprio dia."}>
             <NumberInput hideStepper min={0} max={30} value={draft.minDays} onValueChange={(minDays) => set({ minDays })} />
           </Field>
-          <Field label="Hora limite" error={!!errors.cutoffTime} hint={errors.cutoffTime ?? "Hora de Lisboa. A partir desta hora já não dá."}>
+          <Field label="Hora limite" error={!!errors.cutoffTime} hint={errors.cutoffTime ?? "A partir desta hora já não dá."}>
             <Input type="time" value={draft.cutoffTime} onChange={(e) => set({ cutoffTime: e.target.value.slice(0, 5) })} />
           </Field>
-          <Field label="Até quantos dias à frente se pode escolher" error={!!errors.horizonDays} hint={errors.horizonDays}>
+          <Field label="Dias à frente que se podem escolher" error={!!errors.horizonDays} hint={errors.horizonDays}>
             <NumberInput hideStepper min={1} max={365} value={draft.horizonDays} onValueChange={(horizonDays) => set({ horizonDays })} />
           </Field>
+          </div>
           <div className={css.preview} role="status">{complete ? cutoffSentence({ rules: draft as DeliveryRules, exceptions: plan.exceptions }, instant) : "Preenche todos os campos para ver o que muda na loja."}</div>
+          <SaveRow dirty={dirty} saving={saving} what="regras gerais" onSave={submit} onDiscard={() => { discard(); setErrors({}); }} />
         </fieldset>
       </section>
 
       <section className={css.stack} aria-label="Dias especiais">
-        <div className={css.header}>
-          <Text as="h2" size="lg" weight="medium">Dias especiais</Text>
-          <Button ref={addButton} size="sm" icon="plus" onClick={() => setAdding(true)}>Adicionar</Button>
-        </div>
+        <SectionHeader title="Dias especiais"><Button ref={addButton} size="sm" icon="plus" onClick={() => setAdding(true)}>Novo dia especial</Button></SectionHeader>
         {!runs.length && <EmptyState size="sm" icon="calendarDays" title="Sem dias especiais" description="Marca aqui folgas, férias ou dias extra."
-          actions={<Button icon="plus" onClick={() => { addButton.current?.focus(); setAdding(true); }}>Adicionar</Button>} />}
-        <ul className={css.tight} style={{ listStyle: "none", margin: 0, padding: 0 }}>
+          actions={<Button icon="plus" onClick={() => { addButton.current?.focus(); setAdding(true); }}>Novo dia especial</Button>} />}
+        <ul className={css.plainList}>
           {runs.map((run) => (
             <li key={run.from} className={css.item}>
               <div className={css.itemText}>
                 <Text weight="medium" className={css.wrap}>{label(run)}{run.note && ` · ${run.note}`}</Text>
                 <Text size="sm" tone="muted">{run.closed ? "Fechado" : run.capacity === null ? "Aberto com a capacidade habitual" : plural(run.capacity, "encomenda", "encomendas")}</Text>
               </div>
-              <Button variant="ghost" icon="trash" aria-label={`Remover ${label(run)}`} onClick={() => remove(run)} />
+              <Button variant="ghost" size="sm" icon="trash" aria-label={`Remover ${label(run)}`} onClick={() => remove(run)} />
             </li>
           ))}
         </ul>
       </section>
 
-      <SaveBar dirty={dirty} saving={saving} saveLabel="Guardar" onSave={submit} onDiscard={() => { discard(); setErrors({}); }} />
       {adding && <SpecialDaysDrawer save={save} today={today} exceptions={plan.exceptions} onClose={() => setAdding(false)} />}
       {dialog}
     </div>
