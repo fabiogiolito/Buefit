@@ -26,6 +26,7 @@ export type FlowRow = { label: string; longLabel: string; orders: number; paidCe
 export function CashFlow({ rows, methods, period, unit, allowDays }: { rows: FlowRow[]; methods: { key: string; label: string }[]; period: Period; unit: Unit; allowDays: boolean }) {
   const router = useRouter();
   const [split, setSplit] = useState("estado");
+  const [bars, setBars] = useState("empilhadas");
   const byStatus = split === "estado";
   const series = byStatus
     ? [{ key: "paidCents", label: "Cobrado", color: "var(--color-primary)" }, { key: "prepaidCents", label: "Créditos pagos antes", color: "var(--chart-2)" }, { key: "dueCents", label: "A cobrar", color: "var(--chart-4)" }]
@@ -37,8 +38,9 @@ export function CashFlow({ rows, methods, period, unit, allowDays }: { rows: Flo
         <Segmented aria-label="Agrupar por" value={unit} onChange={(u) => router.replace(statsHref(period, u as Unit), { scroll: false })}
           items={[{ value: "dia", label: "Dia", disabled: !allowDays }, { value: "semana", label: "Semana" }, { value: "mes", label: "Mês" }]} />
         <Segmented aria-label="Dividir por" value={split} onChange={setSplit} items={[{ value: "estado", label: "Estado" }, { value: "metodo", label: "Método" }]} />
+        <Segmented aria-label="Barras" value={bars} onChange={setBars} items={[{ value: "empilhadas", label: "Empilhadas" }, { value: "lado", label: "Lado a lado" }]} />
       </div>
-      <Bars money stacked title={byStatus ? "Receita: cobrada, em créditos pagos antes e a cobrar" : "Receita por método de pagamento"} series={series}
+      <Bars money stacked={bars === "empilhadas"} title={byStatus ? "Receita: cobrada, em créditos pagos antes e a cobrar" : "Receita por método de pagamento"} series={series}
         data={rows.map((row) => ({ label: row.label, ...Object.fromEntries(series.map((s) => [s.key, cents(row, s.key)])) }))} />
       {unit !== "dia" && <Text size="sm" tone="muted">Nas pontas, {unit === "semana" ? "as semanas" : "os meses"} só contam os dias dentro do período.</Text>}
       <DataTable caption={`Receita por ${{ dia: "dia", semana: "semana", mes: "mês" }[unit]}`}

@@ -38,7 +38,6 @@ export function CatalogEditor({ meals, pokes, categories, diets }: { meals: Cata
     setFilters(next);
     window.history[replace ? "replaceState" : "pushState"](null, "", catalogHref(location.search, next));
   });
-  const newCategory = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState<{ id: number | null } | null>(null);
   const shown = categories.filter((c) => c.state !== "arquivado");
   const category = shown.find((c) => String(c.id) === filters.tab);
@@ -48,10 +47,7 @@ export function CatalogEditor({ meals, pokes, categories, diets }: { meals: Cata
   const target = categories.find((c) => c.id === editing?.id);
   return (
     <div className={css.page}>
-      <div className={css.header}>
-        <Text size="title" as="h1">Catálogo</Text>
-        <Button ref={newCategory} icon="plus" onClick={() => setEditing({ id: null })}>Nova categoria</Button>
-      </div>
+      <Text size="title" as="h1">Catálogo</Text>
       <Text tone="muted">As sopas e os sumos mudam todas as semanas: estão no <Link href="/admin/menu">menu da semana</Link>.</Text>
       <Tabs aria-label="Catálogo" value={tab} onChange={(tab) => go({ tab, list: "", search: "" }, true)} items={[
         { value: "marmitas", label: "Marmitas" }, { value: "pokes", label: "Pokes" },
@@ -60,11 +56,13 @@ export function CatalogEditor({ meals, pokes, categories, diets }: { meals: Cata
       {category && <CategoryNote category={category} onEdit={() => setEditing({ id: category.id })} />}
       {lists.length > 1 && <Segmented aria-label="Lista" block value={list.key} onChange={(key) => go({ list: key, search: "" }, true)} items={lists.map((l) => ({ value: l.key, label: l.title }))} />}
       {list ? <ListPanel key={list.key} list={list} diets={diets} filters={filters} go={go} /> : (
-        <ItemListWithArchive list="categories" label="Categorias"
-          empty={<EmptyState size="sm" icon="salad" title="Ainda não há categorias" description="Servem para vender o que não muda todas as semanas, como as sobremesas."
-            actions={<Button icon="plus" onClick={() => { newCategory.current?.focus(); setEditing({ id: null }); }}>Nova categoria</Button>} />}
-          onEdit={(id) => setEditing({ id: Number(id) })}
-          items={categories.map((c) => ({ id: String(c.id), name: c.name, state: c.state, detail: <Text size="sm" tone="muted">{c.priceCents === null ? "Sem preço" : `${formatEuro(c.priceCents)} por unidade`} · {c.products.items.filter((p) => p.state === "ativo").length} ativos</Text> }))} />
+        <div className={css.stack}>
+          <ItemListWithArchive list="categories" label="Categorias"
+            empty={<EmptyState size="sm" icon="salad" title="Ainda não há categorias" description="Servem para vender o que não muda todas as semanas, como as sobremesas." />}
+            onEdit={(id) => setEditing({ id: Number(id) })}
+            items={categories.map((c) => ({ id: String(c.id), name: c.name, state: c.state, detail: <Text size="sm" tone="muted">{c.priceCents === null ? "Sem preço" : `${formatEuro(c.priceCents)} por unidade`} · {c.products.items.filter((p) => p.state === "ativo").length} ativos</Text> }))} />
+          <div className={css.row}><Button icon="plus" onClick={() => setEditing({ id: null })}>Nova categoria</Button></div>
+        </div>
       )}
       {editing && <CategoryDrawer category={target} onClose={() => setEditing(null)} onCreated={(id) => go({ tab: String(id), list: "", search: "" }, true)} />}
     </div>
@@ -148,7 +146,7 @@ function ListPanel({ list, diets, filters, go }: { list: CatalogList; diets: Die
           <ItemList list={list.scope.list} label={section.name || list.title} sortable={!filtered} onEdit={(id) => setEditing({ id: Number(id) })}
             items={section.items.map((i) => ({
               id: String(i.id), name: i.name, state: i.state,
-              leading: i.icon ? <Texture icon={i.icon} className={css.dot} /> : i.color ? <span className={css.dot} style={{ background: i.color }} aria-hidden /> : undefined,
+              leading: i.icon ? <Texture icon={i.icon} className={css.texture} /> : i.color ? <span className={css.texture} style={{ background: i.color }} aria-hidden /> : undefined,
               detail: (
                 <>
                   {(i.extraCents > 0 || i.code) && <Text size="sm" tone="muted">{[i.code, i.extraCents > 0 && `+${formatEuro(i.extraCents)}`].filter(Boolean).join(" · ")}</Text>}

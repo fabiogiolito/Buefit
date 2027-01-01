@@ -30,6 +30,7 @@ button.itemName { cursor: pointer; text-decoration: underline; text-decoration-c
 button.itemName:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 4px; }
 .off .itemName { color: var(--color-text-muted); }
 .thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; background: var(--color-surface); flex: none; }
+.texture { flex: none; align-self: start; width: 64px; height: 64px; border-radius: 6px; border: 1px solid rgb(0 0 0 / 0.15); }
 .grid ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
 
 /* Dietas */
