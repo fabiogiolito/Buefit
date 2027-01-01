@@ -269,7 +269,7 @@ test("16. cancelar: um criado sem perguntar, um confirmado só depois de confirm
   await main.getByRole("button", { name: /^Repor/ }).click();
   await status().toBe("criado");
 
-  await main.getByRole("button", { name: /^Confirmar/ }).click();
+  await main.getByRole("button", { name: /^Confirmar/ }).press("Enter");
   const dialog = page.getByRole("dialog", { name: /Confirmar|confirmado/ });
   await dialog.getByRole("button", { name: "Confirmar", exact: true }).click();
   await dialog.getByRole("button", { name: "Fechar" }).click();

@@ -54,8 +54,8 @@ export async function savePriceTables(input: TableInput[]): Promise<Result> {
   });
 }
 
-/* Um tamanho novo começa escondido, até ter preços. */
-export async function saveSize(input: { id: number | null; code: string; weightGrams: number | null }): Promise<Result> {
+/* Um tamanho novo começa escondido, já com o preço de 1 marmita em cada categoria com tamanhos: fica pronto a ativar. */
+export async function saveSize(input: { id: number | null; code: string; weightGrams: number | null; prices: Record<number, number | null> }): Promise<Result> {
   await requireUser();
   return attempt(async () => {
     const values = {
@@ -63,8 +63,13 @@ export async function saveSize(input: { id: number | null; code: string; weightG
       weightGrams: readInt(input.weightGrams, "weight", "Escreve o peso em gramas, por exemplo 300.", 1, 10_000),
     };
     if (input.id === null) {
-      const [{ last }] = await db.select({ last: max(t.mealSizes.position) }).from(t.mealSizes);
-      await db.insert(t.mealSizes).values({ ...values, active: false, position: (last ?? -1) + 1 });
+      await db.transaction(async (tx) => {
+        const sized = await tx.select({ id: t.categories.id }).from(t.categories).where(inArray(t.categories.kind, ["semanal", "propria"])).orderBy(asc(t.categories.position), asc(t.categories.id));
+        const prices = sized.map(({ id }) => ({ categoryId: id, quantity: 1, priceCents: readCents(input.prices?.[id], `price${id}`) }));
+        const [{ last }] = await tx.select({ last: max(t.mealSizes.position) }).from(t.mealSizes);
+        const [size] = await tx.insert(t.mealSizes).values({ ...values, active: false, position: (last ?? -1) + 1 }).returning({ id: t.mealSizes.id });
+        await tx.insert(t.priceTiers).values(prices.map((price) => ({ ...price, sizeId: size.id })));
+      });
     } else {
       const rows = await db.update(t.mealSizes).set(values).where(eq(t.mealSizes.id, readId(input.id))).returning();
       if (!rows.length) throw new ActionError("Este tamanho já não existe. Recarrega a página.");

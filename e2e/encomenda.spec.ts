@@ -146,8 +146,27 @@ test("4. mudar um preço e publicar um menu aparece logo no site", async ({ page
   const price = page.getByLabel("Menu da semana M, preço de 1 unidade");
   const next = cents(await price.inputValue()) + 10;
   await price.fill((next / 100).toFixed(2).replace(".", ","));
-  await page.getByRole("button", { name: "Gravar", exact: true }).click();
+  await page.getByRole("button", { name: "Gravar Menu da semana M", exact: true }).click();
   await expect(page.getByText("Já estão no site.").first()).toBeVisible();
+
+  // Um tamanho novo nasce com os dois preços e ativa-se sem mais nada; fica escondido outra vez para os outros cenários.
+  const code = `T${Date.now() % 100000}`;
+  await page.getByRole("button", { name: "Novo tamanho" }).click();
+  const size = page.getByRole("dialog", { name: "Novo tamanho" });
+  await size.getByLabel("Nome").fill(code);
+  await size.getByLabel("Peso em gramas").fill("250");
+  await size.getByLabel("Preço de 1 marmita: Menu da semana").fill("6,00");
+  await size.getByRole("button", { name: "Gravar" }).click();
+  await expect(size.getByLabel("Preço de 1 marmita: Personalizado")).toHaveAttribute("aria-invalid", "true");
+  await size.getByLabel("Preço de 1 marmita: Personalizado").fill("7,00");
+  await size.getByRole("button", { name: "Gravar" }).click();
+  await expect(page.getByLabel(`Menu da semana ${code}, preço de 1 unidade`)).toHaveValue("6,00");
+  await expect(page.getByLabel(`Personalizado ${code}, preço de 1 unidade`)).toHaveValue("7,00");
+  const active = page.getByRole("switch", { name: `${code} ativo no site` });
+  await active.press("Space");
+  await expect(page.getByText(`${code}: ativo no site.`).first()).toBeVisible();
+  await active.press("Space");
+  await expect(page.getByText(`${code}: escondido do site.`).first()).toBeVisible();
 
   const [{ last }] = await query<{ last: string }>("select max(ends_on)::text as last from weekly_menus where status = 'publicado'");
   const [startsOn, endsOn] = [addDays(last, 1), addDays(last, 7)];

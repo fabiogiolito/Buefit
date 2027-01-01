@@ -5,6 +5,8 @@
 .row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .header { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; }
 .grow { flex: 1 1 200px; min-width: 0; }
+/* Com .page: uma linha e mais espaço entre secções, também quando parte delas está dentro de um fieldset. */
+.groups > section + section, fieldset.groups > section, fieldset.groups + section { margin-top: var(--space-6); padding-top: var(--space-12); border-top: var(--border-width) solid var(--color-border); }
 .fields { border: 0; padding: 0; margin: 0; min-width: 0; }
 .error { color: var(--color-danger); font-size: var(--font-size-sm); }
 .wrap { overflow-wrap: anywhere; }
@@ -15,6 +17,8 @@
   padding: var(--space-3) var(--space-4); background: var(--color-raised); border-radius: var(--radius); box-shadow: var(--shadow-lg);
 }
 .saveBar > :first-child { flex: 1 1 7em; }
+/* Os avisos ficam no mesmo canto que este Gravar: sobem para não o tapar. */
+body:has(.saveBar[role="region"]) { --toast-bottom-offset: 84px; }
 
 /* Linha de uma lista */
 .item {
@@ -42,6 +46,7 @@ button.itemName:focus-visible { outline: none; box-shadow: var(--focus-ring); bo
 .table { width: 100%; border-collapse: collapse; }
 .table th { text-align: start; font-size: var(--font-size-sm); color: var(--color-text-muted); font-weight: var(--font-weight-medium); padding: var(--space-1) var(--space-2); }
 .table td { padding: var(--space-1) var(--space-2); vertical-align: middle; border-top: 1px solid var(--color-border); }
+.table .end { text-align: end; }
 .table .note { border-top: 0; color: var(--color-warning); font-size: var(--font-size-sm); padding-bottom: var(--space-2); }
 .number { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .short { width: 9rem; }

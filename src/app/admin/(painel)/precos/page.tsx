@@ -28,7 +28,7 @@ export default async function Page() {
   });
   const poke = categories.find((c) => c.kind === "poke");
   return (
-    <PriceEditor tables={tables} pokeCents={tiers.find((x) => x.categoryId === poke?.id && x.quantity === 1)?.priceCents ?? null}
+    <PriceEditor tables={tables} sized={categories.filter((c) => c.kind === "semanal" || c.kind === "propria").map(({ id, name }) => ({ id, name }))} pokeCents={tiers.find((x) => x.categoryId === poke?.id && x.quantity === 1)?.priceCents ?? null}
       sizes={sizes.map((s) => ({ id: s.id, code: s.code, weightGrams: s.weightGrams, state: itemState(s) }))} />
   );
 }

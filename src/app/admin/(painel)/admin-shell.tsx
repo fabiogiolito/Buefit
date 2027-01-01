@@ -62,7 +62,7 @@ export function AdminShell({ user, version, children }: { user: { name: string; 
         </div>
       </AppShell>
       {/* Em cima, para não tapar os botões de estado, que no telemóvel ficam em baixo */}
-      <Toaster position="top-center" />
+      <Toaster />
       <Confirmer />
       <Approver />
     </div>

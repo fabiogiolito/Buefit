@@ -76,7 +76,7 @@ export function ShopEditor({ delivery, zones, payments, diets, items, settings, 
   const phone = normalizePhone(draft.whatsapp);
 
   return (
-    <div className={css.page}>
+    <div className={`${css.page} ${css.groups}`}>
       <Text size="title" as="h1">Loja</Text>
 
       <section className={css.stack} aria-label="Dias de entrega">
@@ -100,7 +100,7 @@ export function ShopEditor({ delivery, zones, payments, diets, items, settings, 
           items={zones.map((z) => ({ id: String(z.id), name: z.name, state: z.state, detail: <Text size="sm" tone="muted">{z.feeCents ? formatEuro(z.feeCents) : "Grátis"}</Text> }))} />
       </section>
 
-      <fieldset ref={root} disabled={saving} className={`${css.fields} ${css.page}`}>
+      <fieldset ref={root} disabled={saving} className={`${css.fields} ${css.page} ${css.groups}`}>
         <section id="pokes" className={css.stack} aria-label="Pokes">
           <Text as="h2" size="lg" weight="medium">Pokes</Text>
           <Field label="Preço base" error={!!errors.pokeBase} hint={errors.pokeBase}><PriceInput value={poke.baseCents} onChange={(baseCents) => setPoke({ baseCents })} /></Field>

@@ -132,9 +132,10 @@ function ListPanel({ list, diets, filters, go }: { list: CatalogList; diets: Die
       <div className={css.row}>
         <div className={css.grow}><Text size="sm" tone="muted" role="status">{items.length === 1 ? "1 item" : `${items.length} itens`}</Text></div>
         <Button icon="table" onClick={() => setQuick(true)}>Edição rápida</Button>
-        {list.groups && <Button icon="layoutList" onClick={() => setGrouping(true)}>Grupos</Button>}
+        {list.groups && <Button icon="layoutList" aria-expanded={grouping} onClick={() => setGrouping(!grouping)}>Grupos</Button>}
         <Button ref={newButton} variant="fill" color="primary" icon="plus" onClick={() => setEditing({ id: null })}>Novo</Button>
       </div>
+      {grouping && <Groups list={list} onClose={() => setGrouping(false)} />}
       {!items.length && (filtered
         ? <EmptyState size="sm" icon="search" title="Nenhum item corresponde" description={describeFilters(search, fields)} actions={<ClearFilters onClear={clear} />} />
         : <EmptyState size="sm" icon="salad" title={`Ainda não há itens em ${list.title}`} description={list.items.length ? "Só há itens arquivados. Para os veres, filtra por Estado: Arquivado." : "O que criares aqui aparece na loja."}
@@ -157,7 +158,6 @@ function ListPanel({ list, diets, filters, go }: { list: CatalogList; diets: Die
         </section>
       ))}
       {editing && <ItemDrawer list={list} item={edited} diets={diets} onClose={() => setEditing(null)} />}
-      {grouping && <Groups list={list} onClose={() => setGrouping(false)} />}
     </div>
   );
 }

@@ -47,7 +47,7 @@ const leaveQuestion = {
 };
 
 /* Pede confirmação ao fechar ou recarregar o separador e ao tocar num link. O botão "retroceder" não se consegue apanhar. */
-function useLeaveGuard(dirty: boolean, discard: () => void) {
+export function useLeaveGuard(dirty: boolean, discard: () => void) {
   const router = useRouter();
   const latest = useRef(discard);
   useEffect(() => { latest.current = discard; });
