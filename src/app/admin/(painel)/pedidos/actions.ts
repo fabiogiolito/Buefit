@@ -8,7 +8,7 @@ import { isOrderToken } from "@/db/codes";
 import { setUseCredits } from "@/db/credits";
 import { importLegacy } from "@/db/legacy-import";
 import {
-  approvalDetails, changeStatus, createOrder, getOrder, parseDraft, previewDraft, restoreOrder, savePayment, toId, updateOrder, viewLine,
+  approvalDetails, BOARD_LIMIT, changeStatus, createOrder, getOrder, parseDraft, previewDraft, restoreOrder, savePayment, toId, updateOrder, viewLine,
   type DayChange, type DraftErrors, type OrderView, type PaymentPatch, type StatusResult,
 } from "@/db/orders";
 import { retryNotice } from "@/db/notices";
@@ -19,6 +19,7 @@ import { dayWarning, missedDiscount, orderStatuses, paymentStatuses, type MenuIt
 import { menuDayWarning } from "@/lib/menu";
 import { requireUser } from "@/server/auth";
 import { getDeliveryDays, lockDeliveryDate } from "@/server/delivery";
+import { moveOrders, type Move } from "@/server/move-orders";
 import { noticesLive, scheduleNotices, sendDueNotices } from "@/server/notices";
 import { orderMessage, type OrderMessage } from "./message";
 
@@ -39,6 +40,41 @@ export async function setStatus(id: number, from: OrderStatus, to: OrderStatus, 
   const order = await getOrder(db, id);
   // Um aviso simulado não chega a ninguém: a equipa continua a enviar a mensagem à mão.
   return { ...result, notice: result.notice && noticesLive(), message: order && await orderMessage(order) };
+}
+
+/* ---------- Mover todos ---------- */
+
+/* null se o que chegou não for válido. */
+const isMove = (ids: number[], from: OrderStatus, to: OrderStatus) =>
+  Array.isArray(ids) && ids.length > 0 && ids.length <= BOARD_LIMIT && ids.every(toId) && new Set(ids).size === ids.length
+  && [from, to].every((s) => orderStatuses.includes(s) && s !== "cancelado") && from !== to;
+/* Um aviso simulado não chega a ninguém: para a equipa, é como se não houvesse. */
+const shownMove = (move: Move): Move => ({ ...move, notices: noticesLive() ? move.notices : 0 });
+
+/* O que vai acontecer, sem gravar nada. */
+export async function previewMove(ids: number[], from: OrderStatus, to: OrderStatus): Promise<Move | null> {
+  const user = await requireUser();
+  return isMove(ids, from, to) ? shownMove(await moveOrders(db, { ids, from, to, userId: user.id, mode: "verificar" })) : null;
+}
+
+/* Volta a verificar tudo. */
+export async function moveAll(ids: number[], from: OrderStatus, to: OrderStatus): Promise<Move | null> {
+  const user = await requireUser();
+  if (!isMove(ids, from, to)) return null;
+  const move = await moveOrders(db, { ids, from, to, userId: user.id, mode: "mover" });
+  if (move.notices) scheduleNotices();
+  refresh();
+  return shownMove(move);
+}
+
+/* Com os estados trocados e só com os ids que passaram. */
+export async function undoMove(ids: number[], from: OrderStatus, to: OrderStatus): Promise<Move | null> {
+  const user = await requireUser();
+  if (!isMove(ids, from, to)) return null;
+  const move = await moveOrders(db, { ids, from, to, userId: user.id, mode: "anular" });
+  if (move.notices) scheduleNotices();
+  refresh();
+  return shownMove(move);
 }
 
 /* Sem espera: quem carrega aqui já decidiu. false = o aviso já não está falhado. */

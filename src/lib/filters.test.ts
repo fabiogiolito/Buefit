@@ -35,6 +35,16 @@ test("pedidos: ida e volta do endereço, com links antigos", () => {
   assert.deepEqual(shown("vista=cancelados&estado=confirmado&q=ana"), [["estado", "confirmado"]]);
 });
 
+test("pedidos em kanban: ida e volta do endereço, e Limpar mantém a vista e a entrega", () => {
+  for (const query of ["?modo=kanban", "?modo=kanban&dia=todos&zona=2", "?modo=kanban&dia=2027-01-04&q=ana&pagamento=pago"])
+    assert.equal(listHref(parseFilters(params(query))), `/admin/pedidos${query}`);
+  const board = parseFilters(params("modo=kanban&dia=todos&q=ana&zona=2&estado=criado&aviso=por-fechar&vista=anteriores"));
+  assert.equal(listHref(board, noOrderFilters), "/admin/pedidos?modo=kanban&dia=todos");
+  assert.deepEqual(orderFields(board, []).map((f) => f.key), ["pagamento", "zona"]);
+  assert.equal(listHref(parseFilters(params("modo=kanban&dia=ontem"))), "/admin/pedidos?modo=kanban");
+  assert.equal(listHref(parseFilters(params("dia=todos"))), "/admin/pedidos");
+});
+
 test("clientes: ida e volta do endereço, com links antigos", () => {
   for (const query of ["", "?ordem=valor&sentido=asc&filtro=inativos", "?filtro=creditos", "?filtro=inativos&creditos=sim&zona=2", "?q=ana&filtro=creditos&zona=2", "?desconto=sim", "?filtro=inativos&creditos=sim&desconto=sim&zona=2"])
     assert.equal(customersHref(parseCustomerFilters(params(query))), `/admin/clientes${query}`);

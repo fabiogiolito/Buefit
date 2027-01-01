@@ -21,6 +21,15 @@ export function routeGroups<T extends Stop>(orders: T[], zones: { id: number; na
 export type SummaryItem = { kind: CategoryKind; categoryName: string; sizeName: string | null; quantity: number };
 export const isMeal = (kind: CategoryKind) => kind === "semanal" || kind === "propria";
 
+/* '10 marmitas + 2 outros' · '1 marmita' · '3 itens' */
+export function itemsCount(items: Pick<SummaryItem, "kind" | "quantity">[]): string {
+  const sum = (list: typeof items) => list.reduce((total, i) => total + i.quantity, 0);
+  const meals = sum(items.filter((i) => isMeal(i.kind)));
+  const others = sum(items) - meals;
+  if (!meals) return `${others} ${others === 1 ? "item" : "itens"}`;
+  return `${meals} ${meals === 1 ? "marmita" : "marmitas"}${others ? ` + ${others} ${others === 1 ? "outro" : "outros"}` : ""}`;
+}
+
 /* '5 marmitas M, 2 marmitas L, 1 poke, 2 sopas' */
 export function itemsSummary(items: SummaryItem[]): string {
   const totals = new Map<string, { one: string; many: string; quantity: number }>();

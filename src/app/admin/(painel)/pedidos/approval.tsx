@@ -39,6 +39,8 @@ type Request = {
   id: number; reference: string; to: "confirmado" | "em_preparacao";
   /* Avisa o formulário aberto da nova versão do pedido. Se o dia mudou não se chama: o formulário tem de o reler. */
   onVersion?: (previous: string, version: string) => void;
+  /* Para onde vai o foco se quem abriu já não existir, antes do título da página. */
+  returnFocus?: () => HTMLElement | null;
 };
 type State = { request: Request; turn: number; open: boolean } | null;
 let state: State = null;
@@ -69,7 +71,7 @@ async function undo({ id, onVersion }: Request, { from, to, day }: Changed) {
 const announceUndone = (number: string, result: Changed) => announce({ title: `${number}: ${statusLabels[result.to]}`, description: changeDetails(result), color: "success" });
 
 /* Ao fechar, o foco volta a quem abriu; se já não existir, vai para o título da página. */
-const pageHeading = () => {
+export const pageHeading = () => {
   const heading = [...document.querySelectorAll<HTMLElement>("h1")].find((h) => h.checkVisibility()) ?? null;
   if (heading) heading.tabIndex = -1;
   return heading;
@@ -78,6 +80,7 @@ const pageHeading = () => {
 function Approval({ request, open }: { request: Request; open: boolean }) {
   const { id, reference, to, onVersion } = request;
   const number = orderNumber(reference);
+  const returnFocus = () => request.returnFocus?.() ?? pageHeading();
   const [info, setInfo] = useState<ApprovalInfo | null>(null);
   const [date, setDate] = useState("");
   const [other, setOther] = useState(false);
@@ -177,7 +180,7 @@ function Approval({ request, open }: { request: Request; open: boolean }) {
     const message = stuck && info ? info.message : done.message;
     const notified = done.result.notice && !!message; // com o pedido já anulado por outra pessoa, o aviso não sai
     return (
-      <Modal open={open} preventClose={busy} returnFocus={pageHeading} onClose={dismiss} hideClose title={heading(stuck ? `Pedido ${number}` : `${to === "confirmado" ? "Pedido confirmado" : "Pedido em preparação"} para ${day}`)}
+      <Modal open={open} preventClose={busy} returnFocus={returnFocus} onClose={dismiss} hideClose title={heading(stuck ? `Pedido ${number}` : `${to === "confirmado" ? "Pedido confirmado" : "Pedido em preparação"} para ${day}`)}
         footer={<>{!stuck && <Button aria-disabled={busy} onClick={revert}>{busy ? "A anular…" : "Anular"}</Button>}<Button variant="fill" color="primary" aria-disabled={busy} onClick={dismiss}>Fechar</Button></>}>
         <div className={css.stack}>
           {failed}
@@ -198,7 +201,7 @@ function Approval({ request, open }: { request: Request; open: boolean }) {
   const warnings = ready && isDay(date) ? [approvalWarning(date, info.days, info.deliveryDate), menuDayWarning(date, info.menus)].filter(Boolean) : [];
   const places = ready && other && isDay(date) ? placesText(approvalDay(date, info.days, info.deliveryDate)) : null;
   return (
-    <Modal open={open} preventClose={busy} returnFocus={pageHeading} onClose={dismiss} hideClose title={heading(`Confirmar ${number}`)} description={info ? info.erased ? "Cliente apagado" : info.name || "Sem nome" : undefined}
+    <Modal open={open} preventClose={busy} returnFocus={returnFocus} onClose={dismiss} hideClose title={heading(`Confirmar ${number}`)} description={info ? info.erased ? "Cliente apagado" : info.name || "Sem nome" : undefined}
       footer={
         <>
           <Button variant="ghost" aria-disabled={busy} onClick={dismiss}>{info && !ready ? "Fechar" : "Voltar"}</Button>

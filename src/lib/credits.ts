@@ -54,6 +54,13 @@ export function creditMessage({ beforeCents, afterCents, dueCents }: CreditChang
   return undefined;
 }
 
+/* '74,00 € por cobrar' · '74,00 € · faltam 54,00 €' · '74,00 € · pago' */
+export function dueText(o: OrderMoney): string {
+  const due = dueCents(o);
+  const total = formatEuro(o.totalCents);
+  return !due ? `${total} · pago` : due === o.totalCents ? `${total} por cobrar` : `${total} · faltam ${formatEuro(due)}`;
+}
+
 /* '10,00 € em créditos · faltam 30,00 €', sem o que não interessa; null num pedido sem créditos nem recebido em parte. */
 export function moneyDetail(o: OrderMoney): string | null {
   const due = dueCents(o);

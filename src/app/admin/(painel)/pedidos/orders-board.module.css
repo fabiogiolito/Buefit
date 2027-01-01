@@ -1,0 +1,17 @@
+/* O desenho do Board do uizg, adaptado: cresce com o conteúdo, e é a página que desce. Mede-se pelo contentor `pedidos`. */
+.wrapper { min-width: 0; }
+.board.board { --board-column-min-width: min(82cqw, 300px); height: auto; scroll-snap-type: x proximity; }
+.board > * { scroll-snap-align: start; }
+.cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.card.card { gap: var(--space-1); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-bg); }
+.card :global(.board__item-row) { align-items: start; }
+.card.card :global(:is(.text-pair__title, .text-pair__description)) { white-space: normal; overflow-wrap: anywhere; }
+.card a { display: block; padding-block: var(--space-2); margin-block: calc(var(--space-2) * -1); }
+.card a:hover { text-decoration: underline; }
+.number { font-variant-numeric: tabular-nums; color: var(--color-primary-text); }
+.card.card :global(.board__note) { font-style: normal; font-variant-numeric: tabular-nums; }
+.none { padding: var(--space-2); }
+
+@container pedidos (min-width: 900px) {
+  .board.board { --board-column-min-width: 210px; scroll-snap-type: none; }
+}

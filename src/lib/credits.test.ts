@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { creditMessage, messageTotal, moneyDetail, paidAtOn, paymentAfter, settle, tradePart, type Payment } from "./credits.ts";
+import { dueText, creditMessage, messageTotal, moneyDetail, paidAtOn, paymentAfter, settle, tradePart, type Payment } from "./credits.ts";
 
 const plain = (text: string | null | undefined) => text?.replace(/\u00a0/g, " ");
 
@@ -47,6 +47,8 @@ test("paymentAfter: fica pago quando nada falta e deixa de estar quando falta", 
 });
 
 test("textos: notificação, detalhe do pedido e {total} das mensagens", () => {
+  assert.deepEqual([[0, 0], [1000, 1000], [0, 7400]].map(([creditCents, receivedCents]) => dueText({ totalCents: 7400, creditCents, receivedCents }).replaceAll("\u00a0", " ")),
+    ["74,00 € por cobrar", "74,00 € · faltam 54,00 €", "74,00 € · pago"]);
   assert.equal(plain(creditMessage({ beforeCents: 0, afterCents: 1000, dueCents: 3000 })), "Descontados 10,00 € de créditos. Faltam 30,00 €.");
   assert.equal(plain(creditMessage({ beforeCents: 1000, afterCents: 0, dueCents: 4000 })), "Devolvidos 10,00 € ao saldo.");
   assert.equal(creditMessage({ beforeCents: 1000, afterCents: 1000, dueCents: 0 }), undefined);

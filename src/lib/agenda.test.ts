@@ -5,7 +5,7 @@ import { cutoffFor, cutoffSentence, daysLosingDelivery, dayState, deliveryDays, 
 import { fillTemplate, whatsappUrl } from "./format.ts";
 import { templateError } from "./messages.ts";
 import type { OrderStatus } from "./orders.ts";
-import { itemsSummary, mapUrl, routeGroups } from "./route.ts";
+import { itemsCount, itemsSummary, mapUrl, routeGroups } from "./route.ts";
 
 const rules: DeliveryRules = { weekdays: [1, 2, 3, 4, 5, 6, 7], dailyCapacity: 10, minDays: 1, cutoffTime: "18:00", horizonDays: 30 };
 const accepts = (date: string, now: string, changes: Partial<DeliveryRules> = {}) =>
@@ -97,6 +97,9 @@ test("rota: posições gravadas, pedidos sem posição e zonas novas", () => {
 });
 
 test("resumo dos itens, mapa e lembrete", () => {
+  const count = (...items: ["semanal" | "propria" | "poke", number][]) => itemsCount(items.map(([kind, quantity]) => ({ kind, quantity })));
+  assert.deepEqual([count(["semanal", 9], ["propria", 1]), count(["semanal", 1], ["poke", 1]), count(["semanal", 10], ["poke", 2]), count(["poke", 3]), count(["poke", 1])],
+    ["10 marmitas", "1 marmita + 1 outro", "10 marmitas + 2 outros", "3 itens", "1 item"]);
   const item = (kind: "semanal" | "propria" | "poke" | "simples", quantity: number, sizeName: string | null = null, categoryName = "X") => ({ kind, quantity, sizeName, categoryName });
   assert.equal(itemsSummary([item("semanal", 3, "M"), item("propria", 2, "M"), item("semanal", 1, "L"), item("poke", 1), item("simples", 1, null, "Sopas"), item("simples", 2, null, "Sobremesas"), item("simples", 1, null, "Snacks doces")]),
     "5 marmitas M, 1 marmita L, 1 poke, 1 sopa, 2 sobremesas, 1 snacks doces");

@@ -4,12 +4,21 @@ import { useRouter } from "next/navigation";
 import { useOptimistic, useTransition } from "react";
 import { Button, Field, Input, Segmented } from "uizg";
 import type { OrderFilters as Filters } from "@/db/orders";
+import type { DeliverySummary } from "@/lib/delivery";
+import { DeliveryPicker } from "../components/delivery-picker";
 import { FilterBar } from "../components/filter-bar";
 import bar from "../components/filter-bar.module.css";
 import styles from "./pedidos.module.css";
 import { listHref, noOrderFilters, orderFields } from "./query";
 
-export function OrderFilters({ filters: applied, zones }: { filters: Filters; zones: { id: number; name: string }[] }) {
+type Props = {
+  filters: Filters;
+  zones: { id: number; name: string }[];
+  /* As entregas que se podem escolher no kanban, e a que está aberta. */
+  board: { deliveries: DeliverySummary[]; day: string; today: string } | null;
+};
+
+export function OrderFilters({ filters: applied, zones, board }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   /* Os filtros vivem no URL. Aqui mudam logo, para a etiqueta não esperar pelo servidor e duas mudanças seguidas se somarem. */
@@ -33,15 +42,23 @@ export function OrderFilters({ filters: applied, zones }: { filters: Filters; zo
   return (
     <div className={styles.filters} aria-busy={pending}>
       <Segmented
+        aria-label="Mostrar em"
+        block
+        items={[{ value: "lista", label: "Lista", icon: "list" }, { value: "kanban", label: "Kanban", icon: "columns" }]}
+        value={filters.board ? "kanban" : "lista"}
+        onChange={(mode) => go({ view: "proximos", status: null, from: null, to: null, alert: null, day: null, board: mode === "kanban" })}
+      />
+      {board ? <DeliveryPicker all deliveries={board.deliveries} date={board.day} today={board.today} href={(day) => listHref(filters, { day })} /> : <Segmented
         aria-label="Vista"
         block
         items={[{ value: "proximos", label: "Próximos" }, { value: "anteriores", label: "Anteriores" }, { value: "cancelados", label: "Cancelados" }]}
         value={filters.search || filters.alert || replacesView ? "" : filters.view}
         onChange={(view) => go({ view: view as Filters["view"], search: "", from: null, to: null, alert: null, status: view === "cancelados" ? null : filters.status })}
-      />
+      />}
       {/* A chave esquece o que se estava a escrever ao mudar de vista. */}
       <FilterBar
-        key={filters.view} fields={orderFields(filters, zones)} search={filters.search} searchLabel="Procurar em todos os pedidos" placeholder="Número, nome, empresa ou telemóvel"
+        key={filters.board ? "kanban" : filters.view} fields={orderFields(filters, zones)} search={filters.search}
+        searchLabel={!filters.board ? "Procurar em todos os pedidos" : filters.day === "todos" ? "Procurar nas próximas entregas" : "Procurar nesta entrega"} placeholder="Número, nome, empresa ou telemóvel"
         editors={{ entrega: (apply) => <Dates from={filters.from} to={filters.to} apply={apply} /> }}
         onSearch={(search, replace) => go({ search, alert: null }, replace)} onChange={change} onClear={() => go(noOrderFilters)}
       />

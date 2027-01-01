@@ -8,6 +8,7 @@ import type { DeliverySummary } from "@/lib/delivery";
 import css from "./delivery-picker.module.css";
 
 const OTHER = "outra";
+const ALL = "todos";
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /* 'Segunda, 4 jan · 12 pedidos · 48 marmitas · 2 por confirmar' · 'Quarta, 6 jan · sem pedidos' */
@@ -17,13 +18,14 @@ const label = (d: DeliverySummary, today: string) => [
 
 type Props = {
   deliveries: DeliverySummary[]; // de readDeliveries()
-  date: string;
+  date: string; // com `all`, também "todos"
   today: string;
   href: (date: string) => string;
+  all?: boolean; // junta "Todas as próximas entregas"
 };
 
-/* Escolher a entrega, na cozinha. O dia está no endereço. */
-export function DeliveryPicker({ deliveries, date, today, href }: Props) {
+/* Escolher a entrega, na cozinha e no kanban dos pedidos. O dia está no endereço. */
+export function DeliveryPicker({ deliveries, date, today, href, all }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [shown, setShown] = useOptimistic(date);
@@ -36,21 +38,22 @@ export function DeliveryPicker({ deliveries, date, today, href }: Props) {
     setOther(value === OTHER);
     if (value !== OTHER) go(value);
   };
-  const previous = deliveries.findLast((d) => d.date < shown)?.date;
-  const next = deliveries.find((d) => d.date > shown)?.date;
+  const one = shown !== ALL;
+  const previous = one && deliveries.findLast((d) => d.date < shown)?.date;
+  const next = one && deliveries.find((d) => d.date > shown)?.date;
   const options = deliveries.map((d) => ({ value: d.date, label: label(d, today) }));
-  if (!deliveries.some((d) => d.date === shown)) options.push({ value: shown, label: shortDay(shown, today) }); // ainda a carregar, ou não há nenhuma entrega
+  if (one && !deliveries.some((d) => d.date === shown)) options.push({ value: shown, label: shortDay(shown, today) }); // ainda a carregar, ou não há nenhuma entrega
   return (
     <div className={css.picker} aria-busy={pending}>
       <div className={css.select} data-delivery-picker="">
         <Field label="Entrega">
           <Select block value={shown} onChange={(e) => choose(e.target.value)}
-            options={[...options.sort((a, b) => (a.value < b.value ? -1 : 1)), { value: OTHER, label: "Outra data…" }]} />
+            options={[...(all ? [{ value: ALL, label: "Todas as próximas entregas" }] : []), ...options.sort((a, b) => (a.value < b.value ? -1 : 1)), { value: OTHER, label: "Outra data…" }]} />
         </Field>
       </div>
       {other && (
         <Field label="Data">
-          <Input autoFocus type="date" defaultValue={date} onChange={(e) => { if (isDay(e.target.value)) go(e.target.value); }} />
+          <Input autoFocus type="date" defaultValue={one ? date : ""} onChange={(e) => { if (isDay(e.target.value)) go(e.target.value); }} />
         </Field>
       )}
       <Button icon="chevronLeft" aria-label="Entrega anterior" aria-disabled={!previous} onClick={() => previous && choose(previous)} />
