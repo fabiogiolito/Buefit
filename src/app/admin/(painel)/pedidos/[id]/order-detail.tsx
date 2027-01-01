@@ -49,7 +49,7 @@ export function OrderDetail({ order, options, methods, publicUrl, asked, message
       <div className={styles.head}>
         <Text size="title" as="h1">Pedido {orderNumber(order.reference)}</Text>
         <StatusBadge status={order.status} />
-        <PaymentBadge status={order.paymentStatus} />
+        {(order.status !== "cancelado" || order.receivedCents > 0) && <PaymentBadge status={order.paymentStatus} />}
         <PhoneBadge verified={order.phoneVerified} asked={asked} />
       </div>
       <OrderSteps order={order} onVersion={onVersion} />

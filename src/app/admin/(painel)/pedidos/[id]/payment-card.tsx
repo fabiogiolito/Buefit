@@ -25,6 +25,8 @@ export function PaymentCard({ order, methods, onVersion }: Props) {
   const [draft, setDraft] = useState(current);
   const set = (patch: Partial<Payment>) => setDraft((d) => ({ ...d, ...patch }));
 
+  const cancelled = order.status === "cancelado";
+  if (cancelled && !order.receivedCents) return null; // nada a cobrar nem a devolver
   if (paidByCredits(order)) return <Card title="Pagamento"><Text weight="medium">Pago com créditos</Text><Text size="sm" tone="muted">Não falta cobrar nada.</Text></Card>;
 
   const save = () => pending || startTransition(async () => {
@@ -46,7 +48,7 @@ export function PaymentCard({ order, methods, onVersion }: Props) {
     <Card title="Pagamento">
       <div className={styles.stack}>
         <dl className={styles.totals}>
-          <dt className={styles.grand}>Falta cobrar</dt><dd className={styles.grand}>{formatEuro(order.dueCents)}</dd>
+          {!cancelled && <><dt className={styles.grand}>Falta cobrar</dt><dd className={styles.grand}>{formatEuro(order.dueCents)}</dd></>}
           {order.receivedCents > 0 && <><dt>Já recebido</dt><dd>{formatEuro(order.receivedCents)}</dd></>}
         </dl>
         {!editing ? (

@@ -1,8 +1,7 @@
 import { Card, Icon, Text } from "uizg";
 import type { OrderView } from "@/db/orders";
-import { formatDate, shortMoment } from "@/lib/dates";
-import { formatEuro } from "@/lib/format";
-import { nextStep, orderSteps, statusLabels, type OrderStep } from "@/lib/orders";
+import { shortMoment } from "@/lib/dates";
+import { nextStep, orderSteps, statusLabels } from "@/lib/orders";
 import { StatusActions } from "../status-actions";
 import styles from "./pedido.module.css";
 import list from "../pedidos.module.css";
@@ -11,34 +10,12 @@ const onTheWay = (o: OrderView) => (o.status === "confirmado" || o.status === "e
 /* Um pedido que já saiu para entrega só falta entregar, mesmo que ninguém tenha marcado a preparação. */
 export const stepAfter = (o: OrderView) => (onTheWay(o) ? nextStep.em_preparacao : nextStep[o.status]);
 
-/* O que se passa com o pedido e o que fazer a seguir. */
-function guide(o: OrderView, steps: OrderStep[]): { title: string; text: string } {
-  const day = formatDate(o.deliveryDate);
-  if (onTheWay(o)) return { title: "Próximo passo: entregar", text: "Já saiu para entrega. Quando o cliente o receber, marca-o como entregue." };
-  switch (o.status) {
-    case "criado": return { title: "Próximo passo: confirmar", text: `Ainda não conta para a cozinha nem para a rota. Ao confirmares, fixas o dia de entrega${o.erased ? "" : " e ficas com a mensagem para o cliente pronta a enviar"}. Se não for para a frente, cancela-o.` };
-    case "confirmado": return { title: "Próximo passo: preparar", text: `Está confirmado para ${day}. Quando a cozinha começar, inicia a preparação.` };
-    case "em_preparacao": return { title: "Próximo passo: entregar", text: `A cozinha está a prepará-lo para ${day}. Quando o cliente o receber, marca-o como entregue.` };
-    case "entregue": return o.dueCents
-      ? { title: "Entregue, mas por pagar", text: `Falta cobrar ${formatEuro(o.dueCents)}. Quando receberes, regista-o em “Pagamento”.` }
-      : { title: "Pedido concluído", text: "Está entregue e não falta cobrar nada." };
-    case "cancelado": {
-      const cancelled = o.history.find((h) => h.to === "cancelado");
-      const reached = statusLabels[steps.findLast((s) => s.state === "concluida")!.status];
-      return {
-        title: "Pedido cancelado",
-        text: `${cancelled ? `Cancelado a ${shortMoment(cancelled.at)} por ${cancelled.by ?? "Loja"}. ` : ""}Já não conta para a cozinha, a agenda nem as estatísticas. Tinha chegado a “${reached}”: “Repor” devolve-o a esse estado.`,
-      };
-    }
-  }
-}
-
 const stateText = { concluida: "Concluída", atual: "Etapa atual", saltada: "Saltada", por_fazer: "Por fazer" };
 
 export function OrderSteps({ order, onVersion }: { order: OrderView; onVersion: (previous: string, version: string) => void }) {
   const steps = orderSteps(order.status, order.history);
   const next = stepAfter(order);
-  const { title, text } = guide(order, steps);
+  const cancelled = order.status === "cancelado" && order.history.find((h) => h.to === "cancelado");
   return (
     <Card role="region" aria-label="Etapas do pedido">
       <div className={styles.progress}>
@@ -60,13 +37,8 @@ export function OrderSteps({ order, onVersion }: { order: OrderView; onVersion: 
             );
           })}
         </ol>
-        <div className={styles.guide}>
-          <div>
-            <Text as="h2" size="lg" weight="bold">{title}</Text>
-            <Text>{text}</Text>
-          </div>
-          <StatusActions order={order} next={next} onVersion={onVersion} className={list.headStatus} />
-        </div>
+        {cancelled && <Text>Cancelado a {shortMoment(cancelled.at)} por {cancelled.by ?? "Loja"}.</Text>}
+        <StatusActions order={order} next={next} onVersion={onVersion} className={list.headStatus} />
       </div>
     </Card>
   );

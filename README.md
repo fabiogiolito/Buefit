@@ -22,7 +22,7 @@ O pedido entra em **Pedidos** no momento em que o cliente o confirma, antes de a
 3. **Iniciar preparação** quando a cozinha começa.
 4. **Marcar entregue** no fim. Na Agenda, o botão é **Entregue**.
 
-No topo de cada pedido vês as quatro etapas, com a data e quem as fez. Por baixo está o próximo passo e o botão para o fazer. No telemóvel, o botão está na barra do fundo.
+No topo de cada pedido vês as quatro etapas, com a data e quem as fez. Por baixo está o botão para o passo seguinte. No telemóvel, o botão está na barra do fundo.
 
 - O pedido abre só para ver. Para mudar itens, morada, dia ou notas: **Editar pedido** e, no fim, **Gravar alterações**. **Cancelar** deixa tudo como estava.
 - Enganaste-te? Carrega em **Anular** no aviso que aparece. Para ir para outro estado, usa os três pontos ao lado do botão.

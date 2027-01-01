@@ -19,7 +19,8 @@ export function CreditsCard({ order, onVersion }: { order: OrderView; onVersion:
   const { editing, start, button, edit, close } = useEditMode<HTMLFormElement>();
   const { balanceCents, creditCents, dueCents, erased } = order;
   const confirmed = isConfirmed(order.status);
-  if (!creditCents && (erased || (!balanceCents && !order.useCredits))) return null;
+  const cancelled = order.status === "cancelado";
+  if (!creditCents && (cancelled || erased || (!balanceCents && !order.useCredits))) return null;
 
   const change = (use: boolean) => pending || startTransition(async () => {
     const result = await attempt(() => setCredits(order.id, use));
@@ -42,7 +43,7 @@ export function CreditsCard({ order, onVersion }: { order: OrderView; onVersion:
         {confirmed || erased ? creditCents > 0 && (
           <dl className={styles.totals}>
             <dt>Descontado neste pedido</dt><dd>{formatEuro(creditCents)}</dd>
-            <dt>Falta cobrar</dt><dd>{formatEuro(dueCents)}</dd>
+            {!cancelled && <><dt>Falta cobrar</dt><dd>{formatEuro(dueCents)}</dd></>}
           </dl>
         ) : order.useCredits && (!next.creditCents ? <Text size="sm">{dueCents ? "O cliente quer usar créditos, mas não tem saldo." : "O cliente quer usar créditos, mas o pedido já está pago: não se desconta nada."}</Text> : (
           <>

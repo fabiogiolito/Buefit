@@ -18,8 +18,8 @@ export const LinePrice = ({ line }: { line: ViewLine }) => (
   <Text numeric weight="medium" style={{ textAlign: "end" }}><Price cents={line.unitPriceCents * line.quantity} mine={(line.unitPriceCents - line.customerDiscountCents) * line.quantity} /></Text>
 );
 
-/* As linhas de uma <dl>, do subtotal ao que falta cobrar. Os descontos a zero não aparecem. */
-export function AmountRows({ amounts, creditCents, receivedCents, dueCents }: { amounts: OrderAmounts; creditCents: number; receivedCents: number; dueCents: number }) {
+/* As linhas de uma <dl>, do subtotal ao que falta cobrar (null num cancelado). Os descontos a zero não aparecem. */
+export function AmountRows({ amounts, creditCents, receivedCents, dueCents }: { amounts: OrderAmounts; creditCents: number; receivedCents: number; dueCents: number | null }) {
   return (
     <>
       <dt>Subtotal</dt><dd>{formatEuro(amounts.subtotalCents)}</dd>
@@ -35,7 +35,7 @@ export function AmountRows({ amounts, creditCents, receivedCents, dueCents }: { 
       <dt className={styles.grand}>Total</dt><dd className={styles.grand}>{formatEuro(amounts.totalCents)}</dd>
       {creditCents > 0 && <><dt>Créditos</dt><dd>{formatEuro(-creditCents)}</dd></>}
       {receivedCents > 0 && <><dt>Já recebido</dt><dd>{formatEuro(-receivedCents)}</dd></>}
-      {(creditCents > 0 || receivedCents > 0) && <><dt>Falta cobrar</dt><dd>{formatEuro(dueCents)}</dd></>}
+      {dueCents !== null && (creditCents > 0 || receivedCents > 0) && <><dt>Falta cobrar</dt><dd>{formatEuro(dueCents)}</dd></>}
     </>
   );
 }

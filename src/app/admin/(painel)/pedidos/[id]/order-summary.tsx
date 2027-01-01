@@ -25,7 +25,7 @@ export function OrderSummary({ order }: { order: OrderView }) {
             </li>
           ))}
         </ul>
-        <dl className={`${list.totals} ${styles.amounts}`}><AmountRows {...order} /></dl>
+        <dl className={`${list.totals} ${styles.amounts}`}><AmountRows {...order} dueCents={order.status === "cancelado" ? null : order.dueCents} /></dl>
       </Card>
       <Card title="Cliente e entrega" trailing={order.customerId && <Button size="sm" icon="user" href={`/admin/clientes/${order.customerId}`}>Ver ficha</Button>}>
         <div className={list.stack}>
