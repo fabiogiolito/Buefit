@@ -1,4 +1,4 @@
-.page { container: estatisticas / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); max-width: 1100px; margin-inline: auto; }
+.page { container: estatisticas / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
 .header, .controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--inline-gap); }
 .controls { justify-content: start; }
 .period { display: flex; flex-wrap: wrap; gap: var(--space-2); }

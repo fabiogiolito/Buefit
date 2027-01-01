@@ -1,4 +1,4 @@
-.cozinha { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); max-width: 900px; margin-inline: auto; }
+.cozinha { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
 .cozinha-screen { display: grid; gap: var(--space-4); }
 .cozinha-nav { display: grid; gap: var(--space-4); }
 .cozinha-nav fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -26,7 +26,7 @@
 
 @media print {
   .cozinha, .cozinha * { color: #000 !important; background: none !important; }
-  .cozinha { display: block; max-width: none; font-size: 11pt; }
+  .cozinha { display: block; font-size: 11pt; }
   .cozinha-screen { display: none; }
   .cozinha section { margin-top: 6mm; }
   .cozinha h2, .cozinha-note, .cozinha thead { break-after: avoid; }

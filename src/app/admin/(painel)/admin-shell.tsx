@@ -56,8 +56,11 @@ export function AdminShell({ user, version, children }: { user: { name: string; 
           </SideNav>
         }
       >
-        <NewVersion version={version} />
-        {children}
+        {/* A largura de todas as páginas do admin: só se define aqui. */}
+        <div style={{ maxWidth: 1200, marginInline: "auto" }}>
+          <NewVersion version={version} />
+          {children}
+        </div>
       </AppShell>
       {/* Em cima, para não tapar os botões de estado, que no telemóvel ficam em baixo */}
       <Toaster position="top-center" />

@@ -1,5 +1,5 @@
 /* Larguras medidas na área de conteúdo, porque a navegação lateral pode estar aberta ou recolhida. */
-.page { container: pedidos / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--stack-gap); max-width: 1200px; margin-inline: auto; }
+.page { container: pedidos / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--stack-gap); }
 .title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--inline-gap); }
 .alert { text-decoration: underline; text-underline-offset: 2px; display: block; padding-block: var(--space-2); margin-block: calc(var(--space-2) * -1); }
 

@@ -1,4 +1,4 @@
-.page { container: agenda / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--stack-gap); max-width: 1000px; margin-inline: auto; align-content: start; }
+.page { container: agenda / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--stack-gap); align-content: start; }
 .title, .week, .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .nav { display: flex; gap: var(--inline-gap); }
 .week h2::first-letter, .dayTitle h1::first-letter, .date a::first-letter { text-transform: uppercase; }
@@ -77,7 +77,6 @@
   .card:not([data-large]) .reminder { grid-area: reminder; }
   .card:not([data-large]) .failed { grid-column: 1 / -1; }
 }
-.courier { max-width: 640px; width: 100%; margin-inline: auto; }
 .created { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
 .created li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .created a { font-weight: var(--font-weight-medium); }
@@ -86,7 +85,7 @@
 /* ---- Folha da rota ---- */
 .sheet { display: none; }
 @media print {
-  .page { display: block; max-width: none; container: none; }
+  .page { display: block; container: none; }
   .page .screen { display: none; }
   .sheet { display: block; font-size: 10.5pt; }
   .sheet, .sheet * { color: #000; }

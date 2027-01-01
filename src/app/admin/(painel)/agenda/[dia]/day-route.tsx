@@ -165,7 +165,7 @@ export function DayRoute({ notices, date, past, view, deliveries, created, zones
         ))}
 
         {view === "estafeta" && route.length > 0 && (
-          <div className={`${styles.stack} ${styles.courier}`}>
+          <div className={styles.stack}>
             <h2 ref={list} tabIndex={-1} className={styles.heading}>Por entregar ({todo.length})</h2>
             {todo.length ? todo.map(card) : <EmptyState size="sm" icon="checkCheck" title="Está tudo entregue" description={toCollect.length ? "Só falta cobrar o que está em baixo." : "Não falta entregar nem cobrar nada neste dia."} />}
             {toCollect.length > 0 && <><h2 className={styles.heading}>Entregues, falta cobrar ({toCollect.length})</h2>{toCollect.map(card)}</>}
