@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { Badge, Button, Card, confirm, CopyButton, Field, Input, Modal, Text, toast } from "uizg";
 import { attempt } from "../attempt";
+import { PageHeader } from "../components/page-header";
 import { changePassword, createUser, resetPassword, setActive, type CreateState, type PasswordState } from "./actions";
 import styles from "./equipa.module.css";
 
@@ -14,8 +15,8 @@ export function Team({ users, myId }: { users: User[]; myId: number }) {
   const activeCount = users.filter((u) => u.active).length;
   return (
     <div className={styles.page}>
-      <Text size="title" as="h1">Equipa</Text>
-      <Card title="Utilizadores" description="Todos têm as mesmas permissões.">
+      <PageHeader title="Equipa" />
+      <Card title="Utilizadores">
         <ul className={styles.list}>
           {users.map((user) => <UserRow key={user.id} user={user} isMe={user.id === myId} isLast={user.active && activeCount === 1} onSecret={setSecret} />)}
         </ul>
@@ -63,10 +64,10 @@ function UserRow({ user, isMe, isLast, onSecret }: { user: User; isMe: boolean; 
         {isLast && <Text size="sm" tone="muted" id={hint}>É o único utilizador ativo, por isso não pode ser desativado.</Text>}
       </div>
       <div className={styles.actions}>
-        {!isMe && <Button aria-disabled={pending} onClick={reset}>Repor palavra-passe<span className="visually-hidden"> de {user.name}</span></Button>}
+        {!isMe && <Button size="sm" variant="ghost" aria-disabled={pending} onClick={reset}>Repor palavra-passe<span className="visually-hidden"> de {user.name}</span></Button>}
         {user.active
-          ? <Button color="danger" aria-disabled={isLast || pending} aria-describedby={isLast ? hint : undefined} onClick={() => isLast || deactivate()}>Desativar<span className="visually-hidden"> {user.name}</span></Button>
-          : <Button aria-disabled={pending} onClick={() => run(() => setActive(user.id, true), `${user.name} voltou a ter acesso`)}>Reativar<span className="visually-hidden"> {user.name}</span></Button>}
+          ? <Button size="sm" variant="ghost" color="danger" aria-disabled={isLast || pending} aria-describedby={isLast ? hint : undefined} onClick={() => isLast || deactivate()}>Desativar<span className="visually-hidden"> {user.name}</span></Button>
+          : <Button size="sm" aria-disabled={pending} onClick={() => run(() => setActive(user.id, true), `${user.name} voltou a ter acesso`)}>Reativar<span className="visually-hidden"> {user.name}</span></Button>}
       </div>
     </li>
   );
@@ -92,8 +93,8 @@ function CreateUser({ onSecret }: { onSecret: (secret: Secret) => void }) {
     <Card title="Novo utilizador">
       <form ref={form} action={action} noValidate className={styles.form}>
         <Field label="Nome" hint={state.errors?.name} error={!!state.errors?.name}><Input name="name" autoComplete="off" defaultValue={state.values?.name} /></Field>
-        <Field label="Email" hint={state.errors?.email} error={!!state.errors?.email}><Input name="email" type="email" autoComplete="off" defaultValue={state.values?.email} /></Field>
-        <Button type="submit" variant="fill" color="primary" disabled={pending}>{pending ? "A criar…" : "Criar utilizador"}</Button>
+        <Field label="Email" hint={state.errors?.email ?? "Fica com acesso a todo o admin, como o resto da equipa."} error={!!state.errors?.email}><Input name="email" type="email" autoComplete="off" defaultValue={state.values?.email} /></Field>
+        <div><Button type="submit" variant="fill" color="primary" disabled={pending}>{pending ? "A criar…" : "Criar utilizador"}</Button></div>
       </form>
     </Card>
   );
@@ -115,7 +116,7 @@ function ChangePassword() {
         {field("current", "Palavra-passe atual", "current-password")}
         {field("next", "Nova palavra-passe", "new-password")}
         {field("repeat", "Repetir a nova", "new-password")}
-        <Button type="submit" disabled={pending}>{pending ? "A mudar…" : "Mudar palavra-passe"}</Button>
+        <div><Button type="submit" disabled={pending}>{pending ? "A mudar…" : "Mudar palavra-passe"}</Button></div>
       </form>
     </Card>
   );

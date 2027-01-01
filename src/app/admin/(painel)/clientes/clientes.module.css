@@ -1,7 +1,7 @@
-.page { container: clientes / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.page { container: clientes / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--inline-gap); }
-.row h1 { margin-inline-end: auto; overflow-wrap: anywhere; }
+.search > :first-child { flex: 1 1 240px; }
 .filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .days { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .days input { width: 5rem; }
@@ -19,7 +19,7 @@
 .table .number { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
 .card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); padding: var(--space-3) var(--space-4); background: var(--color-raised); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-lg); font-variant-numeric: tabular-nums; }
-.card > :nth-child(even) { text-align: end; }
+.card .end { text-align: end; }
 .card .wide { grid-column: 1 / -1; text-align: start; }
 @container clientes (min-width: 760px) {
   .filters { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
@@ -40,7 +40,7 @@
 .summary dd { margin: 0; font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; }
 .summary dd span { display: block; font-weight: 400; font-size: var(--font-size-sm); }
 .columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; }
-.columns > * { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.columns > * { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .top { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); }
 .top li { display: flex; justify-content: space-between; gap: var(--space-3); overflow-wrap: anywhere; }
 .top li > :last-child { white-space: nowrap; }

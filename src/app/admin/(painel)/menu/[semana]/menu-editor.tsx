@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Autocomplete, Banner, Button, Collapsible, confirm, Dropdown, EmptyState, Field, ListItem, Modal, Segmented, SortableList, Text, Textarea, toast, type Option } from "uizg";
 import { needsReview, type DietInfo } from "@/lib/catalog";
 import { formatMoment, fromLisbonInput } from "@/lib/dates";
@@ -9,8 +9,9 @@ import { formatEuro } from "@/lib/format";
 import { activeMenu, cleanDishes, dishKey, inPeriod, isPeriod, menuState, menuWarnings, type MenuDates, type MenuState, type MenuTimes } from "@/lib/menu";
 import css from "../../components/admin.module.css";
 import { DietBadge, DietPicker, noDiets, type Diet } from "../../components/diet-picker";
+import { PageHeader, SectionHeader } from "../../components/page-header";
 import { PriceInput } from "../../components/price-input";
-import { run, SaveBar, toastError, toastUndo, useClosing, useDraft, useErrorFocus } from "../../components/save";
+import { run, SaveRow, toastError, toastUndo, useClosing, useDraft, useErrorFocus } from "../../components/save";
 import { saveMenu, unpublishMenu, type MenuItemInput } from "../actions";
 import { PeriodFields } from "../period-fields";
 import { StateBadge } from "../state-badge";
@@ -109,33 +110,29 @@ export function MenuEditor({ menu, others, plan, now, items, sections, diets, su
     else toastError(result.error);
   };
 
+  /* O menu grava-se inteiro: o mesmo botão no fim de cada grupo, com o nome a dizê-lo. */
+  const saveRow = (children?: ReactNode) => <SaveRow label="Gravar menu" dirty={dirty} saving={saving} onSave={() => save()} onDiscard={() => { discard(); setErrors({}); }}>{children}</SaveRow>;
+
   return (
     <div className={css.page}>
-      <div className={css.stack}>
-        <div><Button href="/admin/menu" variant="ghost" size="sm" icon="arrowLeft">Todos os menus</Button></div>
-        <div className={css.header}>
-          <Text size="title" as="h1">{menu.label}</Text>
-          <StateBadge state={state} />
-        </div>
-        <div className={css.row}>
-          <Button icon="eye" onClick={() => setPreviewing(true)}>Pré-visualizar</Button>
+      <PageHeader title={menu.label} back={{ href: "/admin/menu", label: "Menu da semana" }} badges={<StateBadge state={state} />} note={<>{menu.text}{readOnly && " Toca em Corrigir para o editar."}</>}>
+          <Button variant="ghost" icon="eye" onClick={() => setPreviewing(true)}>Pré-visualizar</Button>
           {readOnly && <Button icon="edit" onClick={() => setCorrecting(true)}>Corrigir</Button>}
           {!readOnly && menu.status === "rascunho" && <Button variant="fill" color="primary" disabled={saving} onClick={publish}>{dirty ? "Gravar e publicar" : "Publicar"}</Button>}
           {!readOnly && menu.status === "publicado" && <Button disabled={saving || dirty} title={dirty ? "Grava ou descarta as alterações primeiro" : undefined} onClick={unpublish}>Voltar a rascunho</Button>}
-        </div>
-        <Text tone="muted">{menu.text}{readOnly && " Toca em Corrigir para o editar."}</Text>
-      </div>
+      </PageHeader>
 
-      <fieldset ref={form} disabled={saving} className={`${css.fields} ${css.page}`}>
+      <fieldset ref={form} disabled={saving} className={`${css.fields} ${css.page} ${readOnly ? "" : css.groups}`}>
         {!readOnly && (
           <section className={css.stack} aria-label="Datas">
-            <Text size="lg" as="h2" weight="medium">Datas</Text>
+            <SectionHeader title="Datas" />
             <PeriodFields value={dates} errors={errors} plan={plan} onChange={(change) => setAll((all) => ({ ...all, ...change }))} />
             {warnings.map((text) => <Banner key={text} color="warning" title={text} />)}
+            {saveRow()}
           </section>
         )}
         {sections.map((section) => (
-          <DishSection key={section.id} section={section} dishes={draft.filter((d) => d.categoryId === section.id)} readOnly={readOnly} diets={diets} errors={errors}
+          <DishSection key={section.id} section={section} dishes={draft.filter((d) => d.categoryId === section.id)} readOnly={readOnly} diets={diets} errors={errors} saveRow={saveRow}
             suggestions={suggestions.filter((s) => s.categoryId === section.id)} change={change}
             replace={(dishes) => setDraft((all) => [...all.filter((d) => d.categoryId !== section.id), ...dishes])}
             restore={(dish, index) => setDraft((all) => {
@@ -145,7 +142,6 @@ export function MenuEditor({ menu, others, plan, now, items, sections, diets, su
             })} />
         ))}
       </fieldset>
-      <SaveBar dirty={dirty} saving={saving} onSave={() => save()} onDiscard={() => { discard(); setErrors({}); }} />
       <Modal open={previewing} onClose={() => setPreviewing(false)} hideClose size="lg" title="Como o cliente vê" description={menu.label} footer={<Button onClick={() => setPreviewing(false)}>Fechar</Button>}>
         <Preview sections={sections} dishes={draft} diets={diets} />
       </Modal>
@@ -153,9 +149,9 @@ export function MenuEditor({ menu, others, plan, now, items, sections, diets, su
   );
 }
 
-function DishSection({ section, dishes, readOnly, diets, errors, suggestions, change, replace, restore }: {
+function DishSection({ section, dishes, readOnly, diets, errors, suggestions, saveRow, change, replace, restore }: {
   section: Section; dishes: Dish[]; readOnly: boolean; diets: Diet[]; errors: Record<string, string>; suggestions: Suggestion[];
-  change: (key: string, patch: Partial<Dish>) => void; replace: (dishes: Dish[]) => void; restore: (dish: Dish, index: number) => void;
+  saveRow: (children?: ReactNode) => ReactNode; change: (key: string, patch: Partial<Dish>) => void; replace: (dishes: Dish[]) => void; restore: (dish: Dish, index: number) => void;
 }) {
   const [pasting, setPasting] = useState(false);
   const root = useRef<HTMLElement>(null);
@@ -173,10 +169,7 @@ function DishSection({ section, dishes, readOnly, diets, errors, suggestions, ch
   };
   return (
     <section ref={root} className={css.stack} aria-label={section.name}>
-      <div className={css.header}>
-        <Text size="lg" as="h2" weight="medium">{section.name} ({dishes.length})</Text>
-        {!readOnly && <Button ref={pasteButton} size="sm" icon="clipboardPaste" onClick={() => setPasting(true)}>Colar lista</Button>}
-      </div>
+      <SectionHeader title={section.name} count={dishes.length}>{!readOnly && <Button ref={pasteButton} size="sm" icon="clipboardPaste" onClick={() => setPasting(true)}>Colar lista</Button>}</SectionHeader>
       {!dishes.length && (section.meals
         ? <EmptyState size="sm" icon="utensils" title={readOnly ? "Este menu não tem pratos" : "Ainda sem pratos"} description={readOnly ? "Toca em Corrigir para juntar os que faltam." : "Cola a lista da semana ou junta um a um."}
             actions={!readOnly && <Button icon="clipboardPaste" onClick={() => { pasteButton.current?.focus(); setPasting(true); }}>Colar lista</Button>} />
@@ -204,7 +197,7 @@ function DishSection({ section, dishes, readOnly, diets, errors, suggestions, ch
             );
           }} />
       )}
-      {!readOnly && <div><Button size="sm" icon="plus" onClick={add}>{section.meals ? "Juntar prato" : "Juntar"}</Button></div>}
+      {!readOnly && saveRow(<Button icon="plus" onClick={add}>{section.meals ? "Juntar prato" : "Juntar"}{!section.meals && <span className="visually-hidden"> a {section.name}</span>}</Button>)}
       {pasting && <PasteDialog section={section} dishes={dishes} suggestions={suggestions} onApply={replace} onClose={() => setPasting(false)} />}
     </section>
   );

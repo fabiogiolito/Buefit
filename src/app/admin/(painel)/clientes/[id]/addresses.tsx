@@ -31,7 +31,7 @@ export function Addresses({ id, addresses, zones }: Props) {
   });
 
   return (
-    <Card title="Moradas" description="O cliente escolhe uma delas ao encomendar. Mudá-las não altera os pedidos já feitos.">
+    <Card title="Moradas">
       <div className={css.stack}>
         {!addresses.length && <EmptyState size="sm" icon="mapPin" title="Ainda sem moradas" description="A do primeiro pedido fica guardada aqui." />}
         {addresses.length > 0 && (

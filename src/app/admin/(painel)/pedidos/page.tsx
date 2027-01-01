@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { asc } from "drizzle-orm";
-import { Badge, Banner, Button, EmptyState, Text } from "uizg";
+import { Button, EmptyState, Text } from "uizg";
 import { db } from "@/db";
 import { readSettings } from "@/db/catalog";
 import { listOrders, orderAlerts, PAGE_SIZE, parseFilters, type ListedOrder } from "@/db/orders";
@@ -10,12 +10,13 @@ import { addDays, formatDate, lisbonNow } from "@/lib/dates";
 import { isConfirmed, moneyDetail } from "@/lib/credits";
 import { describeFilters, hasFilters } from "@/lib/filters";
 import { formatEuro, orderNumber } from "@/lib/format";
-import { itemTitle, timeAgo } from "@/lib/orders";
+import { itemTitle, paymentLabels, timeAgo } from "@/lib/orders";
 import { requireUser } from "@/server/auth";
 import { sendOverdueNotices } from "@/server/notices";
 import { asksCode } from "@/server/whatsapp";
+import { PageHeader } from "../components/page-header";
 import { ClearFilters } from "../components/filter-bar";
-import { PaymentBadge, PhoneBadge, StatusBadge, WhatsAppButton } from "./badges";
+import { PhoneBadge, StatusBadge, WhatsAppButton } from "./badges";
 import { OrderFilters } from "./order-filters";
 import styles from "./pedidos.module.css";
 import { listHref, noOrderFilters, orderFields } from "./query";
@@ -50,17 +51,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const alertHref = (alert: typeof filters.alert) => listHref({ ...parseFilters({}), alert });
   /* O aviso que já está a filtrar vê-se na barra. */
   const notice = (alert: NonNullable<typeof filters.alert>, title: string) => filters.alert !== alert
-    && <Banner color="warning" title={<Link className={styles.alert} href={alertHref(alert)}>{title}</Link>} />;
+    && <Button size="sm" variant="flat" color="warning" icon="alertTriangle" href={alertHref(alert)}>{title}</Button>;
 
   return (
     <div className={styles.page}>
-      <div className={styles.title}>
-        <Text size="title" as="h1">Pedidos</Text>
-        <Button href="/admin/pedidos/novo" icon="plus" variant="fill" color="primary">Novo pedido</Button>
-      </div>
+      <PageHeader title="Pedidos"><Button href="/admin/pedidos/novo" icon="plus" variant="fill" color="primary">Novo pedido</Button></PageHeader>
+      <div className={styles.alerts}>
       {alerts.unconfirmed > 0 && notice("por-confirmar", plural(alerts.unconfirmed, "pedido por confirmar", "pedidos por confirmar"))}
       {alerts.leftOpen > 0 && notice("por-fechar", plural(alerts.leftOpen, "pedido com entrega passada por fechar", "pedidos com entrega passada por fechar"))}
       {alerts.failedNotices > 0 && notice("avisos-falhados", plural(alerts.failedNotices, "pedido com avisos que falharam", "pedidos com avisos que falharam"))}
+      </div>
       <OrderFilters filters={filters} zones={allZones} />
       <Text size="sm" tone="muted" role="status">
         {(total > 0 || filters.page === 1) && `${plural(total, "pedido", "pedidos")}${filters.search && ` para “${filters.search}”, em todas as datas e com os cancelados`}`}
@@ -93,15 +93,18 @@ function OrderRow({ order, now, asked }: { order: ListedOrder; now: Date; asked:
   const name = order.erased ? "Cliente apagado" : order.name || "Sem nome";
   const { id, reference, status, phone, phoneVerified, useCredits, totalCents, creditCents, receivedCents, balanceCents } = order;
   const detail = moneyDetail(order);
+  const extra = [phoneVerified && "Cliente identificado", useCredits && !isConfirmed(status) && status !== "cancelado" && "Quer usar créditos"].filter(Boolean).join(" · ");
   return (
     <article className={styles.order} data-status={order.status} aria-label={`${orderNumber(order.reference)}, ${name}`}>
       <div className={styles.who}>
         <Link href={`/admin/pedidos/${order.id}`}><span className={styles.number}>{orderNumber(order.reference)}</span> {name}</Link>
         {order.companyName && <Text size="sm" tone="muted">{order.companyName}</Text>}
-        <div className={styles.badges}><StatusBadge status={order.status} /><PaymentBadge status={order.paymentStatus} /><PhoneBadge verified={phoneVerified} asked={asked} />
-          {useCredits && !isConfirmed(status) && status !== "cancelado" && <Badge color="primary" variant="outline">Quer usar créditos</Badge>}
+        <div className={styles.badges}>
+          <StatusBadge status={order.status} />
+          {order.status === "criado" && <Text as="span" size="sm" className={styles.waiting}>{timeAgo(order.createdAt, now)}</Text>}
+          {!phoneVerified && <PhoneBadge verified={phoneVerified} asked={asked} />}
         </div>
-        {order.status === "criado" && <Text size="sm" className={styles.waiting}>Criado {timeAgo(order.createdAt, now)}, por confirmar</Text>}
+        {extra && <Text size="sm" tone="muted">{extra}</Text>}
       </div>
       <ul className={styles.items}>
         {order.items.map((item, i) => (
@@ -114,6 +117,7 @@ function OrderRow({ order, now, asked }: { order: ListedOrder; now: Date; asked:
       </div>
       <div className={styles.total}>
         <Text weight="bold" numeric>{formatEuro(totalCents)}</Text>
+        <Text size="sm" tone={order.paymentStatus === "por_combinar" ? undefined : "muted"} className={order.paymentStatus === "por_combinar" ? styles.unpaid : undefined}>{order.paymentStatus === "por_combinar" ? "Pagamento por combinar" : paymentLabels[order.paymentStatus]}</Text>
         {detail && <Text size="sm" tone="muted" numeric>{detail}</Text>}
       </div>
       <div className={styles.actions}>

@@ -136,8 +136,7 @@ export function DayRoute({ notices, date, past, view, deliveries, created, zones
         <div ref={toolbar} tabIndex={-1} role="group" aria-label="Rota" className={styles.toolbar}>
           <Segmented aria-label="Vista" value={view} onChange={(v) => v !== view && router.replace(`/admin/agenda/${date}${v === "estafeta" ? "?vista=estafeta" : ""}`, { scroll: false })}
             items={[{ value: "preparar", label: "Preparar" }, { value: "estafeta", label: "Estafeta" }]} />
-          {waiting.length > 0 && <Button icon="truck" aria-disabled={leaving} onClick={leave}>{leaving ? "A gravar…" : "Rota a caminho"}</Button>}
-          <Button icon="printer" onClick={() => window.print()}>Imprimir</Button>
+          {waiting.length > 0 && <Button variant="fill" color="primary" icon="truck" aria-disabled={leaving} onClick={leave}>{leaving ? "A gravar…" : "Rota a caminho"}</Button>}
         </div>
         {failed && <Banner color="danger" title="A ordem não ficou gravada" description="Verifica a ligação e tenta outra vez." actions={<Button onClick={() => reorder(failed, "")}>Tentar de novo</Button>} />}
         <div className="visually-hidden" aria-live="polite">{message}</div>
@@ -165,7 +164,7 @@ export function DayRoute({ notices, date, past, view, deliveries, created, zones
         ))}
 
         {view === "estafeta" && route.length > 0 && (
-          <div className={styles.stack}>
+          <div className={`${styles.stack} ${styles.courier}`}>
             <h2 ref={list} tabIndex={-1} className={styles.heading}>Por entregar ({todo.length})</h2>
             {todo.length ? todo.map(card) : <EmptyState size="sm" icon="checkCheck" title="Está tudo entregue" description={toCollect.length ? "Só falta cobrar o que está em baixo." : "Não falta entregar nem cobrar nada neste dia."} />}
             {toCollect.length > 0 && <><h2 className={styles.heading}>Entregues, falta cobrar ({toCollect.length})</h2>{toCollect.map(card)}</>}
@@ -174,7 +173,7 @@ export function DayRoute({ notices, date, past, view, deliveries, created, zones
         )}
 
         {created.length > 0 && (
-          <Card title={`Por confirmar (${created.length})`} description="Ocupam uma vaga, mas a equipa ainda não os confirmou. Não entram na rota nem nos valores.">
+          <Card title={`Por confirmar (${created.length})`} description="Ocupam uma vaga, mas não entram na rota nem nos valores.">
             <ul className={styles.created}>
               {created.map((d) => (
                 <li key={d.id}>

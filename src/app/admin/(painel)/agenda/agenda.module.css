@@ -1,5 +1,5 @@
-.page { container: agenda / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--stack-gap); align-content: start; }
-.title, .week, .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.page { container: agenda / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); align-content: start; }
+.week, .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .nav { display: flex; gap: var(--inline-gap); }
 .week h2::first-letter, .dayTitle h1::first-letter, .date a::first-letter { text-transform: uppercase; }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start; }
@@ -9,26 +9,30 @@
 /* ---- Semana ---- */
 .days { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
 .day {
-  position: relative; display: grid; gap: var(--space-2) var(--space-4); grid-template-columns: minmax(0, 1fr) auto;
+  position: relative; display: grid; gap: 0 var(--space-4); grid-template-columns: minmax(0, 1fr) auto; align-content: center;
   grid-template-areas: "date menu" "load load" "info info" "stranded stranded";
-  padding: var(--space-3) var(--space-4); background: var(--color-raised); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-lg);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); min-height: 56px; background: var(--color-raised); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-lg);
 }
 .day:hover { border-color: var(--color-border-strong); }
 .day[data-today] { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }
-.date { grid-area: date; display: grid; gap: var(--space-1); justify-items: start; align-content: start; }
+.date { grid-area: date; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); align-self: center; }
 .date a { display: inline-block; font-weight: var(--font-weight-bold); }
 /* A linha toda abre o dia; o menu fica por cima. */
 .date a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-lg); }
 .date a:focus-visible { outline: none; }
 .date a:focus-visible::after { box-shadow: var(--focus-ring); }
 .badges { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.load { grid-area: load; display: grid; gap: var(--space-1); align-content: start; }
+.load[hidden], .info:empty { display: none; }
+.load:not([hidden]) { grid-area: load; display: grid; gap: var(--space-1); align-content: start; }
 .bar { display: grid; gap: 2px; }
 .info { grid-area: info; display: grid; gap: 2px; align-content: start; overflow-wrap: anywhere; }
 .menu { grid-area: menu; position: relative; z-index: 1; }
 .stranded { grid-area: stranded; }
+@container agenda (max-width: 759px) { .load, .info, .stranded { margin-top: var(--space-2); } }
 @container agenda (min-width: 760px) {
-  .day { grid-template-columns: 230px minmax(0, 1fr) minmax(0, 1fr) var(--control-height); grid-template-areas: "date load info menu" "stranded stranded stranded stranded"; }
+  .day { grid-template-columns: 420px minmax(0, 1fr) minmax(0, 0.8fr) var(--control-height); grid-template-areas: "date load info menu" "stranded stranded stranded stranded"; align-items: center; }
+  /* Data e estado em duas colunas, para as etiquetas ficarem alinhadas. */
+  .date { display: grid; grid-template-columns: 240px minmax(0, 1fr); align-items: center; }
 }
 
 /* ---- Entregas do dia ---- */
@@ -65,17 +69,18 @@
 .details { display: grid; gap: var(--space-1); overflow-wrap: anywhere; }
 .note { white-space: pre-line; padding-inline-start: var(--space-2); border-inline-start: 3px solid var(--color-warning); }
 .contact, .steps, .reminder { display: flex; flex-wrap: wrap; align-items: center; gap: var(--inline-gap); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--inline-gap); }
+.actions .steps { flex: 1 0 100%; }
+.card[data-large] :is(.contact, .reminder) { flex: 1 0 100%; }
 .steps [aria-disabled="true"] { opacity: 0.6; }
 .steps :global(.dropdown__trigger), .card[data-large] .steps :global(.button) { width: 100%; }
 @container agenda (min-width: 760px) {
-  .card:not([data-large]) { grid-template-columns: minmax(0, 1fr) 350px; grid-template-areas: "who contact" "details steps" "details reminder"; grid-template-rows: auto auto 1fr; column-gap: var(--space-4); }
-  .card:not([data-large]) :is(.who, .details, .contact, .steps, .reminder) { align-self: start; }
-  .card:not([data-large]) .who { grid-area: who; }
-  .card:not([data-large]) .details { grid-area: details; }
-  .card:not([data-large]) .contact { grid-area: contact; }
-  .card:not([data-large]) .steps { grid-area: steps; }
-  .card:not([data-large]) .reminder { grid-area: reminder; }
+  .card:not([data-large]) { grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto 1fr; column-gap: var(--space-6); }
+  .card:not([data-large]) .actions { grid-area: 1 / 2 / span 2; align-content: start; }
   .card:not([data-large]) .failed { grid-column: 1 / -1; }
+  /* Duas entregas por linha; os títulos ocupam a linha toda. */
+  .courier, .courier .stack { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .courier > :not(.card) { grid-column: 1 / -1; }
 }
 .created { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
 .created li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }

@@ -47,7 +47,7 @@ No topo de cada pedido vês as quatro etapas, com a data e quem as fez. Por baix
 2. Confirma o primeiro e o último dia de entrega e quando começa a aceitar encomendas.
 3. Em **Marmitas**, usa **Colar lista** para colar os pratos todos de uma vez, ou **Juntar prato**. O mesmo para sopas e sumos.
 4. Em **Dietas**, marca o que cada prato não respeita. Um prato por classificar nunca aparece como seguro.
-5. **Pré-visualizar** e depois **Publicar**.
+5. **Gravar menu**, no fim de qualquer secção, grava o menu todo. Depois **Pré-visualizar** e **Publicar**.
 
 O menu entra no site sozinho à hora marcada e substitui o anterior. Podes preparar várias semanas. Se faltar o menu seguinte, a página avisa.
 
@@ -63,14 +63,14 @@ O menu entra no site sozinho à hora marcada e substitui o anterior. Podes prepa
 
 O topo da página inicial tem três colunas de fotos em movimento, com três fotos ou vídeos cada: mudam-se em **Site** → **Textos** → **Apresentação**. Um lugar vazio leva uma foto da galeria.
 
-Carrega em **Gravar**: o site muda logo. Os pedidos já feitos ficam com os preços antigos. Para tirar um item da loja sem o perder, esconde-o ou arquiva-o.
+Cada grupo tem o seu **Gravar**, no fim: só grava esse grupo e o site muda logo. **Descartar** volta ao que estava. Se saíres com alterações por gravar, a página avisa. Os pedidos já feitos ficam com os preços antigos. Para tirar um item da loja sem o perder, esconde-o ou arquiva-o.
 
 ## Dias de entrega
 
 Na loja, o cliente escolhe só entre os dias do menu que está no site. Quando já não sobra nenhum, vê os da primeira semana que tenha dias. No admin podes pôr um pedido em qualquer dia.
 
 - Só um dia: **Agenda**, três pontos do dia → **Fechar o dia** ou **Mudar a capacidade**. **Reabrir o dia** desfaz.
-- Férias e feriados: **Agenda** → **Dias de entrega** → **Dias especiais** → **Adicionar**.
+- Férias e feriados: **Agenda** → **Dias de entrega** → **Dias especiais** → **Novo dia especial**.
 - Dias da semana, encomendas por dia, antecedência e hora limite: na mesma página, em **Regras gerais**.
 
 Se houver pedidos num dia que vais fechar, aparece a lista antes de gravar. Os pedidos não mudam de dia sozinhos: combina com cada cliente.
@@ -80,7 +80,7 @@ Se houver pedidos num dia que vais fechar, aparece a lista antes de gravar. Os p
 A ficha cria-se com o primeiro pedido, ou em **Novo cliente**. Mostra o histórico, os pratos preferidos e as notas internas, que só a equipa vê.
 
 - **Moradas**: até 10 por cliente, uma delas a padrão, que vem escolhida ao encomendar. O cliente vê e muda as mesmas depois de entrar. Uma morada nova num pedido fica guardada. Mudá-las não altera os pedidos já feitos. Em **Novo pedido**, ao escrever o telemóvel, podes escolher uma delas.
-- **Desconto**: escreve a percentagem em **Preços** e grava. O cliente só vê o desconto depois de entrar na loja. Os pedidos já feitos não mudam.
+- **Desconto**: escreve a percentagem em **Desconto** e carrega em **Gravar**. O cliente só vê o desconto depois de entrar na loja. Os pedidos já feitos não mudam.
 - **Link de entrada**: **Criar link de entrada** e envia-o pelo WhatsApp. O cliente entra em qualquer aparelho, vê os seus preços e créditos. Não volta a aparecer: se se perder, **Criar outro link**, e o anterior deixa de funcionar.
 - **Créditos**: **Adicionar créditos**, com a origem. *Troca* é uma oferta e conta como desconto. *Pago antes* é dinheiro que já entrou. Descontam-se ao confirmar um pedido em que o cliente os quis usar ou, num pedido à mão, ao criá-lo.
 - **Duas fichas da mesma pessoa**: **Juntar com outro cliente**.

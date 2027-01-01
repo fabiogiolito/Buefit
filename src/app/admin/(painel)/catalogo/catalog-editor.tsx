@@ -13,8 +13,9 @@ import css from "../components/admin.module.css";
 import { DietBadge, DietPicker, noDiets, type Diet } from "../components/diet-picker";
 import { ClearFilters, FilterBar } from "../components/filter-bar";
 import { ItemList, ItemListWithArchive } from "../components/item-list";
+import { PageHeader, SectionHeader } from "../components/page-header";
 import { PriceInput } from "../components/price-input";
-import { EditDrawer, run, SaveBar, toastError, useDraft, useErrorFocus } from "../components/save";
+import { EditDrawer, run, SaveRow, toastError, useDraft, useErrorFocus } from "../components/save";
 import { saveCategory, saveGroup, saveItems, type ItemPatch, type Scope } from "./actions";
 import { catalogFields, catalogHref, parseCatalogFilters, type CatalogFilters } from "./query";
 import { Texture } from "./texture";
@@ -47,14 +48,13 @@ export function CatalogEditor({ meals, pokes, categories, diets }: { meals: Cata
   const target = categories.find((c) => c.id === editing?.id);
   return (
     <div className={css.page}>
-      <Text size="title" as="h1">Catálogo</Text>
-      <Text tone="muted">As sopas e os sumos mudam todas as semanas: estão no <Link href="/admin/menu">menu da semana</Link>.</Text>
+      <PageHeader title="Catálogo" />
       <Tabs aria-label="Catálogo" value={tab} onChange={(tab) => go({ tab, list: "", search: "" }, true)} items={[
         { value: "marmitas", label: "Marmitas" }, { value: "pokes", label: "Pokes" },
         ...shown.map((c) => ({ value: String(c.id), label: c.name })), { value: "categorias", label: "Categorias" },
       ]} />
       {category && <CategoryNote category={category} onEdit={() => setEditing({ id: category.id })} />}
-      {lists.length > 1 && <Segmented aria-label="Lista" block value={list.key} onChange={(key) => go({ list: key, search: "" }, true)} items={lists.map((l) => ({ value: l.key, label: l.title }))} />}
+      {lists.length > 1 && <Segmented aria-label="Lista" className={css.segmented} value={list.key} onChange={(key) => go({ list: key, search: "" }, true)} items={lists.map((l) => ({ value: l.key, label: l.title }))} />}
       {list ? <ListPanel key={list.key} list={list} diets={diets} filters={filters} go={go} /> : (
         <div className={css.stack}>
           <ItemListWithArchive list="categories" label="Categorias"
@@ -62,6 +62,7 @@ export function CatalogEditor({ meals, pokes, categories, diets }: { meals: Cata
             onEdit={(id) => setEditing({ id: Number(id) })}
             items={categories.map((c) => ({ id: String(c.id), name: c.name, state: c.state, detail: <Text size="sm" tone="muted">{c.priceCents === null ? "Sem preço" : `${formatEuro(c.priceCents)} por unidade`} · {c.products.items.filter((p) => p.state === "ativo").length} ativos</Text> }))} />
           <div className={css.row}><Button icon="plus" onClick={() => setEditing({ id: null })}>Nova categoria</Button></div>
+          <Text size="sm" tone="muted">As sopas e os sumos mudam todas as semanas: estão no <Link href="/admin/menu" className={css.link}>menu da semana</Link>.</Text>
         </div>
       )}
       {editing && <CategoryDrawer category={target} onClose={() => setEditing(null)} onCreated={(id) => go({ tab: String(id), list: "", search: "" }, true)} />}
@@ -129,11 +130,13 @@ function ListPanel({ list, diets, filters, go }: { list: CatalogList; diets: Die
       <FilterBar fields={fields} search={search} searchLabel={`Procurar em ${list.title}`} placeholder="Procurar pelo nome"
         onSearch={(text, replace) => go({ search: text }, replace)} onClear={clear}
         onChange={(key, value, text) => go({ search: text, ...(key === "estado" ? { state: value as ItemState | null } : { unconfirmed: value !== null }) })} />
-      <div className={css.row}>
-        <div className={css.grow}><Text size="sm" tone="muted" role="status">{items.length === 1 ? "1 item" : `${items.length} itens`}</Text></div>
-        <Button icon="table" onClick={() => setQuick(true)}>Edição rápida</Button>
-        {list.groups && <Button icon="layoutList" aria-expanded={grouping} onClick={() => setGrouping(!grouping)}>Grupos</Button>}
+      <div className={css.header}>
+        <Text size="sm" tone="muted" role="status">{items.length === 1 ? "1 item" : `${items.length} itens`}</Text>
+        <div className={css.row}>
+        <Button size="sm" variant="ghost" icon="table" onClick={() => setQuick(true)}>Edição rápida</Button>
+        {list.groups && <Button size="sm" variant="ghost" icon="layoutList" aria-expanded={grouping} onClick={() => setGrouping(!grouping)}>Grupos</Button>}
         <Button ref={newButton} variant="fill" color="primary" icon="plus" onClick={() => setEditing({ id: null })}>Novo</Button>
+        </div>
       </div>
       {grouping && <Groups list={list} onClose={() => setGrouping(false)} />}
       {!items.length && (filtered
@@ -143,16 +146,16 @@ function ListPanel({ list, diets, filters, go }: { list: CatalogList; diets: Die
       )}
       {sections.map((section) => section.items.length > 0 && (
         <section key={section.id ?? "sem"} className={css.tight} aria-label={section.name || list.title}>
-          {section.name && <Text as="h2" weight="medium">{section.name}</Text>}
+          {section.name && <Text as="h2" size="lg" weight="medium">{section.name}</Text>}
           <ItemList list={list.scope.list} label={section.name || list.title} sortable={!filtered} onEdit={(id) => setEditing({ id: Number(id) })}
             items={section.items.map((i) => ({
               id: String(i.id), name: i.name, state: i.state,
               leading: i.icon ? <Texture icon={i.icon} className={css.texture} /> : i.color ? <span className={css.texture} style={{ background: i.color }} aria-hidden /> : undefined,
               detail: (
-                <>
+                <div className={css.details}>
                   {(i.extraCents > 0 || i.code) && <Text size="sm" tone="muted">{[i.code, i.extraCents > 0 && `+${formatEuro(i.extraCents)}`].filter(Boolean).join(" · ")}</Text>}
                   <DietBadge value={i.diets} diets={diets} />
-                </>
+                </div>
               ),
             }))} />
         </section>
@@ -242,7 +245,7 @@ function Groups({ list, onClose }: { list: CatalogList; onClose: () => void }) {
     </EditDrawer>
   );
   return (
-    <section className={`${css.saveBar} ${css.stack}`} style={{ position: "static", display: "grid" }} aria-label={`Grupos de ${list.title}`}>
+    <section className={css.panel} aria-label={`Grupos de ${list.title}`}>
       <div className={css.header}>
         <Text as="h2" weight="medium">Grupos de {list.title}</Text>
         <div className={css.row}><Button size="sm" icon="plus" onClick={() => open(null, "")}>Novo grupo</Button><Button size="sm" variant="ghost" onClick={onClose}>Fechar</Button></div>
@@ -278,9 +281,11 @@ function QuickEdit({ list, onClose }: { list: CatalogList; onClose: () => void }
     saved();
     toast(`${changes.length === 1 ? "1 item gravado" : `${changes.length} itens gravados`}. Já está no site.`);
   };
+  // A lista é comprida: o mesmo Gravar no princípio e no fim.
+  const bar = <SaveRow dirty={dirty} saving={saving} what={list.title} onSave={save} onDiscard={() => { discard(); setErrors({}); }} />;
   return (
     <div className={css.stack}>
-      <div className={css.header}><Text as="h2" size="lg" weight="medium">Edição rápida: {list.title}</Text><Button disabled={dirty} onClick={onClose}>Voltar à lista</Button></div>
+      <SectionHeader title={`Edição rápida: ${list.title}`}>{!dirty && <Button variant="ghost" icon="chevronLeft" onClick={onClose}>Voltar à lista</Button>}{bar}</SectionHeader>
       <fieldset ref={root} disabled={saving} className={css.fields}>
         <table className={css.table}>
           <thead><tr><th scope="col">Nome</th><th scope="col">Preço extra</th><th scope="col">Estado</th></tr></thead>
@@ -299,7 +304,7 @@ function QuickEdit({ list, onClose }: { list: CatalogList; onClose: () => void }
           </tbody>
         </table>
       </fieldset>
-      <SaveBar dirty={dirty} saving={saving} onSave={save} onDiscard={() => { discard(); setErrors({}); }} />
+      {bar}
     </div>
   );
 }

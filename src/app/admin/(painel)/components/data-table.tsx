@@ -7,6 +7,7 @@ export type Column = { label: string; numeric?: boolean };
    As tabelas longas ou largas rolam dentro da sua área, também com o teclado. */
 export function DataTable({ caption, columns, rows }: { caption: string; columns: Column[]; rows: ReactNode[][] }) {
   return (
+    <div className={css.frame}>
     <div className={css.scroll} role="region" aria-label={caption} tabIndex={0}>
       <table className={css.table}>
         <caption className="visually-hidden">{caption}</caption>
@@ -20,6 +21,7 @@ export function DataTable({ caption, columns, rows }: { caption: string; columns
           ))}
         </tbody>
       </table>
+    </div>
     </div>
   );
 }

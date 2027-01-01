@@ -1,6 +1,6 @@
 "use server";
 
-import { eq, max } from "drizzle-orm";
+import { eq, inArray, max } from "drizzle-orm";
 import { db } from "@/db";
 import * as t from "@/db/schema";
 import { withDefaults } from "@/db/settings";
@@ -12,8 +12,9 @@ import { publish } from "@/server/cache";
 import { readSettingsForEdit, saveSettingsIfUnchanged } from "@/server/settings";
 import { isMediaPath, isOptional, notHere } from "./fields";
 
-/* `texts` por caminho completo ('homepage.heroTitle'). Só muda textos que já existem. */
-export async function saveTexts(texts: Record<string, string>, versions: Record<string, string>): Promise<Result> {
+/* `texts` por caminho completo ('homepage.heroTitle'). Só muda textos que já existem. Devolve as versões novas: várias secções da
+   página partilham a mesma definição, e as que ficaram por gravar continuam a partir daqui. */
+export async function saveTexts(texts: Record<string, string>, versions: Record<string, string>): Promise<Result<Record<string, string>>> {
   await requireUser();
   return attempt(async () => {
     const { saved } = await readSettingsForEdit();
@@ -32,16 +33,17 @@ export async function saveTexts(texts: Record<string, string>, versions: Record<
       (byKey[key] ??= {})[rest.join(".")] = text;
     }
     if (Object.keys(fields).length) throw new ActionError(Object.values(fields)[0], fields);
-    await db.transaction(async (tx) => {
+    const rows = await db.transaction(async (tx) => {
       for (const [key, changes] of Object.entries(byKey)) {
         const current = withDefaults(key, saved[key]) as { [k: string]: Json };
         const known = flattenTexts(current);
         if (Object.keys(changes).some((path) => !Object.hasOwn(known, path))) throw conflict();
         if (!(await saveSettingsIfUnchanged(tx, key, replaceTexts(current, changes), versions?.[key]))) throw conflict();
       }
+      return tx.select({ key: t.settings.key, updatedAt: t.settings.updatedAt }).from(t.settings).where(inArray(t.settings.key, Object.keys(byKey)));
     });
     publish("site");
-    return undefined;
+    return Object.fromEntries(rows.map((row) => [row.key, row.updatedAt.toISOString()]));
   });
 }
 

@@ -8,6 +8,7 @@ import { formatDateTime } from "@/lib/dates";
 import { orderNumber } from "@/lib/format";
 import { isNotified } from "@/lib/notices";
 import { statusLabels } from "@/lib/orders";
+import { PageHeader } from "../../components/page-header";
 import { PaymentBadge, PhoneBadge, StatusBadge, WhatsAppButton } from "../badges";
 import type { OrderMessage } from "../message";
 import type { FormOptions } from "../options";
@@ -46,35 +47,30 @@ export function OrderDetail({ order, options, methods, publicUrl, asked, message
 
   return (
     <div className={styles.page}>
-      <div className={styles.head}>
-        <Text size="title" as="h1">Pedido {orderNumber(order.reference)}</Text>
-        <StatusBadge status={order.status} />
-        {(order.status !== "cancelado" || order.receivedCents > 0) && <PaymentBadge status={order.paymentStatus} />}
-        <PhoneBadge verified={order.phoneVerified} asked={asked} />
-      </div>
+      <PageHeader title={`Pedido ${orderNumber(order.reference)}`} back={{ href: "/admin/pedidos", label: "Pedidos" }} badges={
+        <>
+          <StatusBadge status={order.status} />
+          {(order.status !== "cancelado" || order.receivedCents > 0) && <PaymentBadge status={order.paymentStatus} />}
+          <PhoneBadge verified={order.phoneVerified} asked={asked} />
+        </>
+      }>
+        {!order.erased && <><CopyButton variant="ghost" value={publicUrl} copiedLabel="Link copiado">Copiar link</CopyButton><WhatsAppButton phone={order.phone}>Abrir WhatsApp</WhatsAppButton></>}
+      </PageHeader>
       <OrderSteps order={order} onVersion={onVersion} />
-      {!order.erased && (
-        <div className={styles.headActions}>
-          <WhatsAppButton phone={order.phone}>Abrir WhatsApp</WhatsAppButton>
-          <CopyButton value={publicUrl} copiedLabel="Link copiado">Copiar link</CopyButton>
-        </div>
-      )}
       <div className={styles.columns}>
         <div className={styles.form}>
-          <div className={css.section}>
-            <h2 ref={start} tabIndex={-1} className={css.focus}>{editing ? "Editar o pedido" : "O pedido"}</h2>
-            {editing ? <Text size="sm" tone="muted">Nada muda até gravares.</Text>
-              : <Button ref={button} icon="pencil" onClick={() => { onSaved(latest); edit(); }}>Editar pedido</Button>}
-          </div>
-          {editing
-            ? <OrderForm key={base.version} order={base} fresh={order} version={version} options={options} onSaved={onSaved} onClose={close} />
-            : <OrderSummary order={latest} />}
+          {editing ? (
+            <>
+              <h2 ref={start} tabIndex={-1} className={css.editing}>Editar o pedido</h2>
+              <OrderForm key={base.version} order={base} fresh={order} version={version} options={options} onSaved={onSaved} onClose={close} />
+            </>
+          ) : <OrderSummary order={latest} edit={<Button ref={button} size="sm" icon="pencil" onClick={() => { onSaved(latest); edit(); }}>Editar pedido</Button>} />}
         </div>
         <div className={styles.side}>
           {message && <MessageCard message={message} notified={live && order.notices.list.some((n) => n.kind === "confirmado" && isNotified(n.state))} />}
-          <NoticesCard order={order} />
-          <CreditsCard order={order} onVersion={onVersion} />
           <PaymentCard order={order} methods={methods} onVersion={onVersion} />
+          <CreditsCard order={order} onVersion={onVersion} />
+          <NoticesCard order={order} />
         </div>
       </div>
       <Collapsible variant="panel" title="Histórico">

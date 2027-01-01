@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { Text } from "uizg";
 import { db } from "@/db";
 import { randomOrderToken } from "@/db/codes";
 import { freeReference } from "@/db/orders";
 import { requireUser } from "@/server/auth";
+import { PageHeader } from "../../components/page-header";
 import { formOptions } from "../options";
 import { OrderForm } from "../order-form";
 import styles from "../pedidos.module.css";
@@ -17,7 +17,7 @@ export default async function Page() {
   const token = randomOrderToken(await freeReference(db));
   return (
     <div className={styles.page}>
-      <Text size="title" as="h1">Novo pedido</Text>
+      <PageHeader title="Novo pedido" back={{ href: "/admin/pedidos", label: "Pedidos" }} />
       <OrderForm key={token} order={null} token={token} options={options} />
     </div>
   );

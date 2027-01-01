@@ -10,6 +10,7 @@ import { formatEuro } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { requireUser } from "@/server/auth";
 import { ClearFilters } from "../../../components/filter-bar";
+import { PageHeader } from "../../../components/page-header";
 import css from "../../clientes.module.css";
 import { ordersLabel } from "../../query";
 import { loadCustomer } from "../load";
@@ -31,7 +32,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     });
     return (
       <div className={css.page}>
-        <Text size="title" as="h1">Juntar clientes</Text>
+        <PageHeader title="Juntar clientes" back={{ href: base, label: customer.name || "Cliente sem nome" }} />
         <MergeForm sides={[side(customer), side(other)]} back={base} />
       </div>
     );
@@ -41,11 +42,10 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const found = search ? (await listCustomers(db, parseCustomerFilters({ q: search }), lisbonNow().date, 0)).customers.filter((c) => c.id !== customer.id) : [];
   return (
     <div className={css.page}>
-      <Text size="title" as="h1">Juntar {customer.name || "cliente sem nome"} com outro cliente</Text>
-      <Form action={`${base}/juntar`} role="search" className={css.row}>
+      <PageHeader title="Juntar com outro cliente" back={{ href: base, label: customer.name || "Cliente sem nome" }} note="Procura a outra ficha da mesma pessoa." />
+      <Form action={`${base}/juntar`} role="search" className={`${css.row} ${css.search}`}>
         <Input name="q" type="search" icon="search" autoComplete="off" aria-label="Procurar o outro cliente" placeholder="Nome, empresa ou telemóvel" defaultValue={search} />
         <Button type="submit">Procurar</Button>
-        <Button variant="ghost" href={base}>Cancelar</Button>
       </Form>
       <div role="status">{search && (found.length ? <Text size="sm" tone="muted">Escolhe o outro registo.</Text> : <EmptyState icon="search" title={`Nenhum outro cliente corresponde a “${search}”`} description="Tenta outra parte do nome, a empresa ou o telemóvel."
         actions={<ClearFilters label="Limpar pesquisa" href={`${base}/juntar`} focus="main [type=search]" />} />)}</div>

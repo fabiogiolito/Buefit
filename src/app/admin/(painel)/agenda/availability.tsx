@@ -67,7 +67,7 @@ export function SpecialDaysDrawer({ save, today, exceptions, initial, day, onClo
   const set = (patch: Partial<SpecialDays>) => setValue((v) => ({ ...v, ...patch }));
   const replaced = !day && isDate(from) ? exceptions.filter((e) => e.date >= from && e.date <= to).length : 0;
   return (
-    <EditDrawer title={!day ? "Adicionar dia especial" : closed ? `Fechar ${formatDate(day)}` : `Capacidade de ${formatDate(day)}`} saveLabel="Guardar"
+    <EditDrawer title={!day ? "Novo dia especial" : closed ? `Fechar ${formatDate(day)}` : `Capacidade de ${formatDate(day)}`}
       dirty={JSON.stringify(value) !== JSON.stringify(start)} onClose={onClose}
       onSave={async () => {
         const result = await save((confirmed) => saveSpecialDays({ ...value, to }, confirmed));

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { asc } from "drizzle-orm";
-import { Banner, Button, EmptyState, Text } from "uizg";
+import { Banner, Button, EmptyState } from "uizg";
 import { db } from "@/db";
 import { readDeliveries } from "@/db/agenda";
 import { kitchenOrders } from "@/db/orders";
@@ -14,7 +14,8 @@ import { requireUser } from "@/server/auth";
 import "../print.css";
 import "./cozinha.css";
 import { ClearFilters } from "../components/filter-bar";
-import { KitchenNav } from "./kitchen-nav";
+import { PageHeader } from "../components/page-header";
+import { KitchenNav, PrintButton } from "./kitchen-nav";
 import { kitchenHref, parseStatuses } from "./query";
 
 export const metadata: Metadata = { title: "Cozinha" };
@@ -47,7 +48,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
 
   return (
     <div className="cozinha print-page">
-      <Text size="title" as="h1">Cozinha</Text>
+      <PageHeader title="Cozinha"><span className="cozinha-screen"><PrintButton /></span></PageHeader>
       <div className="cozinha-screen">
         <KitchenNav deliveries={deliveries} today={today} date={date} statuses={statuses} />
         {left > 0 && (
@@ -55,7 +56,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
             actions={<Button href={kitchenHref(date, ["criado", ...statuses])}>Incluir</Button>} />
         )}
       </div>
-      <p className="cozinha-date"><strong>{formatDate(date)} de {date.slice(0, 4)}</strong> <span>Estados: {statuses.map((s) => statusLabels[s].toLowerCase()).join(", ")}</span>{included > 0 && <span>Inclui {included === 1 ? "1 pedido" : `${included} pedidos`} por confirmar</span>}</p>
+      <p className="cozinha-date"><strong>{formatDate(date)} de {date.slice(0, 4)}</strong> <span className="cozinha-paper">Estados: {statuses.map((s) => statusLabels[s].toLowerCase()).join(", ")}</span>{included > 0 && <span>Inclui {included === 1 ? "1 pedido" : `${included} pedidos`} por confirmar</span>}</p>
 
       {!all.length ? <EmptyState icon="chefHat" title="Sem pedidos para este dia" description="Escolhe outra entrega para ver o que há para produzir." />
         : totals.orders === 0 ? (
@@ -67,16 +68,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
             <h2>Resumo</h2>
             <dl className="cozinha-summary">{summary.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
           </section>
-          <Section title="Menu da semana" show={totals.weekly.length > 0}><Totals label="Prato" rows={totals.weekly} sizes={sizes} /></Section>
-          <Section title="Personalizadas" show={totals.custom.length > 0}><Totals label="Combinação" rows={totals.custom} sizes={sizes} /></Section>
-          <Section title="Ingredientes das personalizadas" show={totals.ingredients.length > 0} note="Doses. Não inclui os pratos do menu da semana, que não têm os ingredientes discriminados.">
-            <Totals label="Ingrediente" rows={totals.ingredients} sizes={sizes} />
-          </Section>
-          <Section title="Pokes" show={totals.pokes.length > 0}>
-            <Totals label="Combinação" rows={totals.pokes} />
-            {totals.pokeParts.map((part) => <Totals key={part.name} label={part.name} rows={part.rows} />)}
-          </Section>
-          {totals.others.map((c) => <Section key={c.name} title={c.name}><Totals label="Produto" rows={c.rows} /></Section>)}
           {totals.notes.length > 0 && (
             <Section title="Notas dos pedidos" note="Podem trazer alergias.">
               <ul className="cozinha-notes">
@@ -86,6 +77,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
               </ul>
             </Section>
           )}
+          <Section title="Menu da semana" show={totals.weekly.length > 0}><Totals label="Prato" rows={totals.weekly} sizes={sizes} /></Section>
+          <Section title="Personalizadas" show={totals.custom.length > 0}><Totals label="Combinação" rows={totals.custom} sizes={sizes} /></Section>
+          <Section title="Ingredientes das personalizadas" show={totals.ingredients.length > 0} note="Doses. Não inclui os pratos do menu da semana.">
+            <Totals label="Ingrediente" rows={totals.ingredients} sizes={sizes} />
+          </Section>
+          <Section title="Pokes" show={totals.pokes.length > 0}>
+            <Totals label="Combinação" rows={totals.pokes} />
+            <div className="cozinha-parts">{totals.pokeParts.map((part) => <Totals key={part.name} label={part.name} rows={part.rows} />)}</div>
+          </Section>
+          {totals.others.map((c) => <Section key={c.name} title={c.name}><Totals label="Produto" rows={c.rows} /></Section>)}
         </>
       )}
     </div>

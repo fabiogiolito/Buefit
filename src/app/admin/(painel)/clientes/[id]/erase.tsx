@@ -38,7 +38,7 @@ export function EraseCustomer({ id, name, balanceCents, undelivered, unpaid }: {
 
   return (
     <Card title="Apagar dados pessoais" description="A pedido do cliente (RGPD). Os números das estatísticas não mudam.">
-      <Button color="danger" icon="trash" onClick={() => setOpen(true)}>Apagar dados pessoais</Button>
+      <Button variant="ghost" color="danger" icon="trash" onClick={() => setOpen(true)}>Apagar dados pessoais</Button>
       <Modal open={open} preventClose={busy} onClose={close} hideClose title={blocked ? "Ainda não é possível apagar" : `Apagar os dados de ${name}?`} footer={
         <>
           <Button variant="ghost" onClick={close}>{blocked ? "Fechar" : "Cancelar"}</Button>

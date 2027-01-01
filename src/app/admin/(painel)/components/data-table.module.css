@@ -1,3 +1,5 @@
+/* A largura da tabela não conta para quem está à volta: senão alarga a página, dentro de um Collapsible. */
+.frame { contain: inline-size; }
 .scroll { position: relative; max-height: 420px; overflow: auto; border: var(--border-width) solid var(--color-border); border-radius: var(--radius); }
 .scroll:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useOptimistic, useState, useTransition, type ReactNode } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import { Button, Field, Input, Select } from "uizg";
 import { isDay, shortDay } from "@/lib/dates";
 import type { DeliverySummary } from "@/lib/delivery";
@@ -20,11 +20,10 @@ type Props = {
   date: string;
   today: string;
   href: (date: string) => string;
-  children?: ReactNode; // botões na mesma linha
 };
 
 /* Escolher a entrega, na cozinha. O dia está no endereço. */
-export function DeliveryPicker({ deliveries, date, today, href, children }: Props) {
+export function DeliveryPicker({ deliveries, date, today, href }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [shown, setShown] = useOptimistic(date);
@@ -56,7 +55,6 @@ export function DeliveryPicker({ deliveries, date, today, href, children }: Prop
       )}
       <Button icon="chevronLeft" aria-label="Entrega anterior" aria-disabled={!previous} onClick={() => previous && choose(previous)} />
       <Button icon="chevronRight" aria-label="Entrega seguinte" aria-disabled={!next} onClick={() => next && choose(next)} />
-      {children}
     </div>
   );
 }

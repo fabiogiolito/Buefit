@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Button, Card, EmptyState, Text, toast } from "uizg";
+import { Button, Card, Dropdown, EmptyState, ListItem, Text, toast } from "uizg";
 import type { Movement } from "@/db/credits";
 import { sourceLabels } from "@/lib/credits";
 import { formatDate, formatDateTime } from "@/lib/dates";
@@ -23,16 +23,16 @@ export function Credits({ id, tradeCents, prepaidCents, movements, methods, toda
       <div className={css.stack}>
         <div>
           <Text size="sm" tone="muted">Saldo</Text>
-          <Text size="lg" weight="bold" numeric>{formatEuro(tradeCents + prepaidCents)}</Text>
+          <Text size="title" weight="bold" numeric>{formatEuro(tradeCents + prepaidCents)}</Text>
           {tradeCents > 0 && prepaidCents > 0 && <Text size="sm" tone="muted">{formatEuro(tradeCents)} de troca ou oferta · {formatEuro(prepaidCents)} pagos antes</Text>}
         </div>
         <div className={css.row}>
           <Button icon="plus" onClick={() => add(noStart)}>Adicionar créditos</Button>
-          {tradeCents + prepaidCents > 0 && (
-            <Button icon="minus" onClick={() => setOpen({ kind: "retirada", start: { ...noStart, source: !prepaidCents ? "troca" : !tradeCents ? "pago_antes" : "" } })}>Retirar créditos</Button>
-          )}
-          {last && (
-            <Button icon="refresh" onClick={() => add({ amount: euroInput(last.amountCents), source: last.source, methodId: methods.some((m) => m.id === last.methodId) ? String(last.methodId) : "" })}>Repetir último carregamento</Button>
+          {(last || tradeCents + prepaidCents > 0) && (
+            <Dropdown icon="more" hideChevron variant="ghost" menuSize="md" triggerLabel="Mais opções de créditos">
+              {last && <ListItem icon="refresh" label="Repetir último carregamento" onClick={() => add({ amount: euroInput(last.amountCents), source: last.source, methodId: methods.some((m) => m.id === last.methodId) ? String(last.methodId) : "" })} />}
+              {tradeCents + prepaidCents > 0 && <ListItem icon="minus" label="Retirar créditos" onClick={() => setOpen({ kind: "retirada", start: { ...noStart, source: !prepaidCents ? "troca" : !tradeCents ? "pago_antes" : "" } })} />}
+            </Dropdown>
           )}
         </div>
         {!movements.length && <EmptyState size="sm" icon="coins" title="Ainda sem movimentos" description="Os créditos adicionados, usados ou devolvidos ficam aqui registados." />}

@@ -1,15 +1,16 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Button, Collapsible, EmptyState, Field, Input, Tabs, Text, Textarea, toast } from "uizg";
+import { Badge, Button, Collapsible, EmptyState, Field, Input, Tabs, Text, Textarea, toast } from "uizg";
 import { isVideo } from "@/lib/catalog";
 import type { ItemState } from "../components/actions";
 import css from "../components/admin.module.css";
 import { ItemListWithArchive } from "../components/item-list";
-import { EditDrawer, run, SaveBar, toastError, useDraft, useErrorFocus } from "../components/save";
+import { PageHeader } from "../components/page-header";
+import { EditDrawer, run, SaveRow, toastError, useDraft, useErrorFocus, useLeaveGuard } from "../components/save";
 import { saveGalleryItem, saveTexts, type GalleryInput } from "./actions";
 import { isMediaPath, sections, seoFields, type FieldInfo } from "./fields";
-import { MediaField, type MediaStatus } from "./media-field";
+import { MediaField, UploadNote, type MediaStatus } from "./media-field";
 
 type GalleryItem = Omit<GalleryInput, "id"> & { id: number; state: ItemState };
 type Props = { texts: Record<string, string>; versions: Record<string, string>; others: FieldInfo[]; gallery: GalleryItem[]; canUpload: boolean };
@@ -19,29 +20,31 @@ const mediaMessage = (status: MediaStatus) => (status === "erro" ? "Há uma imag
 
 export function SiteEditor({ texts, versions, others, gallery, canUpload }: Props) {
   const [tab, setTab] = useState("textos");
-  const { draft, base, version, dirty, setDraft, discard, saved } = useDraft(texts, JSON.stringify(versions));
+  const { draft, base, version, dirty, setDraft, discard, savedPart } = useDraft(texts, JSON.stringify(versions));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [media, setMedia] = useState<Record<string, MediaStatus>>({});
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState("");
   const root = useErrorFocus<HTMLFieldSetElement>(errors);
+  useLeaveGuard(dirty, () => { discard(); setErrors({}); }); // também com outra aba aberta
 
-  const save = async () => {
-    const changed = Object.fromEntries(Object.entries(draft).filter(([path, text]) => text !== base[path]));
+  /* Cada secção grava só os seus textos; as outras ficam como estão, por gravar ou não. */
+  const changesIn = (fields: FieldInfo[]) => Object.fromEntries(fields.filter(({ path }) => draft[path] !== base[path]).map(({ path }) => [path, draft[path]]));
+  const save = async (title: string, fields: FieldInfo[]) => {
+    const changed = changesIn(fields);
     const blocked = Object.keys(changed).map((path) => media[path]).find((status) => status && status !== "ok");
     if (blocked) return toastError(mediaMessage(blocked));
-    setSaving(true);
+    setSaving(title);
     const result = await run(() => saveTexts(changed, JSON.parse(version)));
-    setSaving(false);
-    if (!result.ok) {
-      const fields = result.fields ?? {};
-      if (Object.keys(fields).length) setTab(Object.keys(fields)[0].startsWith("seo.") ? "seo" : "textos");
-      setErrors(fields);
-      return toastError(result.error);
-    }
-    setErrors({});
-    saved();
-    toast("Textos gravados. Já estão no site.");
+    setSaving("");
+    setErrors(result.ok ? {} : result.fields ?? {});
+    if (!result.ok) return toastError(result.error);
+    savedPart(changed, JSON.stringify({ ...JSON.parse(version), ...result.data }));
+    toast(`${title}: gravado. Já está no site.`);
   };
+  const saveRow = (title: string, fields: FieldInfo[]) => (
+    <SaveRow dirty={Object.keys(changesIn(fields)).length > 0} saving={saving === title} what={title} onSave={() => save(title, fields)}
+      onDiscard={() => { setDraft((all) => ({ ...all, ...Object.fromEntries(fields.map(({ path }) => [path, base[path]])) })); setErrors({}); }} />
+  );
 
   const field = ({ path, label, hint, max, long, optional }: FieldInfo) => {
     if (draft[path] === undefined) return null;
@@ -60,24 +63,29 @@ export function SiteEditor({ texts, versions, others, gallery, canUpload }: Prop
 
   return (
     <div className={css.page}>
-      <div className={css.header}><Text size="title" as="h1">Site</Text><Button href="/" {...external} variant="ghost" trailingIcon="arrowUpRight">Ver o site</Button></div>
+      <PageHeader title="Site"><Button href="/" {...external} variant="ghost" trailingIcon="arrowUpRight">Ver o site</Button></PageHeader>
       <div style={{ overflowX: "auto" }}>
         <Tabs aria-label="Site" value={tab} onChange={setTab} items={[{ value: "textos", label: "Textos" }, { value: "galeria", label: "Galeria" }, { value: "seo", label: "SEO e partilha" }]} />
       </div>
       {tab === "galeria" && <Gallery items={gallery} canUpload={canUpload} />}
-      <fieldset ref={root} disabled={saving} hidden={tab === "galeria"} className={`${css.fields} ${css.stack}`} style={tab === "galeria" ? { display: "none" } : undefined}>
+      <fieldset ref={root} disabled={!!saving} hidden={tab === "galeria"} className={`${css.fields} ${css.stack}`} style={tab === "galeria" ? { display: "none" } : undefined}>
+        {!canUpload && <UploadNote />}
         {tab === "textos" && [...sections, ...(others.length ? [{ title: "Outros textos", fields: others }] : [])].map((section, i) => {
           const wrong = section.fields.some((f) => errors[f.path]);
           // A chave muda quando há erros, para a secção abrir com o campo à vista.
           return (
-            <Collapsible key={`${section.title}${wrong}`} variant="panel" title={section.title} defaultOpen={i === 0 || wrong}>
-              <div className={css.stack}>{section.fields.map(field)}</div>
+            <Collapsible key={`${section.title}${wrong}`} variant="panel" defaultOpen={i === 0 || wrong}
+              title={<span className={css.row}>{section.title}{Object.keys(changesIn(section.fields)).length > 0 && <Badge color="warning" variant="flat">Por gravar</Badge>}</span>}>
+              <div className={css.stack}>
+                <div className={css.wideFields}>{section.fields.map(field)}</div>
+                {saveRow(section.title, section.fields)}
+              </div>
             </Collapsible>
           );
         })}
         {tab === "seo" && (
           <>
-            {seoFields.map(field)}
+            <div className={css.wideFields}>{seoFields.map(field)}</div>
             <section className={css.tight} aria-label="Pré-visualização da partilha">
               <Text weight="medium">Como aparece ao partilhar no WhatsApp</Text>
               <div className={css.share}>
@@ -90,10 +98,10 @@ export function SiteEditor({ texts, versions, others, gallery, canUpload }: Prop
                 </div>
               </div>
             </section>
+            {saveRow("SEO e partilha", seoFields)}
           </>
         )}
       </fieldset>
-      <SaveBar dirty={dirty} saving={saving} onSave={save} onDiscard={() => { discard(); setErrors({}); }} />
     </div>
   );
 }
@@ -103,7 +111,7 @@ function Gallery({ items, canUpload }: { items: GalleryItem[]; canUpload: boolea
   const newItem = useRef<HTMLButtonElement>(null);
   return (
     <section className={css.stack} aria-label="Galeria">
-      <div className={css.header}><Text tone="muted">Fotos e vídeos do fim da página inicial, por esta ordem.</Text><Button ref={newItem} variant="fill" color="primary" icon="plus" onClick={() => setEditing({ id: null })}>Nova foto ou vídeo</Button></div>
+      <div className={css.header}><Text tone="muted">Aparecem no fim da página inicial, por esta ordem.</Text><Button ref={newItem} variant="fill" color="primary" icon="plus" onClick={() => setEditing({ id: null })}>Nova foto ou vídeo</Button></div>
       <ItemListWithArchive grid list="galleryItems" label="Galeria"
         empty={<EmptyState icon="image" title="A galeria está vazia" description="Não aparece no site enquanto não tiver fotos ou vídeos."
           actions={<Button icon="plus" onClick={() => { newItem.current?.focus(); setEditing({ id: null }); }}>Adicionar foto</Button>} />}
@@ -136,6 +144,7 @@ function GalleryDrawer({ item, canUpload, onClose }: { item?: GalleryItem; canUp
       }}>
       {(errors) => (
         <>
+          {!canUpload && <UploadNote />}
           <MediaField label="Foto ou vídeo" value={value.url} error={errors.url} canUpload={canUpload} onChange={(url) => set({ url })} onStatus={(url) => setStatus((s) => ({ ...s, url }))} />
           {video && <MediaField imageOnly label="Imagem de capa" hint="Aparece enquanto o vídeo carrega." value={value.posterUrl} error={errors.posterUrl} canUpload={canUpload} onChange={(posterUrl) => set({ posterUrl })} onStatus={(poster) => setStatus((s) => ({ ...s, poster }))} />}
           <Field label="Descrição" error={!!errors.alt} hint={errors.alt ?? "O que se vê, para quem não vê a imagem. Ex.: Poke bowl de salmão."}><Input value={value.alt} maxLength={200} onChange={(e) => set({ alt: e.target.value })} /></Field>

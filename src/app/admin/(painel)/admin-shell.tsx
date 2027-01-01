@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { AppShell, Button, Confirmer, List, ListItem, ListSection, SideNav, Text, Toaster, type IconName } from "uizg";
 import { logout } from "../actions";
+import css from "./components/admin.module.css";
 import { NewVersion } from "./new-version";
 import { Approver } from "./pedidos/approval";
 
@@ -31,6 +32,9 @@ export function AdminShell({ user, version, children }: { user: { name: string; 
   return (
     <div style={{ height: "100dvh" }}>
       <AppShell
+        className={css.shell}
+        // eslint-disable-next-line @next/next/no-img-element
+        header={<img src="/images/wordmark.png" alt="" style={{ height: 28 }} />}
         nav={
           <SideNav
             aria-label="Admin"
@@ -61,7 +65,6 @@ export function AdminShell({ user, version, children }: { user: { name: string; 
           {children}
         </div>
       </AppShell>
-      {/* Em cima, para não tapar os botões de estado, que no telemóvel ficam em baixo */}
       <Toaster />
       <Confirmer />
       <Approver />

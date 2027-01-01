@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Banner, Button, Card, Field, Input, Text, Textarea, toast } from "uizg";
-import { SaveBar, run, useDraft, useErrorFocus } from "../../components/save";
+import { SaveRow, run, useDraft, useErrorFocus } from "../../components/save";
 import { saveCustomer, type CustomerForm as Fields, type SavedCustomer } from "../actions";
 import css from "../clientes.module.css";
 
@@ -38,7 +38,7 @@ export function CustomerForm({ id, version, saved, oldPhones, sessions, hasCode 
   };
   return (
     <div ref={form} className={css.stack}>
-      <Card title="Dados" description="Mudar estes dados não altera os pedidos já feitos.">
+      <Card title="Dados" description="Mudá-los não altera os pedidos já feitos.">
         <div className={css.stack}>
           <Field label="Nome" hint={errors.name} error={!!errors.name}><Input autoComplete="off" maxLength={120} {...field("name")} /></Field>
           <Field label="Telemóvel" hint={errors.phone ?? ((sessions || hasCode) && draft.draft.phone !== draft.base.phone ? "Mudar o número termina as sessões deste cliente na loja e anula o link de entrada." : undefined)} error={!!errors.phone}><Input type="tel" autoComplete="off" {...field("phone")} /></Field>
@@ -47,19 +47,13 @@ export function CustomerForm({ id, version, saved, oldPhones, sessions, hasCode 
               actionsPosition="bottom" actions={<Button href={`/admin/clientes/${id}/juntar?com=${other.id}`}>Juntar os dois registos</Button>} />
           )}
           {oldPhones.length > 0 && <Text size="sm" tone="muted">Também reconhecido por {oldPhones.join(", ")}.</Text>}
-        </div>
-      </Card>
-      <Card title="Preços" description="Mudar o desconto não altera os pedidos já feitos.">
-        <div className={css.stack}>
-          <Field label="Desconto (%)" hint={errors.discountPercent} error={!!errors.discountPercent}><Input inputMode="numeric" autoComplete="off" maxLength={3} placeholder="0" {...field("discountPercent")} /></Field>
           <Field label="Empresa (opcional)" hint={errors.companyName} error={!!errors.companyName}><Input autoComplete="off" maxLength={120} {...field("companyName")} /></Field>
+          <Field label="Desconto (%)" hint={errors.discountPercent} error={!!errors.discountPercent}><Input inputMode="numeric" autoComplete="off" maxLength={3} placeholder="0" {...field("discountPercent")} /></Field>
+          <Field label="Notas internas" hint={errors.notes ?? "Só a equipa vê."} error={!!errors.notes}><Textarea rows={4} maxLength={10_000} {...field("notes")} /></Field>
+          {error && <Banner color="danger" title={error} />}
+          <SaveRow dirty={draft.dirty} saving={saving} what="dados do cliente" onSave={save} onDiscard={() => { draft.discard(); reset(); }} />
         </div>
       </Card>
-      <Card title="Notas internas" description="Só a equipa vê. Uma nova encomenda não as apaga.">
-        <Field label="Notas" hint={errors.notes} error={!!errors.notes}><Textarea rows={5} maxLength={10_000} {...field("notes")} /></Field>
-      </Card>
-      {error && <Banner color="danger" title={error} />}
-      <SaveBar dirty={draft.dirty} saving={saving} onSave={save} onDiscard={() => { draft.discard(); reset(); }} />
     </div>
   );
 }

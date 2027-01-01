@@ -35,10 +35,10 @@ export function ShopAccess({ id, lastLoginAt, accessCodeAt, sessions }: Props) {
     () => endCustomerSessions(id), () => toast({ title: "Sessões terminadas", color: "success" }));
 
   return (
-    <Card title="Entrada na loja" description="Com o link, o cliente entra em qualquer aparelho, sempre que precisar.">
+    <Card title="Entrada na loja">
       <div className={css.stack}>
         {entry && accessCodeAt ? <EntryLink entry={entry} /> : (
-          <Text>{accessCodeAt ? `Link criado a ${when(accessCodeAt)}. O cliente encontra-o na conversa do WhatsApp; se o perdeu, cria outro.` : "Ainda não tem link de entrada."}</Text>
+          <Text>{accessCodeAt ? `Link criado a ${when(accessCodeAt)}. Se o cliente o perdeu, cria outro.` : "Ainda não tem link de entrada. Com ele, entra em qualquer aparelho."}</Text>
         )}
         <div className={css.row}>
           <Button icon="link" aria-disabled={busy} onClick={create}>{accessCodeAt ? "Criar outro link" : "Criar link de entrada"}</Button>
@@ -47,7 +47,7 @@ export function ShopAccess({ id, lastLoginAt, accessCodeAt, sessions }: Props) {
         <Text>{lastLoginAt
           ? `Entrou pela última vez a ${when(lastLoginAt)}. ${sessions ? `Sessão aberta em ${sessions} ${sessions === 1 ? "aparelho" : "aparelhos"}.` : "Sem sessões abertas."}`
           : "Nunca entrou na loja."}</Text>
-        {sessions > 0 && <div><Button icon="logOut" aria-disabled={busy} onClick={end}>Terminar sessões</Button></div>}
+        {sessions > 0 && <div><Button variant="ghost" icon="logOut" aria-disabled={busy} onClick={end}>Terminar sessões</Button></div>}
       </div>
     </Card>
   );
