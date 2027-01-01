@@ -4,6 +4,8 @@
    separadores abertos ficam sincronizados. Sem localStorage, vive em memória até se fechar a página. */
 import { useSyncExternalStore } from "react";
 import { parseLines, type CartLine } from "@/lib/cart";
+import { isDate } from "@/lib/dates";
+import type { Period } from "@/lib/menu";
 
 const listeners = new Set<() => void>();
 const memory = new Map<string, string | null>(); // só o que não coube ou não se pôde guardar
@@ -52,10 +54,12 @@ export const customer = stored("buefit-cliente-v1", (raw) => {
   return { name: text(saved.name, 80), phone: text(saved.phone, 20), address: text(saved.address, 500) };
 }, { name: "", phone: "", address: "" });
 
-export const lastOrder = stored<{ lines: CartLine[] } | null>("buefit-ultima-v1", (raw) => {
+export const lastOrder = stored<{ lines: CartLine[]; menu: Period | null } | null>("buefit-ultima-v1", (raw) => {
   const saved = record(raw);
   const lines = parseLines(saved.lines);
-  return lines.length ? { lines } : null;
+  const menu = (saved.menu ?? {}) as Record<string, unknown>; // as encomendas mais antigas não o têm
+  const [startsOn, endsOn] = [text(menu.startsOn, 10), text(menu.endsOn, 10)];
+  return lines.length ? { lines, menu: isDate(startsOn) && isDate(endsOn) ? { startsOn, endsOn } : null } : null;
 }, null);
 
 /* Do site antigo: a zona era guardada pelo nome, agora é o id. Ler com findZone(). */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dietConflicts, findZone, lineKey, mergeLines, parseEntry, openDays, parseLines, resolveCart, type CartRef, type ShopData } from "./cart.ts";
+import { dietConflicts, findZone, lineKey, mergeLines, parseEntry, openDays, parseLines, repeatOrder, resolveCart, type CartRef, type ShopData } from "./cart.ts";
 
 const item = (id: number, name: string, extraCents = 0) => ({ id, name, extraCents, violates: null, description: null, code: null, groupId: null, icon: null, color: null });
 const tiers = (...pairs: [number, number][]) => pairs.map(([quantity, priceCents]) => ({ quantity, priceCents }));
@@ -74,6 +74,17 @@ test("o que desapareceu fica fora dos totais", () => {
   assert.deepEqual([later.lines.length, later.totals.totalCents], [0, 0]);
   // Um grupo sem preço unitário não está à venda
   assert.equal(resolveCart(cart, { ...shop, priceGroups: [] }).lines.length, 0);
+});
+
+test("repetir: junta o que ainda existe, também o prato que voltou com outro id, e diz o que ficou de fora", () => {
+  const menu = { startsOn: "2026-12-14", endsOn: "2026-12-20" };
+  const dish = (itemId: number, name: string, quantity = 1, sizeId = 1) => ({ ...line({ kind: "semanal", itemId, sizeId } as CartRef, quantity), seen: { name, unitPriceCents: 1 } });
+  const all = repeatOrder({ menu, lines: [dish(3, "Frango com Arroz", 2), dish(10, "Frango com arroz")] }, shop);
+  assert.deepEqual([all.gone, all.lines.map((l) => [l.ref, l.quantity, l.seen.unitPriceCents])], [null, [[{ kind: "semanal", itemId: 10, sizeId: 1 }, 3, 760]]]);
+  const some = repeatOrder({ menu, lines: [dish(10, "Frango com arroz"), dish(4, "Lasanha"), dish(5, "Jardineira")] }, shop);
+  assert.deepEqual([some.lines.length, some.gone], [1, { title: "2 pratos já não estão disponíveis", groups: [{ label: "Do menu da semana de 14 a 20 de dezembro", names: ["Lasanha", "Jardineira"] }], rest: "O resto da encomenda já está no carrinho." }]);
+  const none = repeatOrder({ menu: null, lines: [dish(4, "Lasanha"), { ...line({ kind: "simples", productId: 99 }), seen: { name: "Tarte", unitPriceCents: 1 } }] }, shop);
+  assert.deepEqual([none.lines, none.gone!.title, none.gone!.groups.map((g) => g.label)], [[], "2 itens já não estão disponíveis", ["Do menu da semana anterior", "Fora do menu da semana"]]);
 });
 
 test("linhas iguais somam; a ordem dos ingredientes só conta nas marmitas", () => {

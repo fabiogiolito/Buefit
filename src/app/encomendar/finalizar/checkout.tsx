@@ -170,7 +170,7 @@ function CheckoutForm(props: Props) {
         done.current = true;
         setSent(true);
         setOpenedAs(myId);
-        lastOrder.set({ lines });
+        lastOrder.set({ lines, menu: shop.menu });
         zoneChoice.set(String(content.zoneId));
         cart.set([]);
         checkoutDraft.set(null);

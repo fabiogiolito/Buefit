@@ -6,7 +6,7 @@ import { lineKey, MAX_LINES, mergeLines, menuDaysText, openDays, resolveCart, re
 import type { DeliveryDay } from "@/lib/delivery";
 import type { Settings } from "@/db/settings";
 import { Builder } from "./builder";
-import { CartPanel, PackNudge, useCart } from "./cart-panel";
+import { CartPanel, GoneDialog, PackNudge, useCart, type CartPanelProps } from "./cart-panel";
 import { useDiets } from "./diet-filter";
 import { celebratePack, findVisible, reducedMotion, removeClones } from "./motion";
 import { groupOf, PacksPanel, SimpleSection, sizesOf, WeekPanel } from "./panels";
@@ -35,6 +35,7 @@ export function Shop({ shop, zones, days, texts, whatsapp, payments }: Props) {
   const [drawer, setDrawer] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [unlocked, setUnlocked] = useState<{ cents: number; hideDiscount: boolean } | null>(null);
+  const [gone, setGone] = useState<{ open: boolean; what: Parameters<CartPanelProps["onGone"]>[0] | null }>({ open: false, what: null });
   const [said, setSaid] = useState("");
 
   const poke = shop.categories.find((c) => c.kind === "poke");
@@ -98,7 +99,7 @@ export function Shop({ shop, zones, days, texts, whatsapp, payments }: Props) {
 
   const panel = {
     current, shop, zones, texts, whatsapp, payments, unlocked, notice,
-    onNotice: setNotice, onIncrease: increase, onLeave: () => setDrawer(false),
+    onNotice: setNotice, onGone: (what: Parameters<CartPanelProps["onGone"]>[0]) => setGone({ open: true, what }), onIncrease: increase, onLeave: () => setDrawer(false),
   };
 
   return (
@@ -132,6 +133,7 @@ export function Shop({ shop, zones, days, texts, whatsapp, payments }: Props) {
       <Drawer open={drawer} onClose={() => setDrawer(false)} aria-label="Carrinho" className={styles.drawer}>
         {drawer && <CartPanel {...panel} />}
       </Drawer>
+      <GoneDialog gone={gone.what} open={gone.open} onClose={() => setGone((g) => ({ ...g, open: false }))} />
 
       <p className="visually-hidden" role="status">{said}</p>
     </div>
