@@ -1,8 +1,8 @@
 "use client";
 
 import { useRef } from "react";
-import { Banner, Button, CopyButton, Field, NumberInput, Select, Text } from "uizg";
-import { findZone, isWeekly, lineKey, MAX_QUANTITY, mergeLines, openDays, resolveCart, type CartLine, type ShopData, type ShopZone } from "@/lib/cart";
+import { Banner, Button, CopyButton, Field, Modal, NumberInput, Select, Text } from "uizg";
+import { findZone, isWeekly, lineKey, MAX_QUANTITY, openDays, repeatOrder, resolveCart, type CartLine, type ShopData, type ShopZone } from "@/lib/cart";
 import type { DeliveryDay } from "@/lib/delivery";
 import { formatEuro } from "@/lib/format";
 import { customerGroups, packProgress } from "@/lib/pricing";
@@ -90,6 +90,20 @@ export function PackNudge({ current, shop, unlockedCents, className }: { current
   );
 }
 
+type Gone = NonNullable<ReturnType<typeof repeatOrder>["gone"]>;
+
+/* O que ficou de fora ao repetir. Vive fora do carrinho: dentro da gaveta do telemóvel herdava os estilos dela. */
+export function GoneDialog({ gone, open, onClose }: { gone: Gone | null; open: boolean; onClose: () => void }) {
+  return (
+    <Modal open={open} onClose={onClose} hideClose size="sm" title={gone?.title} footer={<Button variant="fill" color="primary" onClick={onClose}>Está bem</Button>}>
+      <div className={styles.goneList}>
+        {gone?.groups.map((group) => <div key={group.label}><b>{group.label}</b><ul>{group.names.map((name) => <li key={name}>{name}</li>)}</ul></div>)}
+        <p>{gone?.rest}</p>
+      </div>
+    </Modal>
+  );
+}
+
 export type CartPanelProps = {
   current: Cart;
   shop: ShopData;
@@ -100,21 +114,23 @@ export type CartPanelProps = {
   unlocked: { cents: number; hideDiscount: boolean } | null;
   notice: string | null;
   onNotice: (notice: string | null) => void;
+  onGone: (gone: Gone) => void;
   onIncrease: (line: CartLine) => void;
   onLeave: () => void; // vai para outra página ou outro separador
 };
 
-export function CartPanel({ current, shop, zones, texts, whatsapp, payments, unlocked, notice, onNotice, onIncrease, onLeave }: CartPanelProps) {
+export function CartPanel({ current, shop, zones, texts, whatsapp, payments, unlocked, notice, onNotice, onGone, onIncrease, onLeave }: CartPanelProps) {
   const last = lastOrder.use();
   const heading = useRef<HTMLHeadingElement>(null);
   const focusHeading = () => heading.current?.focus({ preventScroll: true }); // quando o botão com o foco desaparece
   const { totals, zone, saved } = current;
 
   const repeat = () => {
-    const { lines, missing } = resolveCart(last!.lines, shop);
-    cart.set(mergeLines(cart.get(), lines.map((line) => ({ ref: line.ref, quantity: line.quantity, seen: { name: line.name, unitPriceCents: line.unitPriceCents } }))));
-    onNotice(missing.length ? `Já não está disponível e ficou de fora: ${missing.map((line) => line.seen.name).join(", ")}.` : null);
+    const { lines, gone } = repeatOrder(last!, shop); // só se oferece com o carrinho vazio
+    cart.set(lines);
+    onNotice(null);
     focusHeading();
+    if (gone) onGone(gone);
   };
   const remove = (key: string) => {
     setQuantity(key, 0);

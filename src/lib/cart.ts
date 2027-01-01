@@ -1,9 +1,9 @@
 /* Carrinho: puro, igual no browser (o que se mostra) e no servidor (o que se grava).
    Uma linha guarda só referências ao catálogo; nome, preço e componentes resolvem-se sempre
    contra o catálogo atual. É isso que garante que o total mostrado é o total gravado. */
-import { datesText, formatDate } from "./dates.ts";
+import { datesText, formatDate, formatRange } from "./dates.ts";
 import type { DeliveryDay } from "./delivery.ts";
-import { inPeriod, type Period } from "./menu.ts";
+import { dishKey, inPeriod, type Period } from "./menu.ts";
 import { customerDiscount, customerGroups, groupKey, orderTotals, pokePrice, unitPrice, type CategoryKind, type PriceGroup } from "./pricing.ts";
 
 export const MAX_LINES = 50;
@@ -231,6 +231,31 @@ export function resolveCart<T extends CartEntry>(entries: T[], shop: ShopData) {
     else missing.push({ ...entry, key });
   }
   return { lines, missing, totals: orderTotals(lines, customerGroups(shop.priceGroups, shop.discountPercent)) };
+}
+
+/* Uma encomenda anterior com o que ainda se vende. Um prato que voltou noutro menu tem outro id: encontra-se pelo nome.
+   `gone` é o aviso do que ficou de fora, null se veio tudo; `menu` são as datas do menu dessa encomenda. */
+export function repeatOrder(last: { lines: CartLine[]; menu: Period | null }, shop: ShopData) {
+  const { lines, missing } = resolveCart(last.lines.map((line) => {
+    const { ref } = line;
+    if (!("itemId" in ref)) return line;
+    const items = shop.categories.filter((c) => c.weekly && c.kind === ref.kind).flatMap((c) => c.items);
+    const now = items.find((i) => i.id === ref.itemId) ?? items.find((i) => dishKey(i.name) === dishKey(line.seen.name));
+    return now ? { ...line, ref: { ...ref, itemId: now.id } } : line;
+  }), shop);
+  const names = (weekly: boolean) => [...new Set(missing.filter((m) => isWeekly(m.ref) === weekly).map((m) => m.seen.name))];
+  const [dishes, others] = [names(true), names(false)];
+  const count = dishes.length + others.length;
+  const noun = others.length || missing.some((m) => m.ref.kind !== "semanal") ? ["item", "itens"] : ["prato", "pratos"];
+  const gone = !count ? null : {
+    title: count === 1 ? `1 ${noun[0]} já não está disponível` : `${count} ${noun[1]} já não estão disponíveis`,
+    groups: [
+      { label: `Do menu da semana${last.menu ? ` de ${formatRange(last.menu.startsOn, last.menu.endsOn)}` : " anterior"}`, names: dishes },
+      { label: "Fora do menu da semana", names: others },
+    ].filter((g) => g.names.length),
+    rest: lines.length ? "O resto da encomenda já está no carrinho." : "O carrinho continua vazio: escolhe do menu atual.",
+  };
+  return { lines: mergeLines([], lines.map((l) => ({ ref: l.ref, quantity: l.quantity, seen: { name: l.name, unitPriceCents: l.unitPriceCents } }))), gone };
 }
 
 /* ---------- Dia de entrega ---------- */
