@@ -9,7 +9,7 @@ import { customerGroups, orderTotals, type CategoryKind, type PriceGroup } from 
 
 export const orderStatuses = ["criado", "confirmado", "em_preparacao", "entregue", "cancelado"] as const;
 export type OrderStatus = (typeof orderStatuses)[number];
-/* A partir daqui o pedido conta: cozinha, compras, rota, receita e créditos descontados. */
+/* A partir daqui o pedido conta: cozinha, rota, receita e créditos descontados. */
 export const confirmedStatuses = ["confirmado", "em_preparacao", "entregue"] as const satisfies OrderStatus[];
 export const paymentStatuses = ["por_combinar", "a_cobrar", "pago"] as const;
 export type PaymentStatus = (typeof paymentStatuses)[number];

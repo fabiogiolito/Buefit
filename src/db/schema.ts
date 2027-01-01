@@ -476,19 +476,6 @@ export const orderItemComponents = pgTable("order_item_components", {
   index().on(t.pokeOptionId),
 ]);
 
-/* ---------- Compras ---------- */
-
-/* Lista de compras da equipa. A quantidade faz parte do texto. */
-export const shoppingItems = pgTable("shopping_items", {
-  id: id(),
-  text: text().notNull(),
-  deliveryDate: date(), // a entrega a que se destina; null = 'Sem dia'
-  doneAt: at(), // riscado como comprado
-  doneBy: integer().references(() => users.id), // quem riscou
-  clearedAt: at(), // saiu da lista em "Limpar comprados"; a linha fica para sugerir o texto
-  createdAt: createdAt(),
-}, (t) => [check("shopping_items_cleared", sql`${t.clearedAt} is null or ${t.doneAt} is not null`)]);
-
 /* ---------- Site ---------- */
 
 /* Textos e regras soltas, por chave. Tipos e valores iniciais em src/db/settings.ts. */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { kitchenTotals, productionLines, type KitchenOrder } from "./kitchen.ts";
+import { kitchenTotals, type KitchenOrder } from "./kitchen.ts";
 import { approvalDays, approvalWarning, dayWarning, missedDiscount, orderAmounts, orderSteps, placesText, timeAgo, type HistoryEntry, type OrderStatus } from "./orders.ts";
 import type { PriceGroup } from "./pricing.ts";
 
@@ -108,21 +108,6 @@ test("cozinha: totais calculados à mão", () => {
   assert.deepEqual(totals.pokeParts.map((x) => [x.name, x.rows.map((r) => [r.name, r.total])]), [["Tipos", [["Atum", 3]]], ["Bases", [["Arroz", 3]]], ["Ingredientes", [["Manga", 3], ["Milho", 3]]]]);
   assert.deepEqual(totals.others.map((x) => [x.name, x.total]), [["Sopas", 4]]);
   assert.deepEqual(totals.notes.map((n) => n.id), [1]);
-});
-
-test("para produzir: confirmados e por confirmar na mesma linha, sem os cancelados", () => {
-  const rice = { ingredientId: 1, pokeOptionId: null, name: "Arroz", part: "Ingredientes" };
-  const own = (sizeName: string, quantity: number) => ({ kind: "propria" as const, categoryId: 2, categoryName: "Personalizado", sizeName, name: "Marmita", description: "Arroz", quantity, components: [rice] });
-  const soup = (name: string, quantity: number) => ({ kind: "simples" as const, categoryId: 5, categoryName: "Sopas", sizeName: null, name, description: null, quantity, components: [] });
-  const order = (id: number, status: KitchenOrder["status"], items: KitchenOrder["items"]): KitchenOrder => ({ id, reference: `R${id}`, status, notes: null, internalNotes: null, items });
-  assert.deepEqual(productionLines([
-    order(1, "confirmado", [own("M", 10)]), order(2, "entregue", [own("L", 8)]), order(3, "criado", [own("M", 1), soup("Legumes", 2)]), order(4, "criado", [own("L", 3)]), order(5, "cancelado", [own("M", 99), soup("Nabo", 1)]),
-  ]), {
-    confirmed: 2, waiting: 2, groups: [
-      { name: "Ingredientes das marmitas", lines: [{ name: "Arroz", confirmed: 18, bySize: { M: 10, L: 8 }, waiting: 4 }] },
-      { name: "Sopas", lines: [{ name: "Legumes", confirmed: 0, bySize: {}, waiting: 2 }] },
-    ],
-  });
 });
 
 /* Cada mudança acontece um minuto depois da anterior; o histórico vem do mais recente para o mais antigo. */

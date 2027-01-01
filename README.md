@@ -18,7 +18,7 @@ Para programadores: [guia técnico](docs/tecnico.md) e [lista de lançamento](do
 O pedido entra em **Pedidos** no momento em que o cliente o confirma, antes de a mensagem chegar ao WhatsApp. Cada um tem uma referência, por exemplo `#K7QF2M`.
 
 1. Chegou a mensagem do cliente: abre o link e carrega em **Abrir no admin**. O pedido está em "Criado", por confirmar.
-2. **Confirmar** abre uma janela com o dia de entrega. Deixa-o ou escolhe outro e carrega em **Confirmar**. A mensagem para o cliente aparece pronta a enviar. É a partir daqui que o pedido entra na cozinha, nas compras, na rota e nas estatísticas.
+2. **Confirmar** abre uma janela com o dia de entrega. Deixa-o ou escolhe outro e carrega em **Confirmar**. A mensagem para o cliente aparece pronta a enviar. É a partir daqui que o pedido entra na cozinha, na rota e nas estatísticas.
 3. **Iniciar preparação** quando a cozinha começa.
 4. **Marcar entregue** no fim. Na Agenda, o botão é **Entregue**.
 
@@ -33,10 +33,9 @@ No topo de cada pedido vês as quatro etapas, com a data e quem as fez. Por baix
 - "Número por confirmar" quer dizer que o cliente não entrou na loja. Confirma pelo WhatsApp que é mesmo ele.
 - Um pedido que fica em "Criado" ocupa um lugar no dia, mas ainda ninguém o confirmou. Se a mensagem não chegou, fala com o cliente. O aviso no topo de **Pedidos** diz quantos são.
 
-## Cozinha, compras e entregas do dia
+## Cozinha e entregas do dia
 
 - **Cozinha**: escolhe a entrega e vê quantas marmitas, pokes e sobremesas fazer, por prato e tamanho. **Imprimir** faz a folha. Os pedidos por confirmar só contam se os incluíres.
-- **Compras**: lista partilhada por todos, por entrega. Escreve o que falta e carrega em **Adicionar**. **Limpar comprados** tira o que já está.
 - **Agenda**: mostra a semana. Abre um dia para ver as entregas por zona e pôr a rota por ordem.
   - **Preparar** é para organizar. **Estafeta** é a vista grande para a rua, com **Mapa**, **Ligar**, **Cobrado** e **Entregue**.
   - **Enviar lembrete** abre o WhatsApp com a mensagem escrita.

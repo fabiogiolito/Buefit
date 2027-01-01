@@ -53,7 +53,7 @@ export async function weekOrders(db: Source, from: string, to: string) {
   return rows.map((row) => ({ ...row, meals: (byOrder.get(row.id) ?? []).reduce((sum, i) => sum + i.quantity, 0) }));
 }
 
-/* As entregas que se podem escolher na cozinha e nas compras. `chosen` é o dia pedido no endereço, que pode estar fora da lista. */
+/* As entregas que se podem escolher na cozinha. `chosen` é o dia pedido no endereço, que pode estar fora da lista. */
 export async function readDeliveries(db: Source, today: string, chosen: string | null = null) {
   const last = addDays(today, 365);
   const outside = chosen && (chosen < today || chosen > last);

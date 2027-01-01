@@ -101,7 +101,7 @@ export function deliveryDates(from: string, to: string, plan: DeliveryPlan): str
   return dates;
 }
 
-/* ---------- Escolher a entrega (cozinha e compras) ---------- */
+/* ---------- Escolher a entrega (cozinha) ---------- */
 
 export type DeliverySummary = { date: string; orders: number; unconfirmed: number; waiting: number; meals: number; delivers: boolean }; // waiting: por entregar, confirmados ou não
 const LIST_DATES = 6;

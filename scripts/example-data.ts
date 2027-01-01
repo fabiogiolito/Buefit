@@ -1,7 +1,7 @@
 /* npm run db:exemplo
-   Cria clientes, pedidos e itens de compras fictícios à volta do dia de hoje, só numa base de dados local e depois de db:setup.
+   Cria clientes e pedidos fictícios à volta do dia de hoje, só numa base de dados local e depois de db:setup.
    Todos os pedidos caem em dias com entrega. Repetir apaga e recria apenas os que usam o prefixo de telemóvel
-   reservado (+351 900 000 0xx) e os itens de compras com os textos daqui. */
+   reservado (+351 900 000 0xx). */
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, eq, gte, inArray, like, or } from "drizzle-orm";
 import { saveAddress } from "../src/db/addresses.ts";
@@ -153,18 +153,7 @@ const plans = Array.from({ length: ORDERS }, (_, i) => {
   };
 }).sort((a, b) => a.created.getTime() - b.created.getTime());
 
-/* `delivery`: a posição na lista das próximas entregas; null = 'Sem dia'. */
-const shopping: { text: string; delivery: number | null; done?: true }[] = [
-  { text: "Peito de frango 5 kg", delivery: 0 }, { text: "Arroz 4 kg", delivery: 0 }, { text: "Brócolos 3 kg", delivery: 0, done: true },
-  { text: "Salmão 2 kg", delivery: 1 }, { text: "Batata-doce 6 kg", delivery: 1 },
-  { text: "Caixas para marmitas, 200", delivery: null }, { text: "Detergente da loiça", delivery: null },
-];
-
 await db.transaction(async (tx) => {
-  await tx.delete(t.shoppingItems).where(inArray(t.shoppingItems.text, shopping.map((s) => s.text)));
-  await tx.insert(t.shoppingItems).values(shopping.map(({ text, delivery, done }) =>
-    ({ text, deliveryDate: delivery === null ? null : coming[delivery] ?? null, ...(done && { doneAt: now, doneBy: user?.id ?? null }) })));
-
   const old = (await tx.select({ id: t.customers.id }).from(t.customers).where(like(t.customers.phone, `${PREFIX}__`))).map((c) => c.id);
   const mine = or(like(t.orders.customerPhone, `${PREFIX}__`), old.length ? inArray(t.orders.customerId, old) : undefined);
   await tx.delete(t.creditMovements).where(or(inArray(t.creditMovements.orderId, tx.select({ id: t.orders.id }).from(t.orders).where(mine)), old.length ? inArray(t.creditMovements.customerId, old) : undefined));
@@ -245,5 +234,5 @@ await db.transaction(async (tx) => {
   }
 });
 
-console.log(`Dados de exemplo: ${customers.length + extras.length} clientes, ${plans.length} pedidos e ${shopping.length} itens de compras.${user ? "" : " Sem utilizadores, o histórico fica sem autor: cria um com npm run user:create e repete."}`);
+console.log(`Dados de exemplo: ${customers.length + extras.length} clientes e ${plans.length} pedidos.${user ? "" : " Sem utilizadores, o histórico fica sem autor: cria um com npm run user:create e repete."}`);
 await db.$client.end();

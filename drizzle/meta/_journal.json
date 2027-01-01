@@ -127,6 +127,13 @@
       "when": 1798716679943,
       "tag": "0017_estados_dos_pedidos",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798803622669,
+      "tag": "0018_sem_lista_de_compras",
+      "breakpoints": true
     }
   ]
 }

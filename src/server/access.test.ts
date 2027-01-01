@@ -32,15 +32,13 @@ test("todas as server actions verificam a sessão, menos as públicas", () => {
   const seen: string[] = [];
   for (const { path, code } of sources) {
     assert.match(code, /^"use server";/, `${path}: "use server" só no topo do ficheiro, para este teste a encontrar`);
-    /* As das compras passam todas por change(). */
-    const guarded = FIRST.test(/^async function change[^\n]*\{\n([\s\S]*?)^\}/m.exec(code)?.[1] ?? "");
     const found = functions(code);
     const exported = [...code.matchAll(/^export (?!type |interface )/gm)].length;
     assert.equal(found.length, exported, `${path}: há uma exportação que este teste não sabe ler`);
     for (const { name, body } of found) {
       const id = `${path} ${name}`;
       if (PUBLIC.actions.includes(id)) seen.push(id);
-      else assert.ok(FIRST.test(body) || (guarded && /^\s*return change\(/.test(body)), `${id} não chama requireUser() na primeira linha`);
+      else assert.ok(FIRST.test(body), `${id} não chama requireUser() na primeira linha`);
     }
   }
   assert.deepEqual(seen.sort(), [...PUBLIC.actions].sort());

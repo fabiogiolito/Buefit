@@ -13,7 +13,7 @@ export function KitchenNav({ deliveries, date, today, statuses }: { deliveries: 
   const [pending, startTransition] = useTransition();
   return (
     <div className="cozinha-nav" aria-busy={pending}>
-      <DeliveryPicker deliveries={deliveries} date={date} today={today} href={(day) => kitchenHref(day!, statuses)}>
+      <DeliveryPicker deliveries={deliveries} date={date} today={today} href={(day) => kitchenHref(day, statuses)}>
         <Button icon="printer" onClick={() => window.print()}>Imprimir</Button>
       </DeliveryPicker>
       <fieldset>
