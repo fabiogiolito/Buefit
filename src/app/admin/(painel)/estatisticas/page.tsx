@@ -48,8 +48,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         <Text size="title" as="h1">Estatísticas</Text>
         <ExportMenu period={period} />
       </div>
-      <Banner icon="info" title="O que conta como receita"
-        description="Pedidos confirmados, em preparação e entregues, pelo total com descontos e taxa de entrega, no dia de entrega. A parte paga com créditos de troca é um desconto e não conta. A parte paga com créditos pagos antes conta no dia da entrega, mas não em “Cobrado”: esse dinheiro já tinha entrado e vê-se em “Carregamentos de créditos”. Atribuir ou retirar créditos nunca muda a receita. Os cancelados ficam sempre de fora. Os criados, por confirmar, aparecem à parte e não entram nas somas." />
       <PeriodPicker period={period} today={today} />
       <div>
         <Text weight="medium">{periodLabel(period)}</Text>
