@@ -28,6 +28,7 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
   const { changeStatus, freeReference, getOrder, listOrders, parseDraft, parseFilters, updateOrder } = await import("@/db/orders");
   const { setStopped } = await import("@/db/notices");
   const { createOrder, getPublicOrder } = await import("./orders");
+  const { moveOrders } = await import("./move-orders");
   const { readActiveMenu, readCatalog } = await import("./catalog");
   const { getDeliveryDays } = await import("./delivery");
   const { readPaymentMethods, readSettings, readZones } = await import("./settings");
@@ -165,6 +166,61 @@ describe("pedidos da loja", { skip: !source && "sem Postgres local em DATABASE_U
     const withdrawn = await Promise.all([move("retirada", 700), move("retirada", 700)]);
     assert.deepEqual(withdrawn.map((r) => r.ok).sort(), [false, true]);
     assert.equal(await balance(), 300);
+  });
+
+  test("mover todos: verificar não grava, um recusado não trava os outros, e anular repõe os créditos", async () => {
+    const grant = (customerId: number, amountCents: number) =>
+      db.transaction((tx) => addMovement(tx, { customerId, kind: "atribuicao", source: "troca", amountCents, paid: null, note: null, key: randomUUID(), userId: null }));
+    const [userId] = (await db.insert(t.users).values({ email: `${randomUUID()}@exemplo.pt`, name: "Equipa", passwordHash: "x" }).returning()).map((u) => u.id);
+    const [rich, poor] = [await enter("+351916000011"), await enter("+351916000012")];
+    await grant(rich.id, order.seenTotalCents + 500);
+    await grant(poor.id, 1000);
+    const date = days[23];
+    const mine = ({ token, publicId }: typeof rich, on = date) => send({ seenCustomerId: publicId, date: on, useCredits: true }, undefined, token);
+    const ids: number[] = [];
+    for (const result of [await mine(rich), await mine(poor), await send({ date })]) ids.push((await orderRow(result)).id);
+    const [a, b, c] = ids;
+    const states = async (list = ids) => Promise.all(list.map(async (id) => { const o = (await getOrder(db, id))!; return [o.status, o.creditCents, o.receivedCents]; }));
+    const balances = () => Promise.all([rich, poor].map(async (p) => (await balanceOf(db, p.id)).totalCents));
+    const move = (mode: "verificar" | "mover" | "anular", list: number[], from: "criado" | "confirmado", to: "criado" | "confirmado") => moveOrders(db, { ids: list, from, to, userId, mode });
+    const before = [await states(), await balances(), await db.$count(t.orderStatusHistory)];
+
+    const preview = await move("verificar", ids, "criado", "confirmado");
+    assert.deepEqual([await states(), await balances(), await db.$count(t.orderStatusHistory)], before);
+    assert.deepEqual(preview.moved, [a, c]);
+    assert.deepEqual(preview.credits, { orders: 1, cents: order.seenTotalCents });
+    assert.deepEqual(preview.left.map((o) => [o.id, /saldo/.test(o.reason)]), [[b, true]]);
+
+    assert.deepEqual(await move("mover", ids, "criado", "confirmado"), preview);
+    assert.deepEqual(await states(), [["confirmado", order.seenTotalCents, 0], ["criado", 0, 0], ["confirmado", 0, 0]]);
+    assert.deepEqual(await balances(), [500, 1000]);
+
+    // Outra pessoa muda um deles: fica como está, e o outro volta a criado com o saldo reposto.
+    await changeStatus(db, c, "confirmado", "em_preparacao", userId);
+    const undone = await move("anular", [a, c], "confirmado", "criado");
+    assert.deepEqual([undone.moved, undone.left.map((o) => o.reason)], [[a], ["Está agora como “Em preparação”."]]);
+    assert.deepEqual(await states(), [["criado", 0, 0], ["criado", 0, 0], ["em_preparacao", 0, 0]]);
+    assert.deepEqual(await balances(), [order.seenTotalCents + 500, 1000]);
+
+    // Um saldo que só chega para um pedido: passa o mais antigo, também ao verificar.
+    const second = (await orderRow(await mine(rich, days[24]))).id;
+    assert.deepEqual((await move("verificar", [second, a], "criado", "confirmado")).moved, [a]);
+
+    // Por identificar com créditos, com um desconto por aplicar e num dia acima da capacidade: alguém tem de decidir.
+    const anonymous = (await orderRow(await send({ date: days[24], useCredits: true }))).id;
+    await db.update(t.orders).set({ useCredits: true }).where(eq(t.orders.id, anonymous));
+    const missed = await orderRow(await send({ date: days[24] }));
+    await db.update(t.customers).set({ discountPercent: 10 }).where(eq(t.customers.id, missed.customerId!));
+    const reasonsNow = async () => (await move("verificar", [anonymous, missed.id], "criado", "confirmado")).left.map((o) => o.reason);
+    const [first, last] = await reasonsNow();
+    assert.match(first, /não está identificado/);
+    assert.match(last, /10% de desconto/);
+    await db.insert(t.deliveryExceptions).values({ date: days[24], closed: false, capacity: 2 });
+    assert.ok((await reasonsNow()).every((reason) => /Dia cheio/.test(reason)));
+    await db.update(t.customers).set({ discountPercent: 0 }).where(eq(t.customers.id, missed.customerId!));
+    assert.deepEqual((await moveOrders(db, { ids: [missed.id], from: "criado", to: "entregue", userId, mode: "verificar" })).moved, [missed.id]); // entregue não olha ao dia
+    await db.delete(t.deliveryExceptions).where(eq(t.deliveryExceptions.date, days[24]));
+    await freeDays();
   });
 
   test("mudar preços, nomes e arquivar no admin não muda um pedido já feito", async () => {

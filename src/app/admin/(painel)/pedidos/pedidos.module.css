@@ -5,7 +5,7 @@
 
 /* ---- Filtros ---- */
 .filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
-.filters[aria-busy="true"] ~ section { opacity: 0.6; }
+.filters:is([aria-busy="true"], :has([aria-busy="true"])) ~ section { opacity: 0.6; }
 
 /* ---- Lista ---- */
 .day { display: grid; gap: var(--space-2); }
@@ -41,7 +41,9 @@
 .pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); }
 
 @container pedidos (min-width: 860px) {
-  .filters { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+  /* A vista e, ao lado, os períodos da lista ou a entrega do kanban; a pesquisa e os filtros por baixo. */
+  .filters { grid-template-columns: max-content minmax(0, 560px); align-items: end; }
+  .filters > :last-child { grid-column: 1 / -1; }
   .order { grid-template-columns: 200px minmax(0, 1fr) 130px 112px 256px; grid-template-areas: "who items where total actions"; gap: var(--space-4); padding: var(--space-3) var(--space-4); }
   .total { align-self: start; text-align: end; }
 }

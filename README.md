@@ -33,6 +33,16 @@ No topo de cada pedido vês as quatro etapas, com a data e quem as fez. Por baix
 - "Número por confirmar" quer dizer que o cliente não entrou na loja. Confirma pelo WhatsApp que é mesmo ele.
 - Um pedido que fica em "Criado" ocupa um lugar no dia, mas ainda ninguém o confirmou. Se a mensagem não chegou, fala com o cliente. O aviso no topo de **Pedidos** diz quantos são.
 
+### Ver os pedidos em kanban
+
+Em **Pedidos**, troca **Lista** por **Kanban** para ver uma coluna por estado. Abre na próxima entrega; escolhe outra em **Entrega**, ou **Todas as próximas entregas**. Os cancelados só se veem na lista.
+
+- **Mudar um pedido**: arrasta o cartão para outra coluna, ou usa os três pontos do cartão. No telemóvel e com o teclado, usa os três pontos. Confirmar abre a mesma janela de sempre.
+- **Mover todos**, no topo de uma coluna, passa de uma vez todos os pedidos que lá vês, com os filtros aplicados. Antes de gravar, a janela diz quantos passam, quantos clientes são avisados e quem fica de fora.
+- Fica de fora o que alguém tem de decidir: o dia já passou, está fechado, cheio ou fora das datas do menu, o saldo de créditos não chega, o cliente quer usar créditos e não está identificado, ou o número tem um desconto que o pedido não aplicou. Confirma esses um a um.
+- **Mover todos** nunca regista dinheiro recebido: o que está por cobrar continua por cobrar.
+- Enganaste-te? Tens 30 segundos para carregar em **Anular**. Os pedidos voltam ao estado anterior, os créditos são repostos e os avisos que ainda não saíram já não saem.
+
 ## Cozinha e entregas do dia
 
 - **Cozinha**: escolhe a entrega e vê quantas marmitas, pokes e sobremesas fazer, por prato e tamanho. **Imprimir** faz a folha. Os pedidos por confirmar só contam se os incluíres.

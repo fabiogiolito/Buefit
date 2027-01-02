@@ -3,7 +3,7 @@ import { whatsappUrl } from "@/lib/format";
 import { paymentLabels, statusLabels, type OrderStatus, type PaymentStatus } from "@/lib/orders";
 
 type Look = { color?: "primary" | "success" | "warning"; variant?: "fill" | "flat" | "outline"; icon?: IconName };
-const statusLook: Record<OrderStatus, Look> = {
+export const statusLook: Record<OrderStatus, Look> = {
   criado: { color: "warning", variant: "fill", icon: "clock" },
   confirmado: { color: "primary", variant: "flat", icon: "check" },
   em_preparacao: { color: "primary", variant: "fill", icon: "chefHat" },

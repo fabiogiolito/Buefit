@@ -3,7 +3,7 @@
 import { and, asc, desc, eq, gte, inArray, lt, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { dueCents, isConfirmed, paidAtOn, paidByCredits, type CreditChange } from "../lib/credits.ts";
 import { parseRef, resolveItem, shopData, type CartRef } from "../lib/cart.ts";
-import { isDate, lisbonNow } from "../lib/dates.ts";
+import { isDate, isDay, lisbonNow } from "../lib/dates.ts";
 import {
   MAX_QUANTITY, mergeLines, orderAmounts, orderStatuses, paymentStatuses,
   type OrderAmounts, type OrderLine, type OrderStatus, type PaymentStatus,
@@ -385,7 +385,10 @@ export async function getOrder(db: Source, id: number) {
 export type OrderView = NonNullable<Awaited<ReturnType<typeof getOrder>>>;
 
 export const PAGE_SIZE = 50;
+export const BOARD_LIMIT = 200; // pedidos no kanban, que não tem páginas
 export type OrderFilters = {
+  board: boolean; // em kanban só contam `day`, a pesquisa, o pagamento e a zona
+  day: string | "todos" | null; // a entrega do kanban; null abre a próxima
   view: "proximos" | "anteriores" | "cancelados";
   search: string;
   status: OrderStatus | null;
@@ -403,6 +406,8 @@ export function parseFilters(params: Record<string, string | string[] | undefine
   const one = <T extends string>(key: string, options: readonly T[]) => options.find((o) => o === get(key)) ?? null;
   const day = (key: string) => (isDate(get(key)) && /^20/.test(get(key)) ? get(key) : null);
   return {
+    board: get("modo") === "kanban",
+    day: get("dia") === "todos" || isDay(get("dia")) ? get("dia") : null,
     view: one("vista", ["proximos", "anteriores", "cancelados"]) ?? "proximos",
     search: get("q"),
     status: one("estado", orderStatuses.filter((s) => s !== "cancelado")),
@@ -435,15 +440,16 @@ function searchCondition(search: string): SQL {
 const leftOpen = (today: string) => and(lt(orders.deliveryDate, today), notInArray(orders.status, ["entregue", "cancelado"]));
 
 export async function listOrders(db: Source, filters: OrderFilters, today: string) {
-  const { search, alert, from, to, view } = filters;
+  const { board, day, search, alert, from, to, view } = filters;
   const where: (SQL | undefined)[] = [
     filters.payment ? eq(orders.paymentStatus, filters.payment) : undefined,
     filters.zoneId ? eq(orders.zoneId, filters.zoneId) : undefined,
-    from ? gte(orders.deliveryDate, from) : undefined,
-    to ? lte(orders.deliveryDate, to) : undefined,
   ];
+  if (!board) where.push(from ? gte(orders.deliveryDate, from) : undefined, to ? lte(orders.deliveryDate, to) : undefined);
   let newestFirst = false;
-  if (search) {
+  if (board) {
+    where.push(ne(orders.status, "cancelado"), day && day !== "todos" ? eq(orders.deliveryDate, day) : gte(orders.deliveryDate, today), search ? searchCondition(search) : undefined);
+  } else if (search) {
     where.push(searchCondition(search)); // em todos os pedidos, cancelados incluídos
     newestFirst = true;
   } else if (alert) {
@@ -456,7 +462,7 @@ export async function listOrders(db: Source, filters: OrderFilters, today: strin
     if (!from && !to) where.push(view === "anteriores" ? lt(orders.deliveryDate, today) : gte(orders.deliveryDate, today));
     newestFirst = view === "anteriores" && !from && !to;
   }
-  if (filters.status && (search || view !== "cancelados")) where.push(eq(orders.status, filters.status));
+  if (!board && filters.status && (search || view !== "cancelados")) where.push(eq(orders.status, filters.status));
 
   const rows = await db.select({
     id: orders.id, reference: orders.reference, status: orders.status, paymentStatus: orders.paymentStatus, createdAt: orders.createdAt, deliveryDate: orders.deliveryDate,
@@ -467,7 +473,7 @@ export async function listOrders(db: Source, filters: OrderFilters, today: strin
     total: sql<number>`(count(*) over ())::int`,
   }).from(orders).leftJoin(customers, eq(customers.id, orders.customerId)).where(and(...where))
     .orderBy(newestFirst ? desc(orders.deliveryDate) : asc(orders.deliveryDate), asc(orders.id))
-    .limit(PAGE_SIZE).offset((filters.page - 1) * PAGE_SIZE);
+    .limit(board ? BOARD_LIMIT : PAGE_SIZE).offset(board ? 0 : (filters.page - 1) * PAGE_SIZE);
 
   const items = rows.length
     ? await db.select({ orderId: t.orderItems.orderId, kind: t.orderItems.kind, name: t.orderItems.name, description: t.orderItems.description, sizeName: t.orderItems.sizeName, quantity: t.orderItems.quantity })

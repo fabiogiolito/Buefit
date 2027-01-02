@@ -142,9 +142,9 @@ export async function dispatchNotices(db: Source, rows: Pick<OrderRow, "id" | "d
   }));
 }
 
-/* Destes pedidos, a quantos o "a caminho" já saiu, ou pode ter saído. */
-export async function countNotified(tx: Tx, rows: Pick<OrderRow, "id" | "deliveryDate">[], now = new Date()): Promise<number> {
-  const found = rows.length ? await tx.select().from(notices).where(inArray(notices.key, rows.map((o) => noticeKey("a_caminho", o)))) : [];
+/* Destes pedidos, a quantos o aviso já saiu, ou pode ter saído. */
+export async function countNotified(tx: Tx, rows: Pick<OrderRow, "id" | "deliveryDate">[], now = new Date(), kind: NoticeKind = "a_caminho"): Promise<number> {
+  const found = rows.length ? await tx.select().from(notices).where(inArray(notices.key, rows.map((o) => noticeKey(kind, o)))) : [];
   return found.filter((n) => n.status === "enviado" || n.status === "entregue" || noticeState(n, now) === "a_enviar" || (n.status === "falhou" && isUncertain(n.error))).length;
 }
 
